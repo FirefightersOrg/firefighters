@@ -34,8 +34,24 @@ const baDate = (days = 0) => {
 };
 const addMonths = (date: string, months: number) => {
 	const [year, month, day] = date.split('-').map(Number);
-	return new Date(Date.UTC(year, month - 1 + months, day)).toISOString().slice(0, 10);
+	// PostgreSQL month intervals clamp to the last day instead of overflowing into the next month.
+	const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+	return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)))
+		.toISOString()
+		.slice(0, 10);
 };
+
+describe('monthly installment expectation dates', () => {
+	it.each([
+		['2026-11-30', 3, '2027-02-28'],
+		['2027-01-31', 1, '2027-02-28'],
+		['2028-01-31', 1, '2028-02-29'],
+		['2027-01-31', 2, '2027-03-31'],
+		['2026-11-30', 0, '2026-11-30']
+	] as const)('%s plus %i months yields %s', (date, months, expected) => {
+		expect(addMonths(date, months)).toBe(expected);
+	});
+});
 
 type Role = 'admin' | 'operator' | 'treasurer' | 'read-only';
 interface Caller {
