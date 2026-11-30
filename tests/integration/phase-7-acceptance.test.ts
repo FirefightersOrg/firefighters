@@ -47,6 +47,7 @@ describe('monthly installment expectation dates', () => {
 		['2027-01-31', 1, '2027-02-28'],
 		['2028-01-31', 1, '2028-02-29'],
 		['2027-01-31', 2, '2027-03-31'],
+		['2026-11-30', 4, '2027-03-30'],
 		['2026-11-30', 0, '2026-11-30']
 	] as const)('%s plus %i months yields %s', (date, months, expected) => {
 		expect(addMonths(date, months)).toBe(expected);
@@ -395,6 +396,8 @@ describe('Phase 7: sales, payment plans and installments', () => {
 	});
 
 	it('C2 creates exact monthly installment plans and protects their number uniqueness', async () => {
+		expect(addMonths('2026-11-30', 3)).toBe('2027-02-28');
+		expect(addMonths('2024-01-31', 1)).toBe('2024-02-29');
 		const today = baDate();
 		const result = await sell(users.operator, bonds.planPata, 'installments', addMonths(today, 0));
 		const id = saleId(result)!;
