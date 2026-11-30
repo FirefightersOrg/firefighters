@@ -16,6 +16,7 @@ export const MY_BONDS_PAGE_SIZE = 25;
 
 export interface MyBondRow {
 	id: string;
+	pendingSaleId?: string | null;
 	kind: BondKind;
 	typeLabel: string;
 	baseNumbers: string[];
@@ -54,6 +55,7 @@ interface NumberRef {
 }
 
 interface BondRowRaw {
+	sales?: { id: string; status: string }[];
 	id: string;
 	kind: BondKind;
 	commercial_status: BondCommercialStatus;
@@ -64,7 +66,7 @@ interface BondRowRaw {
 }
 
 const BOND_SELECT =
-	'id, kind, commercial_status, financial_status_snapshot, commercial_unit_count, total_value, bond_numbers(number_value, number_kind, released_at)';
+	'id, kind, commercial_status, financial_status_snapshot, commercial_unit_count, total_value, sales(id,status), bond_numbers(number_value, number_kind, released_at)';
 
 function mapBond(row: BondRowRaw, campaign: Campaign): MyBondRow {
 	const config = campaignNumberingConfig(campaign);
@@ -77,6 +79,7 @@ function mapBond(row: BondRowRaw, campaign: Campaign): MyBondRow {
 			.map((n) => formatCampaignNumber(n.number_value, config));
 	return {
 		id: row.id,
+		pendingSaleId: row.sales?.find((s) => s.status === 'pending')?.id ?? null,
 		kind: row.kind,
 		typeLabel: BOND_KIND_LABELS[row.kind],
 		baseNumbers: fmt('base'),
@@ -101,6 +104,7 @@ export async function listMyBonds(
 	let query = supabase
 		.from('bonds')
 		.select(BOND_SELECT, { count: 'exact' })
+		.eq('sales.status', 'pending')
 		.eq('campaign_id', campaign.id)
 		.eq('current_collector_id', collectorId);
 	if (filters.status) query = query.eq('commercial_status', filters.status);
@@ -150,6 +154,7 @@ export async function getMyBond(
 	const bondResult = await supabase
 		.from('bonds')
 		.select(BOND_SELECT)
+		.eq('sales.status', 'pending')
 		.eq('id', bondId)
 		.eq('campaign_id', campaign.id)
 		.eq('current_collector_id', collectorId)

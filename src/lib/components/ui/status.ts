@@ -79,6 +79,8 @@ export const STATUS_MAP = {
 		removed: s('neutral', 'Quitado')
 	} satisfies Record<ImportItemDisplayStatus, StatusMeta>,
 	sale: {
+		pending: s('warning', 'Pendiente de confirmación'),
+		rejected: s('danger', 'Rechazada'),
 		active: s('success', 'Activa'),
 		annulled: s('danger', 'Anulada'),
 		corrected: s('info', 'Corregida')

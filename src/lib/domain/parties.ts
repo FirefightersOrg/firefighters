@@ -48,6 +48,7 @@ export interface Collector {
 }
 
 export interface Buyer {
+	createdByCollector?: string | null;
 	id: string;
 	type: BuyerType;
 	firstName: string | null;

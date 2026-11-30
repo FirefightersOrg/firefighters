@@ -295,7 +295,8 @@ export async function listSales(
 			`*, ${buyerEmbed}(first_name,last_name,business_name), collectors(display_name), bonds!inner(financial_status_snapshot,bond_numbers(id,number_value,number_kind,source_base_number_id))`,
 			{ count: 'exact' }
 		)
-		.eq('campaign_id', campaignId);
+		.eq('campaign_id', campaignId)
+		.in('status', ['active', 'annulled', 'corrected']);
 	if (options.collectorId) query = query.eq('collector_id', options.collectorId);
 	if (options.buyerId) query = query.eq('buyer_id', options.buyerId);
 	if (options.paymentMode) query = query.eq('payment_mode', options.paymentMode);
