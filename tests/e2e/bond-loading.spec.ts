@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { createActiveCampaign, login, open, runId } from './helpers';
+import { createDraftCampaign, login, open, runId } from './helpers';
 
 /**
  * UX follow-up to A10: the screens that load bonds (manual entry, pata, scan, file import and its
@@ -77,7 +77,12 @@ test.describe.serial('bond loading screens', () => {
 		});
 		const page = await admin.newPage();
 		await login(page);
-		campaignId = await createActiveCampaign(page, `E2E carga ${runId()}`);
+		campaignId = await createDraftCampaign(page, `E2E carga ${runId()}`);
+		// A cold server can return the new record before its dialog handlers are hydrated.
+		await open(page, `/campaigns/${campaignId}`);
+		await page.getByRole('button', { name: 'Activar', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Activar campaña' }).click();
+		await expect(page.getByText('Activa', { exact: true }).first()).toBeVisible();
 		await page.close();
 	});
 
