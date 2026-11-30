@@ -43,6 +43,18 @@ async function screenshot(page: Page, name: string) {
 }
 
 async function noSeriousViolations(page: Page, label: string) {
+	// Media changes transition input colors. Check the settled theme, also without screenshots.
+	await page.waitForFunction(
+		() =>
+			document.fonts.status === 'loaded' &&
+			document
+				.getAnimations()
+				.every(
+					(animation) => !(animation instanceof CSSTransition) || animation.playState !== 'running'
+				),
+		undefined,
+		{ timeout: 15_000 }
+	);
 	const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
 	const serious = results.violations.filter(
 		(v) => v.impact === 'serious' || v.impact === 'critical'
