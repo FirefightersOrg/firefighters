@@ -1,6 +1,6 @@
 -- SAN-177: own pending sales, reservation, confirmation/rejection and draft payment attachment.
 begin;
-select plan(84);
+select plan(93);
 insert into auth.users(id,email) select ('a6810000-0000-0000-0000-00000000000'||n)::uuid,'san177-'||n||'@example.com' from generate_series(1,6)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
  select ('b6810000-0000-0000-0000-00000000000'||n)::uuid,('a6810000-0000-0000-0000-00000000000'||n)::uuid,'SAN177 '||n,'san177-'||n||'@example.com','active' from generate_series(1,6)n;
@@ -60,6 +60,7 @@ select is((select sale_status from public.portal_my_sale(pg_temp.id('s1'))),'pen
 select is((select balance from public.portal_my_sale(pg_temp.id('s1'))),0::numeric,'pending schedule not financial debt');
 select is((select count(*)::int from public.portal_my_campaign_due_installments(pg_temp.id('camp'))),0,'pending excluded from portal due');
 select is((select count(*)::int from public.portal_sale_buyer_choices()),1,'new own buyer selectable despite duplicate');
+select throws_ok($$select public.campaign_pending_sale_count(pg_temp.id('camp'))$$,'42501',null,'collector cannot read campaign-wide pending count');
 select is((select count(*)::int from public.portal_my_campaign_buyers(pg_temp.id('camp'))),0,'pending not counted as confirmed buyer sales');
 select throws_ok($$select public.sale_confirm_collector_submission(pg_temp.id('s1'),'081-deny-collector-confirm')$$,'42501',null,'collector cannot confirm');
 select throws_ok($$select public.sale_reject_collector_submission(pg_temp.id('s1'),'No','081-deny-collector-reject')$$,'42501',null,'collector cannot reject');
@@ -122,10 +123,12 @@ select is((select rejection_reason from public.portal_sale_review(pg_temp.id('s2
 select lives_ok($$insert into ids(k,id) values('s3',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-resubmit',p_new_buyer=>'{"name":"Next buyer","phone":"3"}',p_collect_initial=>true))$$,'freed bond can be sold again');
 -- Treasurer/read-only cannot confirm/reject; their denied requests leave state and audit untouched.
 select pg_temp.act(4);
+select is(public.campaign_pending_sale_count(pg_temp.id('camp')),1::bigint,'treasurer can read pending count');
 select throws_ok($$select public.sale_confirm_collector_submission(pg_temp.id('s3'),'081-deny-treasurer-confirm')$$,'42501',null,'treasurer lacks sale.create');
 select throws_ok($$select public.sale_reject_collector_submission(pg_temp.id('s3'),'No','081-deny-treasurer-reject')$$,'42501',null,'treasurer cannot reject');
 select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b3'),null,'full_payment',p_request_id=>'081-deny-treasurer-submit')$$,'42501',null,'treasurer cannot submit as collector');
 select pg_temp.act(5);
+select is(public.campaign_pending_sale_count(pg_temp.id('camp')),1::bigint,'read-only can read pending count');
 select throws_ok($$select public.sale_confirm_collector_submission(pg_temp.id('s3'),'081-deny-read-confirm')$$,'42501',null,'read-only cannot confirm');
 select throws_ok($$select public.sale_reject_collector_submission(pg_temp.id('s3'),'No','081-deny-read-reject')$$,'42501',null,'read-only cannot reject');
 select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b3'),null,'full_payment',p_request_id=>'081-deny-read-submit')$$,'42501',null,'read-only cannot submit');
@@ -151,6 +154,25 @@ reset role;
 select is((select count(*)::int from public.audit_log where request_id='081-attach' and action='sale.collector_confirm' and entity_type='sale'),1,'attach confirmation audited');
 select is((select count(*)::int from public.audit_log where request_id in ('081-deny-anon-confirm','081-deny-anon-reject','081-deny-anon')),0,'anon denials no audit');
 select is((select count(*)::int from public.sales where bond_id=pg_temp.id('b3')),0,'denied role submissions leave no sale');
+-- Existing own buyer path and inactive/unlinked collector denials.
+select pg_temp.act(1);
+set local role authenticated;
+select lives_ok($$insert into ids(k,id) values('s4',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b4'),
+ (select buyer_id from public.sales where id=pg_temp.id('s3')),'full_payment',p_request_id=>'081-existing-buyer'))$$,'collector can reuse an own buyer');
+select is((select buyer_id from public.sales where id=pg_temp.id('s4')),
+ (select buyer_id from public.sales where id=pg_temp.id('s3')),'reusing buyer creates no replacement buyer');
+reset role;
+update public.collectors set status='inactive' where id=pg_temp.id('ca');
+set local role authenticated;
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b3'),null,'full_payment',p_request_id=>'081-deny-inactive')$$,'42501',null,'inactive collector cannot submit');
+reset role;
+update public.collectors set status='active' where id=pg_temp.id('ca');
+select pg_temp.act(6);
+set local role authenticated;
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b3'),null,'full_payment',p_request_id=>'081-deny-admin-submit')$$,'42501',null,'admin without linked collector cannot submit as collector');
+reset role;
+select is((select count(*)::int from public.audit_log where request_id in ('081-deny-inactive','081-deny-admin-submit')),0,'inactive/unlinked denials leave no audit');
+select is((select count(*)::int from public.sales where bond_id=pg_temp.id('b3')),0,'inactive/unlinked denials leave bond available');
 -- Annulled-only buyers must not leak via the new choice RPC.
 select pg_temp.act(6);
 set local role authenticated;
