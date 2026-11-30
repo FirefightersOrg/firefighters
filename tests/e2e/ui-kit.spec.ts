@@ -128,6 +128,28 @@ test.describe.serial('UI kit: list components', () => {
 		await page.close();
 	});
 
+	test('showcase demonstrates filters without search and pagination links', async () => {
+		const page = await showcase(desktop);
+		const filters = page.locator('[data-demo="filters-only"]');
+		await expect(filters.getByRole('textbox')).toHaveCount(0);
+		await expect(filters.getByRole('button', { name: 'Buscar' })).toHaveCount(0);
+		await filters.getByText('Filtrar').click();
+		await filters.getByLabel('Estado', { exact: true }).selectOption('Vendido');
+		await filters.getByRole('button', { name: 'Aplicar filtros' }).click();
+		await expect(page).toHaveURL(/status=Vendido/);
+		const pagination = page.locator('[data-demo="pagination"]');
+		await expect(pagination.getByText('Página 2 de 3')).toBeVisible();
+		await expect(pagination.getByRole('link', { name: 'Anterior' })).toHaveAttribute(
+			'href',
+			'/dev/ui?page=1'
+		);
+		await expect(pagination.getByRole('link', { name: 'Siguiente' })).toHaveAttribute(
+			'href',
+			'/dev/ui?page=3'
+		);
+		await page.close();
+	});
+
 	test('Table: stacked rows on a phone, columns on a desktop', async () => {
 		const wide = await showcase(desktop);
 		const header = wide.locator('[data-demo="table"]').getByRole('columnheader', { name: 'Valor' });

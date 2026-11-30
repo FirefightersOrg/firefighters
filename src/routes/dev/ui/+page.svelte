@@ -15,6 +15,7 @@
 		MoneySheet,
 		Dialog,
 		FilterBar,
+		Pagination,
 		Row,
 		RowActions,
 		RowList,
@@ -266,6 +267,22 @@
 						</Field>
 					{/snippet}
 				</FilterBar>
+			</section>
+
+			<section class="flex flex-col gap-4" data-demo="filters-only">
+				<h2 class="text-heading-2">FilterBar sin búsqueda</h2>
+				<FilterBar action="/dev/ui">
+					{#snippet filters()}
+						<Field label="Estado" id="demo-filter-only-status">
+							<Select name="status" options={['Cualquiera', 'Disponible', 'Vendido']} />
+						</Field>
+					{/snippet}
+				</FilterBar>
+			</section>
+
+			<section class="flex flex-col gap-4" data-demo="pagination">
+				<h2 class="text-heading-2">Pagination</h2>
+				<Pagination page={2} pageCount={3} hrefFor={(page) => `/dev/ui?page=${page}`} />
 			</section>
 
 			<section class="flex flex-col gap-4" data-demo="rows">
