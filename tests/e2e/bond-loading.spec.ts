@@ -151,12 +151,22 @@ test.describe.serial('bond loading screens', () => {
 	test('all five screens fit in light and dark at phone and desktop widths', async () => {
 		test.setTimeout(300_000);
 		const page = await admin.newPage();
+		// Own preview: this sweep must also work when selected alone, before any other test.
+		await open(page, `/campaigns/${campaignId}/bonds/import`);
+		await page.locator('#file').setInputFiles({
+			name: 'barrido.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from('tipo_bono,grupo_pata,numero_base,barcode\nsimple,,210,210\n')
+		});
+		await page.getByRole('button', { name: 'Subir y revisar' }).click();
+		await expect(page).toHaveURL(/\/bonds\/import\/[0-9a-f-]{36}$/);
+		const sweepPreviewPath = new URL(page.url()).pathname;
 		const screens = [
 			['manual', `/campaigns/${campaignId}/bonds/new`],
 			['pata', `/campaigns/${campaignId}/bonds/pata/new`],
 			['scan', `/campaigns/${campaignId}/bonds/scan`],
 			['upload', `/campaigns/${campaignId}/bonds/import`],
-			['preview', previewPath]
+			['preview', sweepPreviewPath]
 		];
 		for (const width of [375, 1280]) {
 			await page.setViewportSize({ width, height: 812 });
