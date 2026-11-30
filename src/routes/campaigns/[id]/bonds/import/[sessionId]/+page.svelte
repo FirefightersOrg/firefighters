@@ -305,7 +305,7 @@
 					{:else if column.key === 'type'}
 						{row.itemType ? TYPE_LABELS[row.itemType] : '—'}
 					{:else if column.key === 'pata'}
-						<span class="font-mono">{row.groupKey ?? '—'}</span>
+						<span class="font-mono [overflow-wrap:anywhere]">{row.groupKey ?? '—'}</span>
 					{:else if column.key === 'numbers'}
 						{#if row.baseNumber === null}
 							<span class="text-muted">Sin número</span>
@@ -317,9 +317,9 @@
 							/>
 						{/if}
 					{:else if column.key === 'barcode'}
-						<span class="font-mono">{row.barcode ?? '—'}</span>
+						<span class="font-mono [overflow-wrap:anywhere]">{row.barcode ?? '—'}</span>
 					{:else if column.key === 'problem'}
-						<span class="text-caption">
+						<span class="text-caption [overflow-wrap:anywhere]">
 							<span class="min-[720px]:hidden"
 								>Fila {row.rowNumber}{row.groupKey ? `, pata ${row.groupKey}` : ''}{row.barcode
 									? `, código ${row.barcode}`
@@ -438,7 +438,7 @@
 							</Button>
 							<Button onclick={() => (editing = null)}>Cerrar</Button>
 						</div>
-						<p class="m-0 text-body-sm text-muted sm:col-span-4">
+						<p class="m-0 text-body-sm text-muted [overflow-wrap:anywhere] sm:col-span-4">
 							Así venía en el archivo: <code class="font-mono">{editItem.rawValue}</code>
 						</p>
 					</form>

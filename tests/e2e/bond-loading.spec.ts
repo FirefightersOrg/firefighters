@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { createActiveCampaign, login, open, runId } from './helpers';
@@ -21,6 +23,23 @@ async function noSidewaysScroll(page: Page, label: string) {
 		() => document.scrollingElement!.scrollWidth - window.innerWidth
 	);
 	expect(overflow, `${label} scrolls sideways at 375 px`).toBeLessThanOrEqual(TOLERANCE);
+	for (const table of await page.locator('table[data-stack="true"]').all()) {
+		const overflow = await table.evaluate((element) => {
+			const container = element.parentElement!;
+			return container.scrollWidth - container.clientWidth;
+		});
+		expect(overflow, `${label}: the table container scrolls sideways`).toBeLessThanOrEqual(
+			TOLERANCE
+		);
+	}
+}
+
+/** Optional review artifacts; ordinary runs still check the same layout and accessibility. */
+async function screenshot(page: Page, name: string) {
+	const directory = process.env.PR200_EVIDENCE_DIRECTORY;
+	if (!directory) return;
+	await mkdir(directory, { recursive: true });
+	await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
 }
 
 async function noSeriousViolations(page: Page, label: string) {
@@ -126,6 +145,92 @@ test.describe.serial('bond loading screens', () => {
 		const page = await admin.newPage();
 		await open(page, previewPath);
 		await expect(page.getByRole('heading', { level: 1, name: 'carga.csv' })).toBeVisible();
+		await page.close();
+	});
+
+	test('all five screens fit in light and dark at phone and desktop widths', async () => {
+		test.setTimeout(300_000);
+		const page = await admin.newPage();
+		const screens = [
+			['manual', `/campaigns/${campaignId}/bonds/new`],
+			['pata', `/campaigns/${campaignId}/bonds/pata/new`],
+			['scan', `/campaigns/${campaignId}/bonds/scan`],
+			['upload', `/campaigns/${campaignId}/bonds/import`],
+			['preview', previewPath]
+		];
+		for (const width of [375, 1280]) {
+			await page.setViewportSize({ width, height: 812 });
+			for (const colorScheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme });
+				for (const [name, path] of screens) {
+					await open(page, path);
+					await screenshot(page, `${name}-${width}-${colorScheme}`);
+					await noSidewaysScroll(page, `${name}, ${width}, ${colorScheme}`);
+					await noSeriousViolations(page, `${name}, ${width}, ${colorScheme}`);
+				}
+			}
+		}
+		await page.close();
+	});
+
+	test('a 200-character barcode and its diagnostic wrap inside the preview table', async () => {
+		const page = await admin.newPage();
+		const barcode = 'B'.repeat(200);
+		await open(page, `/campaigns/${campaignId}/bonds/import`);
+		await page.locator('#file').setInputFiles({
+			name: 'codigo-largo.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from(`tipo_bono,grupo_pata,numero_base,barcode\nsimple,,202,${barcode}\n`)
+		});
+		await page.getByRole('button', { name: 'Subir y revisar' }).click();
+		await expect(page).toHaveURL(/\/bonds\/import\/[0-9a-f-]{36}$/);
+		const observation = page.locator('td[role="cell"]').filter({ hasText: `código ${barcode}` });
+		await expect(observation).toContainText(barcode);
+		await expect(observation).toContainText(`El código de barras ${barcode} no es un número base.`);
+		for (const width of [375, 1280]) {
+			await page.setViewportSize({ width, height: 812 });
+			for (const colorScheme of ['light', 'dark'] as const) {
+				await page.emulateMedia({ colorScheme });
+				await screenshot(page, `long-barcode-${width}-${colorScheme}`);
+				await noSidewaysScroll(page, `200-character barcode, ${width}, ${colorScheme}`);
+				await noSeriousViolations(page, `200-character barcode, ${width}, ${colorScheme}`);
+			}
+		}
+		await page.close();
+	});
+
+	test('reopening a confirmed import and then reverting it keeps a historical summary', async () => {
+		const page = await admin.newPage();
+		await open(page, `/campaigns/${campaignId}/bonds/import`);
+		await page.locator('#file').setInputFiles({
+			name: 'confirmada.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from(
+				'tipo_bono,grupo_pata,numero_base,barcode\nsimple,,203,203\nsimple,,204,204\n'
+			)
+		});
+		await page.getByRole('button', { name: 'Subir y revisar' }).click();
+		await expect(page.getByText('Se crearían 2 bonos (2 simples)', { exact: false })).toBeVisible();
+		const path = new URL(page.url()).pathname;
+		await page.getByRole('button', { name: 'Confirmar y crear 2 bonos' }).click();
+		await expect(page.getByText('Importación confirmada:', { exact: false })).toBeVisible();
+		await open(page, path);
+		await expect(page.getByText('Confirmada', { exact: true })).toBeVisible();
+		await expect(page.getByText(/Se crearían? /)).toHaveCount(0);
+		await expect(page.getByRole('group', { name: 'Resumen de la importación' })).toContainText(
+			'Bonos simples'
+		);
+		await screenshot(page, 'confirmed-375-light');
+		await page.getByText('Revertir esta importación', { exact: true }).click();
+		await page.getByRole('button', { name: 'Revertir importación', exact: true }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Motivo').fill('Archivo cargado por error');
+		await dialog.getByRole('button', { name: 'Revertir importación', exact: true }).click();
+		await expect(page.getByText('Revertida', { exact: true })).toBeVisible();
+		await open(page, path);
+		await expect(page.getByText('y sus bonos se anularon.', { exact: false })).toBeVisible();
+		await expect(page.getByText(/Se crearían? /)).toHaveCount(0);
+		await screenshot(page, 'rolled-back-375-light');
 		await page.close();
 	});
 });
