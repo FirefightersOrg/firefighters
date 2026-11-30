@@ -34,8 +34,17 @@ const baDate = (days = 0) => {
 };
 const addMonths = (date: string, months: number) => {
 	const [year, month, day] = date.split('-').map(Number);
-	return new Date(Date.UTC(year, month - 1 + months, day)).toISOString().slice(0, 10);
+	const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+	return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)))
+		.toISOString()
+		.slice(0, 10);
 };
+
+it('clamps monthly dates to the end of shorter months', () => {
+	expect(addMonths('2026-11-30', 3)).toBe('2027-02-28');
+	expect(addMonths('2028-01-31', 1)).toBe('2028-02-29');
+	expect(addMonths('2026-11-30', 4)).toBe('2027-03-30');
+});
 
 type Role = 'admin' | 'operator' | 'treasurer' | 'read-only';
 interface Caller {
