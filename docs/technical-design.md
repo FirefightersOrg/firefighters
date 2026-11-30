@@ -469,3 +469,7 @@ annuls a pending payment, totals are derived from payment applications and activ
 closing locks the open settlement before confirming payments and snapshotting totals.
 `collector_credit_balance` deliberately returns `0` until the future
 `collector_ledger_entries` implementation is available; it must then be derived from that ledger.
+
+### Preferencias en el dispositivo
+
+La aplicación guarda en `localStorage`, bajo `firefighters:choices:<usuario>:<campaña>`, únicamente el identificador del último cobrador y el último medio de pago utilizados. Se eliminan las claves del usuario al cerrar sesión. La selección de cobrador se restaura solo si sigue en la lista activa disponible para la campaña. Si el almacenamiento no está disponible, los formularios siguen funcionando.

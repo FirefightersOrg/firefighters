@@ -165,6 +165,7 @@
 {#if open}
 	<OpenSettlement
 		campaignId={data.campaign.id}
+		userId={data.user?.id}
 		settlement={data.settlement}
 		totals={data.totals as OpenSettlementTotals}
 		payments={data.payments}
