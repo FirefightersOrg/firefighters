@@ -34,7 +34,10 @@ const baDate = (days = 0) => {
 };
 const addMonths = (date: string, months: number) => {
 	const [year, month, day] = date.split('-').map(Number);
-	return new Date(Date.UTC(year, month - 1 + months, day)).toISOString().slice(0, 10);
+	const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+	return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay)))
+		.toISOString()
+		.slice(0, 10);
 };
 
 type Role = 'admin' | 'operator' | 'treasurer' | 'read-only';
@@ -379,6 +382,8 @@ describe('Phase 7: sales, payment plans and installments', () => {
 	});
 
 	it('C2 creates exact monthly installment plans and protects their number uniqueness', async () => {
+		expect(addMonths('2026-11-30', 3)).toBe('2027-02-28');
+		expect(addMonths('2024-01-31', 1)).toBe('2024-02-29');
 		const today = baDate();
 		const result = await sell(users.operator, bonds.planPata, 'installments', addMonths(today, 0));
 		const id = saleId(result)!;
