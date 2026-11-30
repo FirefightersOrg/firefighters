@@ -357,6 +357,8 @@ begin
   return exists (select 1 from public.buyers b where
     (nullif(regexp_replace(p_phone, '[^0-9]', '', 'g'), '') is not null
       and regexp_replace(b.phone, '[^0-9]', '', 'g') = regexp_replace(p_phone, '[^0-9]', '', 'g'))
+    or (nullif(regexp_replace(p_document, '[^0-9]', '', 'g'), '') is not null
+      and b.document_number_normalized = nullif(regexp_replace(p_document, '[^0-9]', '', 'g'), ''))
     or (nullif(btrim(p_document), '') is not null and lower(b.document_number) = lower(btrim(p_document))));
 end $$;
 
