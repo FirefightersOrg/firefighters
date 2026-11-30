@@ -157,10 +157,12 @@ Other rows that got longer, and why:
 
 **Backend proposal B1 — Done (#197).** «Por cobrar» shows the buyer's address below the name and omits it when absent. `20270131000000_portal_due_buyer_address.sql` appends `buyer_address` to `portal_my_campaign_due_installments`; pgTAP `078_portal_due_buyer_address.test.sql` covers the existing active-own-sale scope.
 
+**Backend proposal B2 — Done (SAN-174).** The campaign header searches buyers by name or normalized phone and collectors by name, grouped with bonds. Names ignore accents and case. Each kind keeps its own permission gate; parties must currently be assigned to a campaign bond. Keyboard navigation and direct record links are available; the existing single-number redirect is preserved.
+
 ## Still open
 
 - **#162** (a payment date on the staff payment form) is still open on GitHub, although #163 added the date to the form and PR 7 kept it. It needs someone to confirm the rule with treasury and close it.
-- **Backend proposals B2, B4 and B5** in [`direction.md`](direction.md#proposals-that-need-backend-or-business-changes) (search by name from the header, a payment from a bond with no open settlement, remembering the last collector): undecided, not started.
+- **Backend proposals B4 and B5** in [`direction.md`](direction.md#proposals-that-need-backend-or-business-changes) (a payment from a bond with no open settlement, remembering the last collector): undecided, not started.
 - **The screens that load bonds** (above, A10).
 - **Decisions the PRs left for Santi and Juan**, with no answer written down yet: two Enters to add a payment (PR 7); a search by number that opens the record on a single match (PR 9); the amount prefilled as `10.000,00` in «Cobrar» (PR 10); «Falta cobrar» on the collector record counting payments in an open settlement while the sale record says «debe» until it closes (PR 15); the cash and commission cards leaving the campaign home (PR 13); the corrections needing JavaScript now that they are dialogs (PR 12b, PR 15, PR 16).
 - **Follow-ups noted in the PRs and not done:** a `FilterBar` whose search is optional (the settlements and draws lists copy its chips); one pagination component (three lists carry a copy); type-checking `tests/e2e` (two specs broke on `main` without any check noticing); the pre-commit hook removing a lint directive in a fresh worktree.

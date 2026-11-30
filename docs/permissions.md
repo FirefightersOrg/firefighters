@@ -264,3 +264,27 @@ The collector never receives the global `bond.view`, `sale.view`, `collector.led
 | Cash and transfers, commissions, collector balances     | `report.view_financial`   |
 
 Users with `campaign.view` only (for example collectors) see the campaign summary without the dashboard. `20270110000000_campaign_dashboard.sql` adds two read-only `SECURITY DEFINER` functions, `dashboard_next_draw` and `dashboard_at_risk_bonds`, that check `report.view_operational` and `campaign.view` themselves; they are revoked from `public`, `anon` and `service_role` and granted to `authenticated` only. A bond is at risk when it is sold, has an active sale and its required installments (monthly: 1..N; consolation: 1..N; final and extraordinary: all) are not covered by confirmed payments dated on or before the cutoff day (the same payment-before-cutoff test as `draw_generate_roster`). It is an estimate of who may miss the draw, not the roster: it does not apply the roster's other exclusions (for example a consolation bond that already won an excluding prize), a consolation draw without a required installment shows no bonds at risk, and a sold bond with no active payment plan is not listed. Once the roster is frozen, the dashboard labels the same figure "not enabled".
+
+## Campaign header search (B2, SAN-174)
+
+`campaign_search(p_campaign_id, p_query)` requires `campaign.view` and exposes at most ten
+results of each kind, within the requested campaign. Each result contains only its kind, record
+id, display name/number and (for buyers only) phone:
+
+| Kind       | Required permission            | Campaign scope                                                                                                           |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Bonds      | `bond.view`                    | Bond belongs to the campaign; base-number lookup matches the existing list, including manual patas and released numbers. |
+| Buyers     | `buyer.view` or `buyer.manage` | Buyer is currently assigned to a bond of the campaign.                                                                   |
+| Collectors | `collector.view`               | Collector currently holds a bond of the campaign.                                                                        |
+
+Admin, operator, treasurer and read-only retain their existing permissions. The collector role's
+own-scope permissions do not grant this staff search. A custom buyer-only or collector-only role
+can search its permitted kind without `bond.view`; membership is checked internally without
+returning bond data. No policies or role grants change.
+
+Names ignore case, accents and word order; business names are included. Buyer phones ignore
+punctuation and Argentine country/mobile prefixes (`+54`, `+54 9`, `0`, `15`, including `15` after
+the area code). Partial subscriber numbers are accepted. Empty queries return no results; queries
+are limited to 100 Unicode code points. Each kind has deterministic name/number and id ordering.
+The header retains the campaign home's existing separate number search. Enter on a number still
+uses the bond list's single-match redirect; other results open their record through links.
