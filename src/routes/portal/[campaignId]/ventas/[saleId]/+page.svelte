@@ -74,6 +74,10 @@
 
 <svelte:head><title>Venta {bond} - {institutionName()}</title></svelte:head>
 
+{#if data.rejectionReason}<p role="status" class="break-words text-danger-text">
+		Rechazada: {data.rejectionReason}
+	</p>{/if}
+
 <PageHeader
 	title={`Venta del bono ${bond}`}
 	description={`${PAYMENT_MODE_LABELS[sale.paymentMode]}, vendido el ${formatDate(sale.soldAt)}.`}
@@ -104,26 +108,39 @@
 		</Alert>
 	{/if}
 	<!-- One line of totals: what was collected of what, and what is left. -->
-	<p class="m-0 text-[18px] leading-7 text-text" data-sale-totals>
-		Cobrado <strong class="font-semibold">{money(sale.paidAmount)}</strong> de {money(
-			sale.totalAmount
-		)}. Falta cobrar
-		<strong class="font-semibold">{money(sale.balance)}</strong
-		>{#if Number(sale.pendingAmount) > 0}; hay {money(sale.pendingAmount)} pendientes de rendición{/if}.
-	</p>
+	{#if sale.saleStatus === 'pending'}
+		<p class="m-0 text-body">
+			Venta enviada por {money(sale.totalAmount)}. Pendiente de confirmación; todavía no se incluye
+			en los saldos.
+		</p>
+	{:else if sale.saleStatus === 'rejected'}
+		<p class="m-0 text-body">
+			Venta rechazada por {money(sale.totalAmount)}. El bono vuelve a estar disponible.
+		</p>
+	{:else}
+		<p class="m-0 text-[18px] leading-7 text-text" data-sale-totals>
+			Cobrado <strong class="font-semibold">{money(sale.paidAmount)}</strong> de {money(
+				sale.totalAmount
+			)}. Falta cobrar
+			<strong class="font-semibold">{money(sale.balance)}</strong
+			>{#if Number(sale.pendingAmount) > 0}; hay {money(sale.pendingAmount)} pendientes de rendición{/if}.
+		</p>
+	{/if}
 
 	<Card title="Comprador">
 		<dl class="m-0 grid gap-2 sm:grid-cols-2">
 			<div>
 				<dt class="text-label text-muted">Nombre</dt>
 				<dd class="m-0">
-					<a
-						class="rounded-sm text-primary-text underline-offset-2 hover:underline"
-						href={resolve('/portal/[campaignId]/compradores/[buyerId]', {
-							campaignId: data.campaign.id,
-							buyerId: sale.buyerId
-						})}>{sale.buyerName}</a
-					>
+					{#if sale.saleStatus === 'active'}
+						<a
+							class="rounded-sm text-primary-text underline-offset-2 hover:underline"
+							href={resolve('/portal/[campaignId]/compradores/[buyerId]', {
+								campaignId: data.campaign.id,
+								buyerId: sale.buyerId
+							})}>{sale.buyerName}</a
+						>
+					{:else}{sale.buyerName}{/if}
 				</dd>
 			</div>
 			<div>

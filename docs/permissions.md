@@ -264,3 +264,22 @@ The collector never receives the global `bond.view`, `sale.view`, `collector.led
 | Cash and transfers, commissions, collector balances     | `report.view_financial`   |
 
 Users with `campaign.view` only (for example collectors) see the campaign summary without the dashboard. `20270110000000_campaign_dashboard.sql` adds two read-only `SECURITY DEFINER` functions, `dashboard_next_draw` and `dashboard_at_risk_bonds`, that check `report.view_operational` and `campaign.view` themselves; they are revoked from `public`, `anon` and `service_role` and granted to `authenticated` only. A bond is at risk when it is sold, has an active sale and its required installments (monthly: 1..N; consolation: 1..N; final and extraordinary: all) are not covered by confirmed payments dated on or before the cutoff day (the same payment-before-cutoff test as `draw_generate_roster`). It is an estimate of who may miss the draw, not the roster: it does not apply the roster's other exclusions (for example a consolation bond that already won an excluding prize), a consolation draw without a required installment shows no bonds at risk, and a sold bond with no active payment plan is not listed. Once the roster is frozen, the dashboard labels the same figure "not enabled".
+
+### Collector sale submissions (SAN-177)
+
+- `sale.view_own`: an active collector can submit an own delivered, available bond in an active
+  campaign; choose an own buyer or create one with required name/phone and optional address/document.
+  Narrow duplicate detection returns only a boolean. The portal sees own pending/rejected requests,
+  rejection reasons and its created buyer choices, never foreign or annulled-only buyer data.
+- Optional initial collection also requires `payment.create_own` (existing collector/admin grant).
+  It is a draft and changes no balances until staff processes it.
+- **`sale.create`**: admin/operator see «Ventas por confirmar» and confirm or reject with an audited
+  reason. Treasurer/read-only/collector cannot confirm or reject. Admin/operator attach collections; a pending sale additionally needs `sale.create`
+  alongside `payment.create` and `settlement.update_open`. Treasurer keeps closing settlements and
+  does not gain `settlement.update_open`.
+- Staff with `buyer.view`/`buyer.manage` see the immutable `created_by_collector` marker on the buyer
+  record; no buyer review is mandatory. Existing buyer document/contact visibility is unchanged.
+- `report.view_operational` + `campaign.view`: staff read the pending campaign count (no buyer data),
+  displayed on the campaign home and before roster generation/freezing.
+- New RPCs have explicit EXECUTE only for authenticated; internal creation/review helpers and guards
+  have no API grants. Table DML remains revoked, including from service_role.

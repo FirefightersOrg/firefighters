@@ -18,7 +18,7 @@
 		{ key: 'buyerName', header: 'Comprador', stack: 'secondary' },
 		{ key: 'financialStatus', header: 'Pagos', stack: 'secondary' },
 		{ key: 'nextDueDate', header: 'Próximo vencimiento' },
-		{ key: 'saleStatus', header: 'Venta', stack: 'hidden' }
+		{ key: 'saleStatus', header: 'Venta', stack: 'secondary' }
 	];
 </script>
 
@@ -43,13 +43,15 @@
 					})}
 				/>
 			{:else if column.key === 'buyerName'}
-				<a
-					class="rounded-sm text-primary-text underline-offset-2 hover:underline"
-					href={resolve('/portal/[campaignId]/compradores/[buyerId]', {
-						campaignId: data.campaign.id,
-						buyerId: row.buyerId
-					})}>{row.buyerName}</a
-				>
+				{#if row.saleStatus === 'pending' || row.saleStatus === 'rejected'}{row.buyerName}{:else}
+					<a
+						class="rounded-sm text-primary-text underline-offset-2 hover:underline"
+						href={resolve('/portal/[campaignId]/compradores/[buyerId]', {
+							campaignId: data.campaign.id,
+							buyerId: row.buyerId
+						})}>{row.buyerName}</a
+					>
+				{/if}
 			{:else if column.key === 'saleStatus'}
 				<StatusBadge kind="sale" status={row.saleStatus} />
 			{:else if column.key === 'financialStatus'}

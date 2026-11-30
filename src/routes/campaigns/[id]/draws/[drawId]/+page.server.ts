@@ -1,3 +1,4 @@
+import { pendingSaleCount } from '$lib/server/repositories/portal-sales';
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import {
@@ -87,9 +88,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	// UX plan PR 16: how many prizes are resolved decides the next step of a frozen draw (load the
 	// winners, or complete it). Read with the caller's client; a failure only leaves it unknown.
 	const prizes = await listDrawPrizes(locals.supabase, draw.data.id);
+	const pending = await pendingSaleCount(locals.supabase, params.id);
+	if (pending.error) error(500, { message: 'No se pudieron cargar las ventas pendientes.' });
 	const scheduled = draw.data.status === 'scheduled';
 	const generated = draw.data.status === 'roster_generated';
 	return {
+		pendingSales: pending.data ?? 0,
+		canConfirmSales: hasPermissionIn(locals.permissions, 'sale.create'),
 		campaign: campaign.data,
 		draw: draw.data,
 		roster: roster.data,

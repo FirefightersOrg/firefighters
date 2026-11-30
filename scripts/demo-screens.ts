@@ -19,6 +19,7 @@ export interface DemoIds {
 	sale: string;
 	portalSale: string;
 	portalBond: string;
+	portalAvailableBond: string;
 	portalBuyer: string;
 	note: string;
 	closedSettlement: string;
@@ -126,6 +127,11 @@ export async function findDemoIds(admin: SupabaseClient): Promise<DemoIds> {
 		sale: saleRow.sale_id,
 		portalSale: portal.data![0].id,
 		portalBond: portal.data![0].bond_id,
+		portalAvailableBond: await one(admin, 'bonds', (q) =>
+			inCampaign(q)
+				.eq('current_collector_id', linkedCollector)
+				.eq('commercial_status', 'delivered_to_collector')
+		),
 		portalBuyer: portal.data![0].buyer_id,
 		note: await one(admin, 'delivery_notes', (q) => inCampaign(q).eq('collector_id', collector)),
 		closedSettlement,
@@ -166,6 +172,7 @@ export function staffScreens(i: DemoIds): Screen[] {
 		s('23-delivery-note-print', `${c}/deliveries/${i.note}/print`),
 		s('30-sales-list', `${c}/sales`),
 		s('31-sale-new', `${c}/sales/new`),
+		s('33-sales-pending', `${c}/sales/pending`),
 		s('32-sale-detail', `${c}/sales/${i.sale}`),
 		s('40-settlements-list', `${c}/settlements`),
 		s('41-settlement-new', `${c}/settlements/new`),
@@ -217,6 +224,7 @@ export function portalScreens(i: DemoIds): Screen[] {
 		s('p1-my-bonds', `${p}/bonos`),
 		s('p2-my-bond', `${p}/bonos/${i.portalBond}`),
 		s('p3-my-sales', `${p}/ventas`),
+		s('p3-sale-new', `${p}/ventas/nueva?bono=${i.portalAvailableBond}`),
 		s('p4-my-sale', `${p}/ventas/${i.portalSale}`),
 		s('p5-my-buyers', `${p}/compradores`),
 		s('p6-my-buyer', `${p}/compradores/${i.portalBuyer}`),

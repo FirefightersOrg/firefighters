@@ -1,3 +1,4 @@
+import { pendingSaleCount } from '$lib/server/repositories/portal-sales';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { Actions, PageServerLoad } from './$types';
@@ -130,6 +131,11 @@ export async function _loadCampaignPage(
 	}
 
 	const campaign = result.data;
+	const pending =
+		options.dashboard && hasPermissionIn(locals.permissions, 'report.view_operational')
+			? await pendingSaleCount(locals.supabase, campaign.id)
+			: null;
+	if (pending?.error) error(500, { message: 'No se pudieron cargar las ventas pendientes.' });
 	const dashboard = options.dashboard
 		? await loadDashboard(locals, campaign.id)
 		: { operational: null, financial: null };
@@ -140,6 +146,8 @@ export async function _loadCampaignPage(
 	// UI hints only: the SQL functions enforce permissions and edit windows.
 	return {
 		campaign,
+		pendingSales: pending?.data ?? 0,
+		canConfirmSales: hasPermissionIn(locals.permissions, 'sale.create'),
 		dashboard,
 		/** Once a campaign has a bond (annulled ones included) its rules are frozen, even in draft. */
 		hasBonds,
