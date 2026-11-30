@@ -93,11 +93,16 @@ function item(overrides: Partial<ImportItem> = {}): ImportItem {
 }
 
 function renderPage(
-	options: { summary?: Partial<ImportSessionSummary>; items?: ImportItem[]; canEdit?: boolean } = {}
+	options: {
+		summary?: Partial<ImportSessionSummary>;
+		session?: Partial<ImportSession>;
+		items?: ImportItem[];
+		canEdit?: boolean;
+	} = {}
 ) {
 	const data = {
 		campaign,
-		session,
+		session: { ...session, ...options.session },
 		summary: { ...summary, ...options.summary },
 		items: options.items ?? [item()],
 		total: (options.items ?? [item()]).length,
@@ -131,7 +136,7 @@ describe('/campaigns/[id]/bonds/import/[sessionId] page', () => {
 			'Patas',
 			'Números base',
 			'Números participantes',
-			'Errores bloqueantes',
+			'Errores',
 			'Observaciones',
 			'Duplicados'
 		]) {
@@ -150,20 +155,60 @@ describe('/campaigns/[id]/bonds/import/[sessionId] page', () => {
 				})
 			]
 		});
-		expect(body).toContain('5500 / 10371');
+		expect(body).toContain('>5500<');
+		expect(body).toContain('/ 10371');
 		expect(body).toContain('El número 5500 no entra en la campaña (máximo 9999).');
 	});
 
 	it('disables Confirm while there are blocking errors and explains why', () => {
 		const body = renderPage();
 		expect(isDisabled(submitTag(body, 'Confirmar y crear 2 bonos'))).toBe(true);
-		expect(body).toContain('Confirmar está deshabilitado: corregir o quitar la fila con error.');
+		expect(body).toContain('Todavía no se puede confirmar: corregir o quitar la fila con error.');
 	});
 
 	it('enables Confirm on a clean validated session', () => {
 		const body = renderPage({ summary: { status: 'validated', errors: 0, valid: true } });
 		expect(isDisabled(submitTag(body, 'Confirmar y crear'))).toBe(false);
 		expect(body).toContain('Confirmar y crear 2 bonos');
+	});
+
+	it.each(['draft', 'validated'] as const)('shows the projection for a %s session', (status) => {
+		const body = renderPage({ session: { status }, summary: { status, errors: 0 } });
+		expect(body).toContain('Se crearían 2 bonos (2 simples), con 4 números participantes.');
+	});
+
+	it.each([
+		{ status: 'confirmed', rolledBackAt: null, notice: 'Confirmada' },
+		{ status: 'cancelled', rolledBackAt: null, notice: 'No se creó ningún bono.' },
+		{ status: 'failed', rolledBackAt: null, notice: 'Fallida' },
+		{
+			status: 'confirmed',
+			rolledBackAt: '2026-11-19T12:00:00+00:00',
+			notice: 'y sus bonos se anularon.'
+		}
+	] as const)('keeps history without a projection for $status ($rolledBackAt)', (state) => {
+		const body = renderPage({
+			session: { status: state.status, rolledBackAt: state.rolledBackAt },
+			summary: { status: state.status, errors: 0 },
+			canEdit: false
+		});
+		expect(body.replace(/\s+/g, ' ')).toContain(state.notice);
+		expect(body).toContain('Resumen de la importación');
+		expect(body).toContain('Números participantes');
+		expect(body).not.toMatch(/Se crearían? |Todavía no hay filas/);
+	});
+
+	it('does not describe historical errors as blocking a future confirmation', () => {
+		const body = renderPage({
+			session: { status: 'cancelled' },
+			summary: { status: 'cancelled', errors: 1, warnings: 1 },
+			canEdit: false
+		});
+		expect(body).toContain('Errores');
+		expect(body).toContain('Observaciones');
+		expect(body).not.toContain('Impiden confirmar');
+		expect(body).not.toContain('Revisar antes de confirmar');
+		expect(body).not.toContain('impide confirmar');
 	});
 
 	it('offers no edit, remove or confirm once the session is closed', () => {
