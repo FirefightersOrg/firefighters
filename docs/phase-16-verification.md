@@ -126,7 +126,8 @@ The full existing portal/staff axe and realistic-data sweeps remain required.
   continue requiring active own sales. The new buyer-choice RPC also accepts own pending/rejected
   relationships and never an annulled-only relationship.
 - TS repositories: `listSales` excludes pending/rejected requests; `getActiveSaleForBond`,
-  `listOpenInstallments`, buyer/collector summaries and sale corrections already require active sales.
+  `listOpenInstallments`, `listCollectorPaymentCandidates`, buyer/collector summaries and sale
+  corrections already require active sales.
   Own bond reads include the reservation so they show pending and hide «Registrar venta».
 
 Known pre-existing gaps above remain unchanged: portal adjustments and printed delivery-note

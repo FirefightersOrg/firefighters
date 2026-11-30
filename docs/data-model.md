@@ -423,10 +423,13 @@ Constraints:
 
 Rules (SAN-58, `20261205000000_sales.sql`):
 
-- A bond has at most one `active` sale (`sales.status`: `active`, `annulled`, `corrected`); a
+- A bond has at most one `active` or `pending` sale (`sales.status`: `active`, `annulled`, `corrected`,
+  `pending`, `rejected`; SAN-177). Pending reserves custody while the bond stays delivered; a
   sale's bond belongs to the sale's campaign. `payment_mode` is `full_payment` (a one-installment
   plan) or `installments`. A sale has at most one `active` payment plan (1 to 120 installments).
-- New rows start `active` (installments `pending`). After that only the status changes: sale
+- Staff sales start `active`; collector submissions start `pending` and may become `active` or
+  `rejected` through an audited staff review. Plans start `active`, installments `pending`.
+  After confirmation only the existing audited correction/status paths apply: sale
   `active -> annulled | corrected`, plan `active -> annulled`, installments as in
   `docs/state-machines.md` "Installment". Amounts, dates and parties never change.
 - Nothing is deleted. Writes go through audited functions (`sale.create`, SAN-59; `sale.correct`,

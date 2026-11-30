@@ -147,6 +147,13 @@ creates one active payment plan: full payment has one installment; an installmen
 campaign count and per-unit value. The first due date defaults to the Buenos Aires sale date and
 each subsequent date is one calendar month later (end-of-month clamped).
 
+SAN-177 adds collector submissions: `pending -> active | rejected`. A pending sale reserves its
+own delivered bond; the bond becomes sold only on confirmation. Rejecting preserves the reason,
+rejects draft collections, annuls the plan and frees the bond. Pending/rejected schedules never
+enter confirmed debt, commissions, ledger or draw eligibility. Attaching the initial draft payment
+confirms the sale in the same transaction (with `sale.create`); payment confirmation still requires
+settlement close. The collector has no edit, annulment or correction transition.
+
 ## Installment
 
 States:
