@@ -13,7 +13,7 @@
 #    keeps after `pg_terminate_backend` (the first sign-in would fail with 500 "Database error querying
 #    schema"); the admin users call burns that connection. If auth still fails after 20 probes while
 #    PostgREST is fine, the auth container is restarted once and probing continues.
-# 3. Bounded: DB_WAIT_READY_SECONDS probes (default 120, one per second), then exit 1 with a clear error.
+# 3. Bounded: DB_WAIT_READY_SECONDS seconds (default 120), then exit 1 with a clear error.
 #
 # Env (as exported by scripts/with-db-lock.sh; .env is read when the URL is not set):
 #   PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (or PUBLIC_SUPABASE_ANON_KEY),
@@ -26,10 +26,17 @@ notify=1
 [ "${1:-}" = "--no-notify" ] && notify=0
 
 if [ -z "${PUBLIC_SUPABASE_URL:-}" ] && [ -f .env ]; then
-	set -a
-	# shellcheck disable=SC1091
-	. ./.env
-	set +a
+	# Use the same dotenv parser as the seed; never execute dotenv values as shell code.
+	mapfile -d '' -t dotenv_values < <(node -e '
+		for (const name of ["PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "PUBLIC_SUPABASE_ANON_KEY"])
+			if (!process.env[name]) delete process.env[name];
+		process.loadEnvFile(".env");
+		for (const name of ["PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "PUBLIC_SUPABASE_ANON_KEY"])
+			process.stdout.write((process.env[name] || "") + "\0");
+	')
+	PUBLIC_SUPABASE_URL=${dotenv_values[0]:-}
+	SUPABASE_SERVICE_ROLE_KEY=${dotenv_values[1]:-}
+	PUBLIC_SUPABASE_ANON_KEY=${dotenv_values[2]:-}
 fi
 url=${PUBLIC_SUPABASE_URL:-}
 key=${SUPABASE_SERVICE_ROLE_KEY:-${PUBLIC_SUPABASE_ANON_KEY:-}}
@@ -47,23 +54,33 @@ if [ "$notify" = "1" ]; then
 		echo "$tag: could not NOTIFY pgrst (continuing with the probes)" >&2
 fi
 
+limit=${DB_WAIT_READY_SECONDS:-120}
+deadline=$((SECONDS + limit))
+remaining() { echo "$((deadline - SECONDS))"; }
+probe() {
+	local left
+	left=$(remaining)
+	[ "$left" -gt 0 ] || return 1
+	curl --connect-timeout "$left" --max-time "$left" "$@"
+}
 rest_status() { # rest_status <table>: HTTP status of a PostgREST read with the service key
-	curl -s -o /dev/null -w '%{http_code}' "$url/rest/v1/$1?select=id&limit=1" \
+	probe -s -o /dev/null -w '%{http_code}' "$url/rest/v1/$1?select=id&limit=1" \
 		-H "apikey: $key" -H "Authorization: Bearer $key" || true
 }
 
-limit=${DB_WAIT_READY_SECONDS:-120}
 ok=0
 restarted=0
 last=""
-for i in $(seq 1 "$limit"); do
+i=0
+while [ "$(remaining)" -gt 0 ]; do
+	i=$((i + 1))
 	roles=$(rest_status roles)
 	profiles=$(rest_status profiles)
 	rest_ok=0
 	[ "$roles" = "200" ] && [ "$profiles" = "200" ] && rest_ok=1
 	if [ "$rest_ok" = "1" ] &&
-		curl -fsS -o /dev/null "$url/auth/v1/health" -H "apikey: $key" 2>/dev/null &&
-		curl -fsS -o /dev/null "$url/auth/v1/admin/users?per_page=1" -H "apikey: $key" -H "Authorization: Bearer $key" 2>/dev/null; then
+		probe -fsS -o /dev/null "$url/auth/v1/health" -H "apikey: $key" 2>/dev/null &&
+		probe -fsS -o /dev/null "$url/auth/v1/admin/users?per_page=1" -H "apikey: $key" -H "Authorization: Bearer $key" 2>/dev/null; then
 		ok=$((ok + 1))
 		[ "$ok" -ge 2 ] && exit 0
 	else
@@ -72,10 +89,11 @@ for i in $(seq 1 "$limit"); do
 		if [ "$i" -ge 20 ] && [ "$restarted" = "0" ] && [ "$rest_ok" = "1" ]; then
 			restarted=1
 			echo "$tag: auth still failing after $i probes, restarting supabase_auth_$project_id" >&2
-			docker restart "supabase_auth_$project_id" >/dev/null || true
+			left=$(remaining)
+			[ "$left" -le 0 ] || timeout "$left" docker restart "supabase_auth_$project_id" >/dev/null || true
 		fi
 	fi
-	sleep 1
+	[ "$(remaining)" -le 0 ] || sleep 1
 done
 echo "$tag: auth/PostgREST did not become ready on $url within ${limit}s (last: ${last:-auth not answering})" >&2
 exit 1
