@@ -17,7 +17,7 @@
 	} from '$lib/components/ui';
 	import type { BondFinancialStatus } from '$lib/domain/bonds';
 	import { campaignNumberingConfig } from '$lib/domain/campaigns';
-	import { centsToDecimalString } from '$lib/domain/money';
+	import { centsToDecimalString, parseMoneyToCents } from '$lib/domain/money';
 	import { formatCampaignNumber } from '$lib/domain/numbering';
 	import { saleSummary } from '$lib/domain/sale-summary';
 	import { SALE_STATUS_LABELS } from '$lib/domain/sales';
@@ -162,6 +162,12 @@
 		!!data.correction || data.canMarkUncollectible || data.canRevertUncollectible
 	);
 	const row = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3';
+	const openCents = $derived(
+		data.installments.reduce(
+			(sum, item) => sum + (parseMoneyToCents(item.openAmount ?? '0.00') ?? 0),
+			0
+		)
+	);
 </script>
 
 <svelte:head>
@@ -222,6 +228,11 @@
 				{/each}{i < summary.sentences.length - 1 ? ' ' : ''}
 			{/each}
 		</p>
+		{#if openCents > 0}
+			<p class="m-0 text-body-sm text-muted">
+				<Money value={centsToDecimalString(openCents)} /> en rendición abierta
+			</p>
+		{/if}
 		{#if associated}
 			<p class="m-0 text-body-sm text-muted">Número asociado {associated}</p>
 		{/if}

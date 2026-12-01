@@ -57,6 +57,24 @@ test.describe.serial('bonds list and bond search', () => {
 		await page.close();
 	});
 
+	test('the list search works without JavaScript and Back returns to the list', async ({
+		browser
+	}) => {
+		const context = await browser.newContext({
+			baseURL,
+			javaScriptEnabled: false,
+			storageState: await admin.storageState()
+		});
+		const page = await context.newPage();
+		await open(page, `/campaigns/${campaignId}/bonds`);
+		await page.locator('[data-filter-bar]').getByRole('textbox').fill(String(SOLD));
+		await page.locator('[data-filter-bar]').getByRole('textbox').press('Enter');
+		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds/${UUID}$`));
+		await page.goBack();
+		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds$`));
+		await context.close();
+	});
+
 	test('the collector record links to the list of that collector’s bonds', async () => {
 		const page = await admin.newPage();
 		await open(page, `/campaigns/${campaignId}/collectors`);

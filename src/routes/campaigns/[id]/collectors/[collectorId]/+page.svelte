@@ -28,7 +28,7 @@
 		describeValidity
 	} from '$lib/domain/commissions';
 	import { deliveryNoteLabel } from '$lib/domain/deliveries';
-	import { centsToDecimalString } from '$lib/domain/money';
+	import { centsToDecimalString, parseMoneyToCents } from '$lib/domain/money';
 	import { formatCampaignNumber } from '$lib/domain/numbering';
 	import { buyerDisplayName, NO_ACCESS_BUYER } from '$lib/domain/parties';
 	import { formatDate, formatDateTime } from '$lib/format';
@@ -210,6 +210,9 @@
 	const chosen = $derived(
 		selected.length === 1 ? `el bono ${selectedNumbers[0] ?? ''}` : bondsCount(selected.length)
 	);
+	const openCents = $derived(
+		debts.reduce((sum, item) => sum + (parseMoneyToCents(item.openAmount ?? '0.00') ?? 0), 0)
+	);
 </script>
 
 <svelte:head>
@@ -323,6 +326,11 @@
 				{/each}{i < summary.sentences.length - 1 ? ' ' : ''}
 			{/each}
 		</p>
+		{#if openCents > 0}
+			<p class="m-0 text-body-sm text-muted">
+				<Money value={centsToDecimalString(openCents)} /> en rendición abierta
+			</p>
+		{/if}
 		{#if !data.can.viewPayments && debts.length > 0}
 			<p class="m-0 text-body-sm text-muted" data-payments-note>
 				Sin permiso para ver los pagos: una cuota con un pago parcial, o con un pago que todavía no
