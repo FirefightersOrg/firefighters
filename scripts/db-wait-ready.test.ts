@@ -40,7 +40,8 @@ async function setup(hang: boolean) {
 function run(root: string, env: NodeJS.ProcessEnv) {
 	return new Promise<{ code: number | null; stderr: string; elapsed: number }>((done, reject) => {
 		const start = Date.now();
-		const child = spawn('bash', [join(root, 'scripts/db-wait-ready.sh'), '--no-notify'], {
+		// Explicit /bin/bash: macOS ships bash 3.2, so the script must stay 3.2-compatible.
+		const child = spawn('/bin/bash', [join(root, 'scripts/db-wait-ready.sh'), '--no-notify'], {
 			detached: true,
 			env: {
 				...process.env,
