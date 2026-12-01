@@ -44,6 +44,7 @@
 
 	export interface OpenSettlementProps {
 		campaignId: string;
+		userId?: string;
 		settlement: { settlementNumber: number; collectorName: string };
 		totals: OpenSettlementTotals;
 		payments: OpenSettlementPayment[];
@@ -64,6 +65,8 @@
 </script>
 
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { readChoices, saveChoice } from '$lib/client/remember-choices';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -108,6 +111,7 @@
 	 */
 	let {
 		campaignId,
+		userId,
 		settlement,
 		totals,
 		payments,
@@ -139,7 +143,16 @@
 	let checked = $state<Record<string, boolean>>({});
 	let amounts = $state<Record<string, string>>({});
 	let editAmounts = $state(false);
-	let method = $state('cash');
+	// svelte-ignore state_referenced_locally
+	let method = $state(
+		form?.form === 'add' && typeof form.values?.paymentMethod === 'string'
+			? form.values.paymentMethod
+			: 'cash'
+	);
+	onMount(() => {
+		if (!(form?.form === 'add' && form.values?.paymentMethod !== undefined))
+			method = readChoices(userId ?? '', campaignId).paymentMethod ?? 'cash';
+	});
 	let adding = $state(false);
 
 	const totalCents = $derived(sale ? selectedTotalCents(sale.installments, checked, amounts) : 0);
@@ -208,6 +221,7 @@
 			await update({ reset: false });
 			adding = false;
 			if (result.type === 'success') {
+				saveChoice(userId ?? '', campaignId, { paymentMethod: method as PaymentMethod });
 				query = '';
 				problem = '';
 				clearSale();

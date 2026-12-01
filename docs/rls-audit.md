@@ -80,3 +80,17 @@ The collector role reads rows through policies of the form `global permission OR
 ## Mi cuenta corriente (SAN-146)
 
 `portal_my_ledger_summary` and `portal_my_ledger` (SECURITY DEFINER, empty search_path, `authenticated` only) read the ledger of the caller's own collector, resolved from the session; they take no collector id, need `collector.ledger.view_own`, and return no reasons or notes. Reference entries (`affects_balance = false`, #130) are listed but never counted; the functions detect the column at run time. pgTAP `066_portal_my_ledger`.
+
+## Campaign header search (B2, SAN-174)
+
+`campaign_search(uuid, text)` is a read-only `SECURITY DEFINER` RPC with empty `search_path` and
+EXECUTE granted only to `authenticated`. It explicitly checks `has_permission('campaign.view')`
+and then `bond.view`, `buyer.view`/`buyer.manage`, or `collector.view` independently for each
+returned kind. Definer access is needed to check current campaign-bond membership for custom
+party-only roles without requiring `bond.view`. The membership predicate never returns bond data
+in a party result. Only kind, id, name/number and buyer phone are returned; each group is limited
+to ten rows with deterministic ordering. Existing table policies and grants remain unchanged.
+`campaign_search_text` and `campaign_search_phone` are internal normalization helpers without
+EXECUTE for PUBLIC, anon, authenticated or service_role. pgTAP `080_campaign_search` proves
+independent permission gates, campaign isolation, normalization, limits, grants and anon denial;
+`tests/integration/campaign-search.test.ts` verifies the PostgREST RPC with real callers.

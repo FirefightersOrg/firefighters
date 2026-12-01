@@ -48,9 +48,9 @@ test.describe.serial('bonds list and bond search', () => {
 	test('a number typed in the top bar of any campaign screen opens the bond’s record', async () => {
 		const page = await admin.newPage();
 		await open(page, `/campaigns/${campaignId}/collectors`);
-		const search = page.getByRole('search', { name: 'Buscar bono' });
-		await search.getByRole('textbox').fill(String(SOLD));
-		await search.getByRole('textbox').press('Enter');
+		const search = page.getByRole('search', { name: 'Buscar en la campaña' });
+		await search.getByRole('combobox').fill(String(SOLD));
+		await search.getByRole('combobox').press('Enter');
 		// Two screens: where the person was, and the record.
 		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds/${UUID}$`));
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
