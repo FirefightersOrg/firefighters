@@ -1,4 +1,6 @@
 <script lang="ts">
+	import CampaignSearch from './CampaignSearch.svelte';
+	import { canSearchCampaign } from '$lib/domain/campaign-search';
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
@@ -34,7 +36,7 @@
 	const nav = $derived(campaignNav(permissions, campaign.id, pathname));
 	const onHome = $derived(nav.current?.key === 'home');
 	// The campaign page has its own search as its first thing; everywhere else it is in the top bar.
-	const showSearch = $derived(permissions.includes('bond.view') && !onHome);
+	const showSearch = $derived(canSearchCampaign(permissions) && !onHome);
 	const canPortal = $derived(permissions.includes('bond.view_own'));
 	const moreCurrent = $derived(nav.more.some((group) => group.items.some((item) => item.current)));
 
@@ -49,7 +51,6 @@
 
 	const href = (item: CampaignNavItem) => resolve(item.route, { id: campaign.id });
 	const homeHref = $derived(resolve('/campaigns/[id]', { id: campaign.id }));
-	const bondsHref = $derived(resolve('/campaigns/[id]/bonds', { id: campaign.id }));
 
 	// The shell already offers the campaign's home and the campaign list on every page: a page header
 	// does not repeat them as its «Volver a …» link.
@@ -117,42 +118,12 @@
 	{/if}
 {/snippet}
 
-{#snippet searchForm(id: string, wide: boolean)}
-	<form method="GET" action={bondsHref} role="search" aria-label="Buscar bono" class="flex gap-2">
-		<label for={id} class="sr-only">Número de bono</label>
-		<input
-			{id}
-			name="base"
-			inputmode="numeric"
-			autocomplete="off"
-			placeholder="Buscar bono"
-			class="min-w-0 rounded-md border border-border-strong bg-surface px-3 font-figure text-[18px] font-bold tracking-wide text-text tabular-nums placeholder:font-sans placeholder:text-label placeholder:font-normal placeholder:tracking-normal {wide
-				? 'h-12 flex-1'
-				: 'h-control-md w-44'}"
-		/>
-		<button
-			type="submit"
-			class="inline-flex shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface text-label text-text hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus {wide
-				? 'h-12 px-4'
-				: 'size-control-md'}"
-			aria-label={wide ? undefined : 'Buscar bono'}
-		>
-			{#if wide}Buscar bono{:else}
-				<svg
-					width="18"
-					height="18"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.75"
-					stroke-linecap="round"
-					aria-hidden="true"
-				>
-					<path d="m21 21-4.3-4.3M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z" />
-				</svg>
-			{/if}
-		</button>
-	</form>
+{#snippet searchForm(wide: boolean)}
+	<CampaignSearch
+		campaignId={campaign.id}
+		canViewBonds={permissions.includes('bond.view')}
+		{wide}
+	/>
 {/snippet}
 
 {#snippet session()}
@@ -192,11 +163,11 @@
 
 		<div class="ml-auto flex items-center gap-3">
 			{#if showSearch}
-				<div class="hidden lg:block">{@render searchForm(`${uid}-search`, false)}</div>
+				<div class="hidden lg:block">{@render searchForm(false)}</div>
 				<button
 					type="button"
 					class="inline-flex size-touch items-center justify-center rounded-md text-text hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus lg:hidden"
-					aria-label="Buscar un bono"
+					aria-label="Buscar en la campaña"
 					aria-expanded={searchOpen}
 					aria-controls="{uid}-search-panel"
 					onclick={() => (searchOpen = !searchOpen)}
@@ -227,7 +198,7 @@
 			class="border-t border-border px-4 py-3 lg:hidden"
 			hidden={!searchOpen}
 		>
-			{@render searchForm(`${uid}-search-phone`, true)}
+			{@render searchForm(true)}
 		</div>
 	{/if}
 </header>
