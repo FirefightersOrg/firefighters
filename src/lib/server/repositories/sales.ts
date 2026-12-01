@@ -130,6 +130,8 @@ export interface InstallmentPayments {
 	 * sent by the collector and not processed. The installment still owes this until the close.
 	 */
 	waiting: string;
+	/** Portion of waiting money in an open settlement (excluding drafts). */
+	openAmount?: string;
 	/** The latest of those, and whether the collector sent it (`true`) or staff loaded it. */
 	waitingPayment: (InstallmentPaymentRef & { submittedByCollector: boolean }) | null;
 }
@@ -157,34 +159,44 @@ export async function listInstallmentPaymentsForSale(
 			settlements: { settlement_number: number } | null;
 		};
 	};
-	// One sale has a handful of installments and payments: far below a page of PostgREST rows.
-	const { data, error } = await supabase
-		.from('payment_installments')
-		.select(
-			'installment_id,amount_applied,payments!inner(status,payment_date,payment_method,settlement_id,settlements(settlement_number)),installments!inner(payment_plans!inner(sale_id,status))'
-		)
-		.neq('payments.status', 'annulled')
-		.eq('installments.payment_plans.sale_id', saleId)
-		.eq('installments.payment_plans.status', 'active')
-		.order('payment_id')
-		.order('installment_id')
-		.overrideTypes<ApplicationRow[], { merge: false }>();
-	if (error) return { data: null, error };
-	const totals = new Map<string, { applied: number; waiting: number }>();
+	// Page the applications: partial payments can exceed PostgREST's default row limit.
+	const data: ApplicationRow[] = [];
+	for (let from = 0; ; from += 500) {
+		const page = await supabase
+			.from('payment_installments')
+			.select(
+				'installment_id,amount_applied,payments!inner(status,payment_date,payment_method,settlement_id,settlements(settlement_number)),installments!inner(payment_plans!inner(sale_id,status))'
+			)
+			.neq('payments.status', 'annulled')
+			.eq('installments.payment_plans.sale_id', saleId)
+			.eq('installments.payment_plans.status', 'active')
+			.order('payment_id')
+			.order('installment_id')
+			.range(from, from + 499)
+			.overrideTypes<ApplicationRow[], { merge: false }>();
+		if (page.error) return { data: null, error: page.error };
+		data.push(...(page.data ?? []));
+		if (!page.data || page.data.length < 500) break;
+	}
+	const totals = new Map<string, { applied: number; waiting: number; open: number }>();
 	const result = new Map<string, InstallmentPayments>();
 	for (const row of data ?? []) {
+		if (row.payments.status === 'adjusted') continue;
 		const amount = parseMoneyToCents(toDecimalString(row.amount_applied)) ?? 0;
 		const waits =
 			row.payments.status === 'pending_in_settlement' || row.payments.status === 'draft';
-		const total = totals.get(row.installment_id) ?? { applied: 0, waiting: 0 };
-		if (waits) total.waiting += amount;
-		else total.applied += amount;
+		const total = totals.get(row.installment_id) ?? { applied: 0, waiting: 0, open: 0 };
+		if (waits) {
+			total.waiting += amount;
+			if (row.payments.status === 'pending_in_settlement') total.open += amount;
+		} else total.applied += amount;
 		totals.set(row.installment_id, total);
 
 		const entry = result.get(row.installment_id) ?? {
 			applied: '0.00',
 			last: null,
 			waiting: '0.00',
+			openAmount: '0.00',
 			waitingPayment: null
 		};
 		const ref: InstallmentPaymentRef = {
@@ -199,6 +211,7 @@ export async function listInstallmentPaymentsForSale(
 		} else if (!entry.last || ref.date >= entry.last.date) entry.last = ref;
 		entry.applied = centsToDecimalString(total.applied);
 		entry.waiting = centsToDecimalString(total.waiting);
+		entry.openAmount = centsToDecimalString(total.open);
 		result.set(row.installment_id, entry);
 	}
 	return { data: result, error: null };

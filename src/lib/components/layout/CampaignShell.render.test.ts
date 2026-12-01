@@ -67,12 +67,16 @@ describe('CampaignShell: top bar', () => {
 		expect(body.match(/bg-brand/g)).toHaveLength(1);
 	});
 
-	it('has the bond search as a GET to the bonds list, for whoever can see bonds', () => {
+	it('has a campaign search with the numeric GET fallback and permitted kinds', () => {
 		const body = shell();
 		expect(body).toMatch(
-			new RegExp(`<form method="GET" action="${HOME}/bonds" role="search" aria-label="Buscar bono"`)
+			new RegExp(
+				`<form method="GET" action="${HOME}/bonds" role="search" aria-label="Buscar en la campaña"`
+			)
 		);
-		expect(body).toMatch(/<input[^>]*name="base"[^>]*inputmode="numeric"/);
+		expect(body).toContain('name="base"');
+		expect(body).toContain('Número, nombre o teléfono');
+		expect(shell({ permissions: ['campaign.view', 'buyer.view'] })).toContain('role="search"');
 		expect(shell({ permissions: ['campaign.view', 'sale.view'] })).not.toContain('role="search"');
 	});
 

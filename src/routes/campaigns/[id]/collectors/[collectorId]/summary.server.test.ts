@@ -67,7 +67,14 @@ function setup(
 	campaign: Record<string, unknown> = {},
 	// A payment that is not annulled took 4.000 of the first installment.
 	applications: { data: unknown; error: unknown } = {
-		data: [{ payment_id: 'p1', installment_id: 'i1', amount_applied: '4000.00' }],
+		data: [
+			{
+				payment_id: 'p1',
+				installment_id: 'i1',
+				amount_applied: '4000.00',
+				payments: { status: 'confirmed' }
+			}
+		],
 		error: null
 	}
 ) {
@@ -120,6 +127,7 @@ describe('/campaigns/[id]/collectors/[collectorId]: what is left to collect', ()
 				number: 2,
 				dueDate: '2026-10-10',
 				owed: '6000.00',
+				openAmount: '0.00',
 				status: 'pending',
 				uncollectible: false
 			},
@@ -131,6 +139,7 @@ describe('/campaigns/[id]/collectors/[collectorId]: what is left to collect', ()
 				number: 3,
 				dueDate: '2026-11-10',
 				owed: '10000.00',
+				openAmount: '0.00',
 				status: 'pending',
 				uncollectible: false
 			},
@@ -143,6 +152,7 @@ describe('/campaigns/[id]/collectors/[collectorId]: what is left to collect', ()
 				number: 1,
 				dueDate: '2026-09-10',
 				owed: '10000.00',
+				openAmount: '0.00',
 				status: 'pending',
 				// Its bond carries the uncollectible mark.
 				uncollectible: true
@@ -151,6 +161,41 @@ describe('/campaigns/[id]/collectors/[collectorId]: what is left to collect', ()
 		// The record's own list and total are untouched.
 		expect(data?.installmentsTotal).toBe(3);
 		expect(data?.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+	});
+
+	it('counts only confirmed payments as reducing debt and separates open settlements from drafts', async () => {
+		const data = await load(
+			event(
+				setup(
+					VIEWER,
+					{},
+					{
+						data: [
+							{
+								payment_id: 'p1',
+								installment_id: 'i1',
+								amount_applied: '2000.00',
+								payments: { status: 'confirmed' }
+							},
+							{
+								payment_id: 'p2',
+								installment_id: 'i1',
+								amount_applied: '3000.00',
+								payments: { status: 'pending_in_settlement' }
+							},
+							{
+								payment_id: 'p3',
+								installment_id: 'i1',
+								amount_applied: '1000.00',
+								payments: { status: 'draft' }
+							}
+						],
+						error: null
+					}
+				).locals
+			)
+		);
+		expect(data?.debts[0]).toMatchObject({ owed: '8000.00', openAmount: '3000.00' });
 	});
 
 	it('says what the role may do next and what it can read', async () => {

@@ -86,6 +86,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		applied: applied.get(installment.id)?.applied ?? '0.00',
 		lastPayment: applied.get(installment.id)?.last ?? null,
 		waiting: applied.get(installment.id)?.waiting ?? '0.00',
+		openAmount: applied.get(installment.id)?.openAmount ?? '0.00',
 		waitingPayment: applied.get(installment.id)?.waitingPayment ?? null
 	}));
 	return {

@@ -10,7 +10,15 @@ function client(rows: unknown[] | null, error: Error | null = null) {
 			calls.push({ method, args });
 			return query;
 		};
-	query.overrideTypes = () => Promise.resolve({ data: rows, error });
+	let from = 0;
+	let to = 499;
+	query.range = (start: number, end: number) => {
+		calls.push({ method: 'range', args: [start, end] });
+		from = start;
+		to = end;
+		return query;
+	};
+	query.overrideTypes = () => Promise.resolve({ data: rows?.slice(from, to + 1) ?? null, error });
 	return {
 		calls,
 		supabase: {
@@ -54,6 +62,7 @@ describe('listInstallmentPaymentsForSale', () => {
 			applied: '10000.00',
 			last: { date: '2026-10-09', method: 'transfer', settlementId: 's14', settlementNumber: 14 },
 			waiting: '0.00',
+			openAmount: '0.00',
 			waitingPayment: null
 		});
 		expect(data?.get('i2')).toMatchObject({
@@ -66,6 +75,7 @@ describe('listInstallmentPaymentsForSale', () => {
 	it('a payment that is not confirmed yet does not count as paid: it is reported as waiting', async () => {
 		const { supabase } = client([
 			application('i1', '4000.00', '2026-10-01', 'cash', 12),
+			application('i1', '2000.00', '2026-09-01', 'cash', 11, 'adjusted'),
 			application('i1', '6000.00', '2026-11-25', 'cash', 15, 'pending_in_settlement'),
 			application('i2', '10000.00', '2026-11-26', 'transfer', null, 'draft')
 		]);
@@ -74,6 +84,7 @@ describe('listInstallmentPaymentsForSale', () => {
 			applied: '4000.00',
 			last: { date: '2026-10-01', method: 'cash', settlementId: 's12', settlementNumber: 12 },
 			waiting: '6000.00',
+			openAmount: '6000.00',
 			waitingPayment: {
 				date: '2026-11-25',
 				method: 'cash',
@@ -86,6 +97,7 @@ describe('listInstallmentPaymentsForSale', () => {
 			applied: '0.00',
 			last: null,
 			waiting: '10000.00',
+			openAmount: '0.00',
 			waitingPayment: {
 				date: '2026-11-26',
 				method: 'transfer',
@@ -94,6 +106,27 @@ describe('listInstallmentPaymentsForSale', () => {
 				submittedByCollector: true
 			}
 		});
+	});
+
+	it('reads more than a thousand applications without truncating the debt or open amount', async () => {
+		const rows = Array.from({ length: 1101 }, (_, i) =>
+			application(
+				'i1',
+				'1.00',
+				'2026-10-01',
+				'cash',
+				12,
+				i < 600 ? 'confirmed' : 'pending_in_settlement'
+			)
+		);
+		const { supabase, calls } = client(rows);
+		const { data } = await listInstallmentPaymentsForSale(supabase, 'sale');
+		expect(data?.get('i1')).toMatchObject({ applied: '600.00', openAmount: '501.00' });
+		expect(calls.filter((call) => call.method === 'range').map((call) => call.args)).toEqual([
+			[0, 499],
+			[500, 999],
+			[1000, 1499]
+		]);
 	});
 
 	it('reads the active plan of that sale and leaves annulled payments out', async () => {

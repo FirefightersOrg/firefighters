@@ -288,3 +288,27 @@ Users with `campaign.view` only (for example collectors) see the campaign summar
   displayed on the campaign home and before roster generation/freezing.
 - New RPCs have explicit EXECUTE only for authenticated; internal creation/review helpers and guards
   have no API grants. Table DML remains revoked, including from service_role.
+
+## Campaign header search (B2, SAN-174)
+
+`campaign_search(p_campaign_id, p_query)` requires `campaign.view` and exposes at most ten
+results of each kind, within the requested campaign. Each result contains only its kind, record
+id, display name/number and (for buyers only) phone:
+
+| Kind       | Required permission            | Campaign scope                                                                                                           |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Bonds      | `bond.view`                    | Bond belongs to the campaign; base-number lookup matches the existing list, including manual patas and released numbers. |
+| Buyers     | `buyer.view` or `buyer.manage` | Buyer is currently assigned to a bond of the campaign.                                                                   |
+| Collectors | `collector.view`               | Collector currently holds a bond of the campaign.                                                                        |
+
+Admin, operator, treasurer and read-only retain their existing permissions. The collector role's
+own-scope permissions do not grant this staff search. A custom buyer-only or collector-only role
+can search its permitted kind without `bond.view`; membership is checked internally without
+returning bond data. No policies or role grants change.
+
+Names ignore case, accents and word order; business names are included. Buyer phones ignore
+punctuation and Argentine country/mobile prefixes (`+54`, `+54 9`, `0`, `15`, including `15` after
+the area code). Partial subscriber numbers are accepted. Empty queries return no results; queries
+are limited to 100 Unicode code points. Each kind has deterministic name/number and id ordering.
+The header retains the campaign home's existing separate number search. Enter on a number still
+uses the bond list's single-match redirect; other results open their record through links.
