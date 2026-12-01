@@ -174,6 +174,14 @@
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- every href is resolved in the script -->
 <div class="flex flex-col gap-6">
+	{#if data.pendingSales > 0}<p class="break-words text-body">
+			Hay {data.pendingSales} ventas pendientes de confirmación.
+			{#if data.canConfirmSales}<a
+					class="inline-flex min-h-11 items-center underline"
+					href={resolve('/campaigns/[id]/sales/pending', { id: data.campaign.id })}
+					>Ventas por confirmar</a
+				>{/if}
+		</p>{/if}
 	{#if transitionResult}
 		<Alert tone={transitionResult.success ? 'success' : 'danger'}>{transitionMessage}</Alert>
 	{/if}

@@ -245,3 +245,10 @@ Quality bar for every PR (from the brief), checked on the real screen before ask
 - It looks made for this fire station.
 
 Plus the non-negotiables already enforced by the E2E sweep: axe with no violations in light and dark, 44 px targets at 375 px, visible focus, keyboard operation, no horizontal page scroll.
+
+**SAN-177 (Juan, 2026-11-30, #50):** «Registrar venta» is available on a delivered own bond and on
+«Bonos». Submission reserves the bond and displays «Pendiente de confirmación». Staff use «Ventas por
+confirmar» with `sale.create`; rejection displays its reason and releases the bond. New buyers are marked
+as collector-created; duplicate phone/document warnings permit continuing. The campaign home shows
+pending work and the roster screen warns that pending sales are excluded. Existing Cimiento controls,
+Spanish copy and portal navigation apply.

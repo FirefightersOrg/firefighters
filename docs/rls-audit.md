@@ -81,6 +81,35 @@ The collector role reads rows through policies of the form `global permission OR
 
 `portal_my_ledger_summary` and `portal_my_ledger` (SECURITY DEFINER, empty search_path, `authenticated` only) read the ledger of the caller's own collector, resolved from the session; they take no collector id, need `collector.ledger.view_own`, and return no reasons or notes. Reference entries (`affects_balance = false`, #130) are listed but never counted; the functions detect the column at run time. pgTAP `066_portal_my_ledger`.
 
+### SAN-177: pending collector sales
+
+Migration `20270134000000_portal_sale_submit.sql` retains the existing table SELECT policies and DML
+revocations. A pending row belongs to its submitting collector through `sales.collector_id`; RLS and
+narrow portal functions prevent cross-collector sale/review/payment reads. Existing sale SELECT grants
+include review status/reason, reviewer profile UUID and timestamp for visible rows; the portal UI
+shows only status/rejection reason. New buyer fields remain
+staff-only on `buyers`; the collector accesses only permitted own buyer name/phone choices.
+
+| Function                                                                           | Boundary                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `portal_sale_submit`                                                               | `portal_require_sale_view_own` + `sale.create_own`, active linked collector, own bond/campaign; own buyer or atomic new buyer; mandatory actor-scoped idempotent request id |
+| `portal_sale_buyer_choices`                                                        | `sale.view_own`, own active/pending/rejected sale or own unsold new buyer; annulled-only relationships excluded; paginated and deterministically ordered                    |
+| `portal_buyer_duplicate_warning`                                                   | `sale.view_own` + `sale.create_own` and active linked collector; only duplicate boolean, no foreign buyer identity/contact                                                  |
+| `portal_sale_review`                                                               | `sale.view_own` and `is_own_collector`; status/rejection reason only                                                                                                        |
+| `sale_confirm_collector_submission`, `sale_reject_collector_submission`            | `sale.create`, pending-only transition, actor/reason/request audit; reject locks payments before bond/sale and rejects drafts atomically                                    |
+| `settlement_attach_collector_payment`                                              | Existing payment/settlement scope and locks preserved; pending sale confirmation additionally checks `sale.create` in the same transaction                                  |
+| `campaign_pending_sale_count`                                                      | Existing `report_require_operational` (campaign/view operational); count only                                                                                               |
+| `sale_register_internal`, `portal_payment_submit_internal`, `sale_review_internal` | Internal SECURITY DEFINER, empty search path, no API EXECUTE; shared validation/locks/audit                                                                                 |
+| `portal_own_installments`                                                          | Internal, no API EXECUTE, own collector plus active sale; pending/annulled debt excluded                                                                                    |
+| `portal_bond_reservation_guard`, `buyer_collector_origin_guard`                    | Private triggers, immutable origin and reserved-bond protection                                                                                                             |
+
+Every new public RPC is SECURITY DEFINER with `search_path = ''`, revoked from public/anon/service_role,
+and explicitly granted to authenticated. New private helpers and triggers are revoked from all API roles.
+Confirmation uses bond → sale, rejection uses payments (sorted) → bond → sale; attaching preserves
+settlement → payment before confirmation. Initial submission creates its payment after its new private
+sale, then locks installments in order. pgTAP `081` and `081b` include permission/state/no-audit denials,
+explicit grants, annulled-only buyer isolation, and real concurrent-session checks.
+
 ## Campaign header search (B2, SAN-174)
 
 `campaign_search(uuid, text)` is a read-only `SECURITY DEFINER` RPC with empty `search_path` and

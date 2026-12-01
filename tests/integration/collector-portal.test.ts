@@ -205,6 +205,7 @@ describe('collector portal own scope (local Supabase)', () => {
 			'campaign.view',
 			'collector.ledger.view_own',
 			'payment.create_own',
+			'sale.create_own',
 			'sale.view_own'
 		]);
 	});

@@ -2,6 +2,8 @@
 	import { institutionName } from '$lib/institution';
 	import { resolve } from '$app/paths';
 	import {
+		Button,
+		Alert,
 		Card,
 		EmptyState,
 		PageHeader,
@@ -67,6 +69,22 @@
 />
 
 <div class="flex flex-col gap-6">
+	{#if data.canSell}<div>
+			<Button
+				variant="primary"
+				href={`${resolve('/portal/[campaignId]/ventas/nueva', { campaignId: data.campaign.id })}?bono=${bond.id}`}
+				>Registrar venta</Button
+			>
+		</div>{/if}
+	{#if bond.pendingSaleId}<Alert tone="warning" title="Pendiente de confirmación"
+			>Este bono está reservado por una venta enviada. <a
+				class="underline"
+				href={resolve('/portal/[campaignId]/ventas/[saleId]', {
+					campaignId: data.campaign.id,
+					saleId: bond.pendingSaleId
+				})}>Ver venta</a
+			></Alert
+		>{/if}
 	<Card title="Datos del bono">
 		<dl class="m-0 grid grid-cols-1 gap-4 sm:grid-cols-3">
 			<div>

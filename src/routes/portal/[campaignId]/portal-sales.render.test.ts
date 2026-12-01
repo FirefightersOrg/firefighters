@@ -70,6 +70,31 @@ describe('portal sales and buyers pages', () => {
 		expect(html).toContain('href="/portal/k/ventas?page=3"');
 	});
 
+	it.each(['pending', 'rejected'])(
+		'shows %s submission without presenting it as collectible debt',
+		(status) => {
+			const html = body(SalePage, {
+				collector,
+				sale: {
+					...sale,
+					saleStatus: status,
+					paidAmount: '0.00',
+					balance: '0.00',
+					financialStatus: null
+				},
+				installments: [],
+				payments: [],
+				submissions: [],
+				reserved: {},
+				canRegister: false,
+				rejectionReason: status === 'rejected' ? 'No se verificó el pago' : null
+			});
+			expect(html).toContain(status === 'pending' ? 'Pendiente de confirmación' : 'Rechazada');
+			expect(html).not.toContain('data-sale-totals');
+			expect(html).not.toContain('href="/portal/k/compradores/b1"');
+			if (status === 'rejected') expect(html).toContain('No se verificó el pago');
+		}
+	);
 	it('renders the sale detail: installment states, pending payment and no write controls', () => {
 		const html = body(SalePage, {
 			collector,
