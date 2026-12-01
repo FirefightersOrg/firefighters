@@ -1,6 +1,6 @@
 -- SAN-177: own pending sales, reservation, confirmation/rejection and draft payment attachment.
 begin;
-select plan(93);
+select plan(95);
 insert into auth.users(id,email) select ('a6810000-0000-0000-0000-00000000000'||n)::uuid,'san177-'||n||'@example.com' from generate_series(1,6)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
  select ('b6810000-0000-0000-0000-00000000000'||n)::uuid,('a6810000-0000-0000-0000-00000000000'||n)::uuid,'SAN177 '||n,'san177-'||n||'@example.com','active' from generate_series(1,6)n;
@@ -66,6 +66,17 @@ select throws_ok($$select public.sale_confirm_collector_submission(pg_temp.id('s
 select throws_ok($$select public.sale_reject_collector_submission(pg_temp.id('s1'),'No','081-deny-collector-reject')$$,'42501',null,'collector cannot reject');
 select throws_ok($$update public.sales set status='active' where id=pg_temp.id('s1')$$,'42501',null,'direct sale writes blocked');
 select throws_ok($$insert into public.buyers(type,first_name) values('individual','Escape')$$,'42501',null,'direct buyer writes blocked');
+-- Reading own sales (sale.view_own) is not enough to submit one: sale.create_own is its own grant.
+reset role;
+create temp table _san177_rp as select rp.* from public.role_permissions rp join public.roles r on r.id=rp.role_id
+  join public.permissions p on p.id=rp.permission_id where r.name='collector' and p.code='sale.create_own';
+delete from public.role_permissions where (role_id,permission_id) in (select role_id,permission_id from _san177_rp);
+set local role authenticated;
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-no-create-own',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'42501',null,'sale.view_own alone cannot submit a sale');
+select throws_ok($$select public.portal_buyer_duplicate_warning('1234','')$$,'42501',null,'sale.view_own alone cannot probe duplicates');
+reset role;
+insert into public.role_permissions select * from _san177_rp;
+set local role authenticated;
 select pg_temp.act(2);
 select is((select count(*)::int from public.portal_my_sale(pg_temp.id('s1'))),0,'B cannot read A pending sale');
 select is((select count(*)::int from public.portal_sale_review(pg_temp.id('s1'))),0,'B cannot read review reason');

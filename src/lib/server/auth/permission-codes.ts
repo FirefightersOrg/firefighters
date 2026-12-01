@@ -28,6 +28,7 @@ export const PERMISSIONS = [
 	'sale.create',
 	'sale.correct',
 	'sale.view_own',
+	'sale.create_own',
 	'sale.mark_uncollectible',
 	'sale.revert_uncollectible',
 	'payment.view',

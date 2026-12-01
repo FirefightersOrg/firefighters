@@ -41,7 +41,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			campaignResult.data.status === 'active' &&
 			detail.data.bond.commercialStatus === 'delivered_to_collector' &&
 			!detail.data.bond.pendingSaleId &&
-			hasPermissionIn(locals.permissions, 'sale.view_own'),
+			hasPermissionIn(locals.permissions, 'sale.create_own'),
 		campaign: { id: campaignResult.data.id, name: campaignResult.data.name },
 		...detail.data
 	};

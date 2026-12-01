@@ -21,6 +21,16 @@ create unique index sales_one_active_per_bond on public.sales(bond_id) where sta
 create index sales_pending_campaign_idx on public.sales(campaign_id, created_at, id) where status = 'pending';
 alter table public.buyers add column created_by_collector uuid references public.collectors(id);
 
+-- Submitting a sale is a write: it gets its own code, like payment.create_own (SAN-147), so a role can
+-- keep reading its sales without being able to submit new ones.
+insert into public.permissions (code, description) values
+  ('sale.create_own', 'Submit own sales for staff confirmation (collector portal, SAN-177).')
+on conflict (code) do update set description = excluded.description;
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r join public.permissions p on p.code = 'sale.create_own'
+where r.name in ('admin', 'collector')
+on conflict do nothing;
+
 create function public.portal_bond_reservation_guard() returns trigger
 language plpgsql set search_path = '' as $$
 begin
@@ -351,6 +361,9 @@ create function public.portal_buyer_duplicate_warning(p_phone text, p_document t
 returns boolean language plpgsql stable security definer set search_path = '' as $$
 begin
   perform public.portal_require_sale_view_own();
+  if not public.has_permission('sale.create_own') then
+    raise exception 'permission denied: sale.create_own is required' using errcode='insufficient_privilege';
+  end if;
   if not exists (select 1 from public.collectors c where public.is_own_collector(c.id) and c.status='active') then
     raise exception 'no active collector' using errcode='insufficient_privilege';
   end if;
@@ -399,6 +412,9 @@ declare
   v_document text := nullif(btrim(p_new_buyer->>'document'),'');
 begin
   perform public.portal_require_sale_view_own();
+  if not public.has_permission('sale.create_own') then
+    raise exception 'permission denied: sale.create_own is required' using errcode='insufficient_privilege';
+  end if;
   select c.id into v_collector from public.collectors c where c.user_profile_id=v_actor and c.status='active';
   if v_collector is null then raise exception 'no active collector' using errcode='insufficient_privilege'; end if;
   if nullif(btrim(p_request_id),'') is null or char_length(p_request_id)>200 then

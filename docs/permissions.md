@@ -176,6 +176,7 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 | `sale.view_own`             |   yes |       no |        no |       yes |        no |
 | `collector.ledger.view_own` |   yes |       no |        no |       yes |        no |
 | `payment.create_own`        |   yes |       no |        no |       yes |        no |
+| `sale.create_own`           |   yes |       no |        no |       yes |        no |
 
 ### Action implies view (SAN-93)
 
@@ -236,12 +237,13 @@ Exports (`/campaigns/[id]/reports/export/[report]?format=csv|xlsx`) need `report
 
 The collector never receives the global `bond.view`, `sale.view`, `collector.ledger.view` or `payment.create`: those are grants used by many policies and functions and would open every collector's data. The role gets four dedicated own-scope codes instead (`20270112000000_collector_portal_scope.sql`; admin holds them too):
 
-| Permission                  | Opens, only for the caller's own collector                                                                 |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `bond.view_own`             | Bonds, bond numbers, bond groups (through their bonds), delivery notes, assignments. Also gates `/portal`. |
-| `sale.view_own`             | Sales, payment plans, installments, payments, and the narrow buyer read.                                   |
-| `collector.ledger.view_own` | Current account, commission adjustments, settlements.                                                      |
-| `payment.create_own`        | `portal_payment_submit` (SAN-147): register a collection of an own sale; it stays a `draft` until settled. |
+| Permission                  | Opens, only for the caller's own collector                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `bond.view_own`             | Bonds, bond numbers, bond groups (through their bonds), delivery notes, assignments. Also gates `/portal`.          |
+| `sale.view_own`             | Sales, payment plans, installments, payments, and the narrow buyer read.                                            |
+| `collector.ledger.view_own` | Current account, commission adjustments, settlements.                                                               |
+| `payment.create_own`        | `portal_payment_submit` (SAN-147): register a collection of an own sale; it stays a `draft` until settled.          |
+| `sale.create_own`           | `portal_sale_submit` and `portal_buyer_duplicate_warning` (SAN-177): submit an own sale pending staff confirmation. |
 
 - Registering a collection (SAN-147, `20270119000000_collector_payment_submit.sql`): `portal_payment_submit` checks `payment.create_own` inside, resolves the active collector from the session and only accepts an own, active sale of an active campaign (anything else answers "not found"). The payment is a `draft` that does not count until an operator with `payment.create` + `settlement.update_open` includes it in an open settlement of that collector (`settlement_attach_collector_payment`) and closes it, or rejects it with a reason (`settlement_reject_collector_payment`). The collector holds neither `payment.create`, `payment.annul` nor `settlement.*`, and has no DML on `payments`. Future dates are rejected using the Buenos Aires day; the amount cannot exceed the installment balance minus other drafts. Reads for the portal: `portal_my_sale_submissions`, `portal_my_sale_reserved` (`sale.view_own`). All five functions are `SECURITY DEFINER`, `search_path = ''`, executable by `authenticated` only.
 - Route map (SAN-148): `/portal` lists the campaigns (with exactly one it redirects to it); every other page lives under `/portal/[campaignId]/` and shares one sub-navigation: `bonos` (+ `bonos/[bondId]`, `bond.view_own`), `ventas` (+ `ventas/[saleId]` with "Registrar cobro"), `compradores` (+ `compradores/[buyerId]`), `por-cobrar` (`sale.view_own`) and `cuenta` (`collector.ledger.view_own`). The campaign id only filters; the collector always comes from the session. A sale or buyer that does not belong to the campaign of the URL answers 404. `portal_my_campaign_buyers` and `portal_my_campaign_due_installments` (`20270120000000`, pgTAP 068) add the optional campaign filter; the SAN-145 functions delegate to them with `NULL`. B1 (#197, `20270131000000_portal_due_buyer_address.sql`, pgTAP 078) appends `buyer_address` to `portal_my_campaign_due_installments`: «Por cobrar» now shows the buyer's name, phone and address, limited to buyers of the caller's own active sales.
@@ -267,8 +269,9 @@ Users with `campaign.view` only (for example collectors) see the campaign summar
 
 ### Collector sale submissions (SAN-177)
 
-- `sale.view_own`: an active collector can submit an own delivered, available bond in an active
-  campaign; choose an own buyer or create one with required name/phone and optional address/document.
+- **`sale.create_own`** (collector/admin, on top of `sale.view_own`): an active collector can submit an own
+  delivered, available bond in an active campaign. It is a separate code, like `payment.create_own`, so reading
+  own sales never implies writing them; choose an own buyer or create one with required name/phone and optional address/document.
   Narrow duplicate detection returns only a boolean. The portal sees own pending/rejected requests,
   rejection reasons and its created buyer choices, never foreign or annulled-only buyer data.
 - Optional initial collection also requires `payment.create_own` (existing collector/admin grant).

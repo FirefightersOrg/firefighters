@@ -49,7 +49,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		canSell:
 			collector?.status === 'active' &&
 			campaign.status === 'active' &&
-			hasPermissionIn(locals.permissions, 'sale.view_own'),
+			hasPermissionIn(locals.permissions, 'sale.create_own'),
 		campaign: { id: campaign.id, name: campaign.name },
 		filters,
 		bonds: rows,

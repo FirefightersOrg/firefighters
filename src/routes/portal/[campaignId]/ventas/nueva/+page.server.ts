@@ -1,6 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { requireSalesViewer, requireUuid, loadFailed, pageParam } from '$lib/server/portal/route';
+import { requireUuid, loadFailed, pageParam } from '$lib/server/portal/route';
+import { requireOwnCollector } from '$lib/server/auth/own-collector';
+
+/** Submitting a sale is a write: it needs sale.create_own, not just the read scope. */
+const requireSaleSubmitter = (locals: App.Locals, url: URL) =>
+	requireOwnCollector(locals, url.pathname + url.search, 'sale.create_own');
 import { getCampaignById } from '$lib/server/repositories/campaigns';
 import { getMyBond } from '$lib/server/portal/my-bonds';
 import { saleBuyerChoices } from '$lib/server/repositories/portal-sales';
@@ -14,7 +19,7 @@ import { buenosAiresToday } from '$lib/portal/labels';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
-	const collector = await requireSalesViewer(locals, url);
+	const collector = await requireSaleSubmitter(locals, url);
 	if (!collector || collector.status !== 'active')
 		error(403, { message: 'La cuenta de cobrador no está activa.' });
 	const campaignId = requireUuid(params.campaignId, 'Campaña no encontrada.');
@@ -45,7 +50,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 const field = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 export const actions: Actions = {
 	registrar: async ({ locals, params, url, request }) => {
-		const collector = await requireSalesViewer(locals, url);
+		const collector = await requireSaleSubmitter(locals, url);
 		if (!collector || collector.status !== 'active')
 			error(403, { message: 'La cuenta de cobrador no está activa.' });
 		const campaignId = requireUuid(params.campaignId, 'Campaña no encontrada.');

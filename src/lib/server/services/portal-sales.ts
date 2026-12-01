@@ -31,7 +31,7 @@ export interface SaleRequestContext {
 	permissions: readonly string[] | null | undefined;
 }
 
-function authorize(ctx: SaleRequestContext, permission: 'sale.create' | 'sale.view_own') {
+function authorize(ctx: SaleRequestContext, permission: 'sale.create' | 'sale.create_own') {
 	if (ctx.permissions == null) throw new SaleServiceError('internal', GENERIC_ERROR_MESSAGE);
 	if (!hasPermissionIn(ctx.permissions, permission))
 		throw new SaleServiceError('permission', 'No hay permiso para esta acción.');
@@ -74,7 +74,7 @@ export async function duplicateBuyerWarning(
 	input: { phone: string; document: string },
 	ctx: SaleRequestContext
 ): Promise<boolean> {
-	authorize(ctx, 'sale.view_own');
+	authorize(ctx, 'sale.create_own');
 	return (
 		(await rpc(client, 'portal_buyer_duplicate_warning', {
 			p_phone: input.phone,
@@ -87,7 +87,7 @@ export async function submitPortalSale(
 	input: PortalSaleInput,
 	ctx: SaleRequestContext
 ): Promise<string> {
-	authorize(ctx, 'sale.view_own');
+	authorize(ctx, 'sale.create_own');
 	const parsed = portalSaleSchema.safeParse(input);
 	if (!parsed.success) throw new SaleServiceError('validation', 'Revisar los datos de la venta.');
 	const v = parsed.data;

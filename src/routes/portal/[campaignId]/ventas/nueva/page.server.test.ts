@@ -27,7 +27,7 @@ const fields = {
 };
 const rpc = vi.fn();
 function event(
-	permissions: readonly string[] | null = ['sale.view_own'],
+	permissions: readonly string[] | null = ['sale.view_own', 'sale.create_own'],
 	values: Record<string, string> = fields
 ) {
 	const f = new FormData();
@@ -61,12 +61,15 @@ beforeEach(() => {
 	vi.mocked(submitPortalSale).mockResolvedValue(bond);
 });
 describe('portal new sale route', () => {
-	it.each([null, []])('load and action deny missing permissions %s before RPC', async (p) => {
-		for (const fn of [load, actions.registrar])
-			await expect(fn!(event(p))).rejects.toMatchObject({ status: p === null ? 500 : 403 });
-		expect(rpc).not.toHaveBeenCalled();
-		expect(submitPortalSale).not.toHaveBeenCalled();
-	});
+	it.each([null, [], ['sale.view_own']])(
+		'load and action deny missing permissions %s before RPC',
+		async (p) => {
+			for (const fn of [load, actions.registrar])
+				await expect(fn!(event(p))).rejects.toMatchObject({ status: p === null ? 500 : 403 });
+			expect(rpc).not.toHaveBeenCalled();
+			expect(submitPortalSale).not.toHaveBeenCalled();
+		}
+	);
 	it('loads only own delivered bond and own choices', async () => {
 		const r = await load(event());
 		expect(r).toMatchObject({ bond: { id: bond }, buyers: [] });
@@ -82,7 +85,7 @@ describe('portal new sale route', () => {
 		await expect(load(event())).rejects.toMatchObject({ status: 409 });
 	});
 	it('validates required buyer fields before writes', async () => {
-		const r = await actions.registrar!(event(['sale.view_own'], { ...fields, phone: '' }));
+		const r = await actions.registrar!(event(undefined, { ...fields, phone: '' }));
 		expect(r).toMatchObject({ status: 400 });
 		expect(submitPortalSale).not.toHaveBeenCalled();
 	});
@@ -94,7 +97,7 @@ describe('portal new sale route', () => {
 		});
 		expect(submitPortalSale).not.toHaveBeenCalled();
 		await expect(
-			actions.registrar!(event(['sale.view_own'], { ...fields, continueDuplicate: '1' }))
+			actions.registrar!(event(undefined, { ...fields, continueDuplicate: '1' }))
 		).rejects.toMatchObject({ status: 303, location: `/portal/${campaign}/ventas/${bond}` });
 		expect(submitPortalSale).toHaveBeenCalledOnce();
 	});

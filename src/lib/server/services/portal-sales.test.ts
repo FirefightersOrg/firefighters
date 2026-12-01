@@ -29,17 +29,27 @@ describe('portal sales service', () => {
 		).rejects.toMatchObject({ status: 500 });
 		expect(rpc).not.toHaveBeenCalled();
 	});
-	it('missing own scope denies without writes', async () => {
-		const { rpc, client } = mock();
-		await expect(
-			submitPortalSale(client, input, { permissions: ['sale.create'], requestId: 'x' })
-		).rejects.toMatchObject({ status: 403 });
-		expect(rpc).not.toHaveBeenCalled();
-	});
+	it.each([['sale.create'], ['sale.view_own']])(
+		'without sale.create_own (%s only) denies without writes',
+		async (permission) => {
+			const { rpc, client } = mock();
+			await expect(
+				submitPortalSale(client, input, { permissions: [permission], requestId: 'x' })
+			).rejects.toMatchObject({ status: 403 });
+			await expect(
+				duplicateBuyerWarning(
+					client,
+					{ phone: '1234', document: '' },
+					{ permissions: [permission], requestId: 'x' }
+				)
+			).rejects.toMatchObject({ status: 403 });
+			expect(rpc).not.toHaveBeenCalled();
+		}
+	);
 	it('uses exact named RPC contract, including new buyer and request', async () => {
 		const { rpc, client } = mock();
 		await expect(
-			submitPortalSale(client, input, { permissions: ['sale.view_own'], requestId: 'retry' })
+			submitPortalSale(client, input, { permissions: ['sale.create_own'], requestId: 'retry' })
 		).resolves.toBe(uuid);
 		expect(rpc).toHaveBeenCalledWith('portal_sale_submit', {
 			p_campaign_id: uuid,
@@ -110,7 +120,7 @@ describe('portal sales service', () => {
 			await duplicateBuyerWarning(
 				client,
 				{ phone: '1234', document: '' },
-				{ permissions: ['sale.view_own'], requestId: 'x' }
+				{ permissions: ['sale.create_own'], requestId: 'x' }
 			)
 		).toBe(true);
 	});
@@ -118,11 +128,11 @@ describe('portal sales service', () => {
 		const { rpc, client } = mock();
 		rpc.mockRejectedValueOnce(new Error('offline'));
 		await expect(
-			submitPortalSale(client, input, { permissions: ['sale.view_own'], requestId: 'x' })
+			submitPortalSale(client, input, { permissions: ['sale.create_own'], requestId: 'x' })
 		).rejects.toMatchObject({ status: 500 });
 		rpc.mockResolvedValueOnce({ data: null, error: null });
 		await expect(
-			submitPortalSale(client, input, { permissions: ['sale.view_own'], requestId: 'x' })
+			submitPortalSale(client, input, { permissions: ['sale.create_own'], requestId: 'x' })
 		).rejects.toMatchObject({ status: 500 });
 	});
 });

@@ -91,7 +91,7 @@ async function submit(f: { campaign: string; bond: string }, initial = false) {
 			collectInitial: initial,
 			paymentMethod: 'cash'
 		},
-		{ permissions: ['sale.view_own'], requestId: req('submit') }
+		{ permissions: ['sale.view_own', 'sale.create_own'], requestId: req('submit') }
 	);
 }
 beforeAll(async () => {
@@ -266,16 +266,19 @@ describe('SAN-177 real RPC flows', () => {
 			collectInitial: true,
 			paymentMethod: 'transfer' as const
 		};
-		await submitPortalSale(a, input, { permissions: ['sale.view_own'], requestId: rid });
+		await submitPortalSale(a, input, {
+			permissions: ['sale.view_own', 'sale.create_own'],
+			requestId: rid
+		});
 		expect(
 			await duplicateBuyerWarning(
 				a,
 				{ phone: '351 1234567', document: '' },
-				{ permissions: ['sale.view_own'], requestId: rid }
+				{ permissions: ['sale.view_own', 'sale.create_own'], requestId: rid }
 			)
 		).toBe(true);
 		const again = await submitPortalSale(a, input, {
-			permissions: ['sale.view_own'],
+			permissions: ['sale.view_own', 'sale.create_own'],
 			requestId: rid
 		});
 		const payments = await admin.from('payments').select('id').eq('sale_id', again);
