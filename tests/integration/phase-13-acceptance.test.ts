@@ -10,6 +10,7 @@ import {
 	type ReportExportKey
 } from '$lib/domain/report-exports';
 import { todayInBuenosAires } from '$lib/domain/reports';
+import { addDays, sameMonth } from '$lib/test-support/fixture-dates';
 import { createDraw } from '$lib/server/services/draws';
 import { freezeDrawRoster, generateDrawRoster } from '$lib/server/services/draw-rosters';
 import { createPrize, loadWinningNumber } from '$lib/server/services/prizes';
@@ -47,11 +48,21 @@ interface Caller {
 const users = {} as Record<Role, Caller>;
 
 const today = todayInBuenosAires();
-const dayShift = (days: number) =>
-	new Date(Date.parse(`${today}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const dayShift = (days: number) => addDays(today, days);
 const yesterday = dayShift(-1);
 /** The cash payment is dated in the past on purpose: the reports must group by payment date. */
 const CASH_DATE = dayShift(-20);
+/**
+ * The monthly summary only counts payments dated in the current month, and 20 days ago is the
+ * previous month on days 1-20 (SAN-184): derive the expected monthly figures from the fixture.
+ */
+const monthlyCash = sameMonth(CASH_DATE, today) ? 100 : 0;
+const MONTHLY_EXPECTED = {
+	count: monthlyCash > 0 ? 2 : 1,
+	total: (monthlyCash + 100).toFixed(2),
+	cash: monthlyCash.toFixed(2),
+	transfer: '100.00'
+};
 const BUYER_FORMULA = `=cmd|${RUN_ID}`;
 
 let campaignId: string;
@@ -492,10 +503,10 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			});
 			expect(data.installments.totals.paid).toEqual({ count: 2, amount: '200.00' });
 			expect(data.monthly.totals).toMatchObject({
-				paymentsCount: 2,
-				paymentsTotal: EXPECTED.collected,
-				paymentsCash: EXPECTED.cash,
-				paymentsTransfer: EXPECTED.transfer
+				paymentsCount: MONTHLY_EXPECTED.count,
+				paymentsTotal: MONTHLY_EXPECTED.total,
+				paymentsCash: MONTHLY_EXPECTED.cash,
+				paymentsTransfer: MONTHLY_EXPECTED.transfer
 			});
 		});
 
@@ -659,12 +670,10 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 				settlementsReport: cents(fin.settlements.totals.totalAmount),
 				dashboardCash: cents(dash.financial.cash.total),
 				dashboardRevenue: cents(dash.operational.revenue.collected),
-				monthlyReport: cents(op.monthly.totals.paymentsTotal),
 				installmentsPaid: cents(op.installments.totals.paid.amount),
 				paymentsCsv: sumCents(col(paymentsCsv, 'Total')),
 				paymentsXlsx: sumCents(col(paymentsXlsx, 'Total')),
 				settlementsCsv: sumCents(col(settlementsCsv, 'Total')),
-				monthlyCsv: sumCents(col(monthlyCsv, 'Payments total')),
 				installmentsCsv: sumCents(
 					installmentsCsv.rows
 						.filter((r) => r[installmentsCsv.header.indexOf('Bucket')] === 'Pagadas')
@@ -673,6 +682,14 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			};
 			for (const [name, value] of Object.entries(figures)) {
 				expect(money(value), name).toBe(EXPECTED.collected);
+			}
+			// The monthly summary only covers the current month (SAN-184): same figure in screen and CSV.
+			const monthly = {
+				monthlyReport: cents(op.monthly.totals.paymentsTotal),
+				monthlyCsv: sumCents(col(monthlyCsv, 'Payments total'))
+			};
+			for (const [name, value] of Object.entries(monthly)) {
+				expect(money(value), name).toBe(MONTHLY_EXPECTED.total);
 			}
 		});
 

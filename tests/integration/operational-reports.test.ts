@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, inject, it } from 'vitest';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { isHttpError } from '@sveltejs/kit';
 import { todayInBuenosAires } from '$lib/domain/reports';
+import { firstDueWithOverdue } from '$lib/test-support/fixture-dates';
 import { createBuyer, createCollector } from '$lib/server/services/parties';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import { loadPermissions } from './permissions';
@@ -376,7 +377,7 @@ describe('overdue warning export, SAN-149 (local Supabase)', () => {
 	};
 
 	it('exports every sale over N with the screen columns and the bond numbers, never the UUID', async () => {
-		// Own campaign: one sale dated 31 days ago with its first installment due that day (SAN-106: an
+		// Own campaign: one sale dated in the past with its first installment due that day (SAN-106: an
 		// earlier sale date), so it has exactly one overdue installment; with N = 1 it is listed.
 		const overdueCampaign = await createCampaign('overdue-export');
 		const bond = await rpcId(users.admin.client, 'bond_create', {
@@ -391,8 +392,9 @@ describe('overdue warning export, SAN-149 (local Supabase)', () => {
 			p_notes: null,
 			p_request_id: rid('overdue-deliver')
 		});
-		const [y, m, d] = todayInBuenosAires().split('-').map(Number);
-		const firstDue = new Date(Date.UTC(y, m - 1, d - 31)).toISOString().slice(0, 10);
+		// SAN-184: independent of the run date (a fixed "today - 31 days" picked up a second overdue
+		// installment whenever the next due date, clamped to month end, fell before today).
+		const firstDue = firstDueWithOverdue(todayInBuenosAires(), 1);
 		await rpcId(users.admin.client, 'sale_register', {
 			p_campaign_id: overdueCampaign,
 			p_bond_id: bond,
