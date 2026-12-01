@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { readChoices, saveChoice } from '$lib/client/remember-choices';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import {
 		Alert,
 		Button,
@@ -26,6 +29,19 @@
 	]);
 	// Writable: starts from what the server sent back and follows the select.
 	let collectorId = $derived(result?.values?.collectorId ?? data.preselectedCollectorId ?? '');
+	onMount(() => {
+		if (
+			result?.values?.collectorId === undefined &&
+			data.preselectedCollectorId == null &&
+			!page.url.searchParams.has('collector')
+		)
+			collectorId =
+				readChoices(
+					data.user?.id ?? '',
+					data.campaign.id,
+					data.collectors.map((c) => c.id)
+				).collectorId ?? '';
+	});
 	/** The chosen collector's open settlement, if there is one: payments go there. */
 	const existing = $derived(data.openSettlements.find((s) => s.collectorId === collectorId));
 	const collectorName = $derived(
@@ -64,7 +80,12 @@
 		{fields}
 	/>
 	<Card>
-		<form method="POST" action="?/create" class="space-y-4">
+		<form
+			method="POST"
+			action="?/create"
+			class="space-y-4"
+			onsubmit={() => saveChoice(data.user?.id ?? '', data.campaign.id, { collectorId })}
+		>
 			<Field label="Cobrador" id="collectorId" required error={result?.errors?.collectorId?.[0]}>
 				<Select name="collectorId" options={collectorOptions} bind:value={collectorId} />
 			</Field>
