@@ -128,10 +128,10 @@ select ok(not exists (select 1 from public.role_permissions rp join public.roles
 -- 2. Collector A sees only A ---------------------------------------------------------------------------
 select pg_temp.act(1);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=3 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=1 adj=1 buyers=0',
-  'collector A sees only its own rows (bonds incl. pata, numbers, group via pata, delivery, sale, payment, settlement, ledger, adjustment) and no buyers');
+select is(pg_temp.seen(), 'bonds=4 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=1 adj=1 buyers=0',
+  'collector A sees only its own rows (bonds incl. pata and its leg (SAN-181), numbers, group via pata, delivery, sale, payment, settlement, ledger, adjustment) and no buyers');
 select is((select array_agg(id order by id) from public.bonds where campaign_id = pg_temp.id('camp')),
-  (select array_agg(id order by id) from ids where k in ('bond_a', 'bond_a2', 'pata_a')) , 'collector A sees exactly its bonds');
+  (select array_agg(id order by id) from ids where k in ('bond_a', 'bond_a2', 'pata_a', 'member_a')) , 'collector A sees exactly its bonds and the leg of its pata (SAN-181)');
 select is((select count(*)::int from public.bonds where id in (pg_temp.id('bond_b'), pg_temp.id('bond_free'), pg_temp.id('bond_a3'))), 0,
   'collector A does not see the bond of B, the unassigned one or the pata of B');
 select is((select count(*)::int from public.payments where id = pg_temp.id('pay_b')), 0, 'collector A does not see the payment of B');
@@ -153,10 +153,10 @@ reset role;
 -- 3. Collector B sees only B ---------------------------------------------------------------------------
 select pg_temp.act(2);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=2 numbers=1 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=1 adj=1 buyers=0',
-  'collector B sees only its own rows');
+select is(pg_temp.seen(), 'bonds=3 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=1 adj=1 buyers=0',
+  'collector B sees only its own rows (its pata and the pata''s leg with its number, SAN-181)');
 select is((select array_agg(id order by id) from public.bonds where campaign_id = pg_temp.id('camp')),
-  (select array_agg(id order by id) from ids where k in ('bond_b', 'bond_a3')), 'collector B sees exactly its bonds');
+  (select array_agg(id order by id) from ids where k in ('bond_b', 'bond_a3', 'bond_free')), 'collector B sees exactly its bonds and the leg of its pata (SAN-181)');
 select is((select array_agg(display_name) from public.portal_my_buyers(pg_temp.id('camp'))), array['Beto Comprador'], 'portal_my_buyers for B returns only B''s buyer');
 reset role;
 

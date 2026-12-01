@@ -223,11 +223,11 @@ function isMemberAt(
 	issuedAt: number
 ): boolean {
 	const grouped = Date.parse(group.grouped_at);
-	if (Number.isNaN(grouped) || Number.isNaN(issuedAt)) return false;
-	return (
-		grouped <= issuedAt &&
-		(group.ungrouped_at === null || Date.parse(group.ungrouped_at) > issuedAt)
-	);
+	const ungrouped = group.ungrouped_at === null ? null : Date.parse(group.ungrouped_at);
+	// A timestamp that does not parse is a data error: fail the load instead of printing a pata with no numbers.
+	if (Number.isNaN(grouped) || Number.isNaN(issuedAt) || Number.isNaN(ungrouped))
+		throw new Error('Invalid timestamp on a delivery note or a manual pata grouping.');
+	return grouped <= issuedAt && (ungrouped === null || ungrouped > issuedAt);
 }
 
 function mapDeliveryBond(row: DeliveryBondRow, issuedAt: string): DeliveryNoteBond {
