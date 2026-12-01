@@ -126,6 +126,9 @@
 	<title>{buyerDisplayName(buyer)} - {campaign.name} - {institutionName()}</title>
 </svelte:head>
 
+{#if buyer.createdByCollector}<p>
+		<Badge tone="info">Comprador creado por un cobrador</Badge>
+	</p>{/if}
 <PageHeader
 	title={buyerDisplayName(buyer)}
 	breadcrumbs={[

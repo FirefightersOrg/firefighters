@@ -154,6 +154,11 @@
 		{/if}
 	{/snippet}
 </PageHeader>
+{#if data.can.create}<div class="mb-5">
+		<Button href={resolve('/campaigns/[id]/sales/pending', { id: data.campaign.id })}
+			>Ventas por confirmar</Button
+		>
+	</div>{/if}
 
 <div class="flex flex-col gap-6">
 	<FilterBar

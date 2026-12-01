@@ -70,6 +70,31 @@ describe('portal sales and buyers pages', () => {
 		expect(html).toContain('href="/portal/k/ventas?page=3"');
 	});
 
+	it.each(['pending', 'rejected'])(
+		'shows %s submission without presenting it as collectible debt',
+		(status) => {
+			const html = body(SalePage, {
+				collector,
+				sale: {
+					...sale,
+					saleStatus: status,
+					paidAmount: '0.00',
+					balance: '0.00',
+					financialStatus: null
+				},
+				installments: [],
+				payments: [],
+				submissions: [],
+				reserved: {},
+				canRegister: false,
+				rejectionReason: status === 'rejected' ? 'No se verificó el pago' : null
+			});
+			expect(html).toContain(status === 'pending' ? 'Pendiente de confirmación' : 'Rechazada');
+			expect(html).not.toContain('data-sale-totals');
+			expect(html).not.toContain('href="/portal/k/compradores/b1"');
+			if (status === 'rejected') expect(html).toContain('No se verificó el pago');
+		}
+	);
 	it('renders the sale detail: installment states, pending payment and no write controls', () => {
 		const html = body(SalePage, {
 			collector,
@@ -450,6 +475,26 @@ describe('portal sales and buyers pages', () => {
 			expect(html).toContain('Ada Lovelace');
 			expect(html).toContain('Una vez enviado, no se puede editar.');
 			expect(html.replaceAll('\u00a0', ' ')).toContain('Enviar cobro de $ 70');
+		});
+
+		it('leaves the amount empty when the available balance is zero', () => {
+			const html = render(CollectSheet, {
+				props: {
+					target: {
+						action: '?/registrar',
+						installmentId: 'i1',
+						installmentNumber: 1,
+						bond: '0068',
+						buyerName: 'Ada',
+						available: '0.00'
+					},
+					today: '2026-11-25',
+					noteMax: 500,
+					requestKey: 'req',
+					onClose: () => {}
+				}
+			}).body;
+			expect(html).toMatch(/name="amount"[^>]*value=""|value=""[^>]*name="amount"/);
 		});
 
 		it('a submission the server sent back reopens the sheet with what was typed and the error', () => {

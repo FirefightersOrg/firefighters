@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { institutionName } from '$lib/institution';
 	import { tick } from 'svelte';
+	import { onMount } from 'svelte';
+	import { readChoices, saveChoice } from '$lib/client/remember-choices';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
@@ -48,6 +50,15 @@
 	// The initial value is intentional: a rejected delivery comes back with its collector.
 	// svelte-ignore state_referenced_locally
 	let collectorId = $state(form?.values?.collectorId ?? '');
+	onMount(() => {
+		if (form?.values?.collectorId === undefined)
+			collectorId =
+				readChoices(
+					data.user?.id ?? '',
+					data.campaign.id,
+					data.collectors.map((c) => c.id)
+				).collectorId ?? '';
+	});
 
 	const ranges = $derived(groupBondRanges(selected));
 	const units = $derived(selected.reduce((total, b) => total + b.units, 0));
@@ -261,6 +272,7 @@
 			action="?/deliver"
 			class="flex flex-col gap-4"
 			use:enhance={() => {
+				saveChoice(data.user?.id ?? '', data.campaign.id, { collectorId });
 				sending = true;
 				return async ({ update }) => {
 					sending = false;

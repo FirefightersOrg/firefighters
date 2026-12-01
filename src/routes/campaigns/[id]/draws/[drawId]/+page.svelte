@@ -71,6 +71,15 @@
 
 <svelte:head><title>{draw.name} - {data.campaign.name}</title></svelte:head>
 
+{#if data.pendingSales > 0}<p role="status" class="break-words text-warning-text">
+		Hay {data.pendingSales} ventas pendientes de confirmación en la campaña. Quedan excluidas del padrón
+		al generar o congelar.
+		{#if data.canConfirmSales}<a
+				class="inline-flex min-h-11 items-center underline"
+				href={resolve('/campaigns/[id]/sales/pending', { id: data.campaign.id })}
+				>Ventas por confirmar</a
+			>{/if}
+	</p>{/if}
 <PageHeader
 	title={draw.name}
 	description="{kind} del {formatDate(draw.drawDate)}"

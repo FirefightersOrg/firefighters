@@ -45,15 +45,15 @@ does not belong to the campaign of the URL also answers 404.
   and behavior are unchanged; only paths and navigation moved. `portal_my_sales` already filtered by campaign;
   buyers and due installments got `portal_my_campaign_buyers` and `portal_my_campaign_due_installments`
   (migration `20270120000000`), and the SAN-145 functions delegate to them with a NULL campaign.
-- **No portal print route for delivery notes:** the collector sees its bonds and deliveries but cannot print
-  a delivery note (`/campaigns/[id]/deliveries/[noteId]/print` is an operator route). Pending product decision.
-- **Adjustment reasons are hidden:** "Mi cuenta corriente" shows type, amount and status, never the reason or
-  internal notes of an adjustment. Pending product decision on whether the collector should read them.
+- **Own delivery-note printing (SAN-153):** the collector prints its own delivery notes through
+  `/portal/[campaignId]/remitos/[deliveryNoteId]/imprimir`; the staff print route stays staff-only.
+- **Manual adjustment reasons (SAN-154):** "Mi cuenta corriente" shows the original manual adjustment
+  reason through `adjustment_reason`. Annulment reasons, staff identities and other internal notes stay hidden.
 - **Draft visibility (SAN-155):** a collection in `draft` reads "Enviado" and one pending in an open settlement
   reads "En rendición" (map in `src/lib/portal/labels.ts`). The amount columns keep "Pendiente de rendición".
-- **`affects_balance` dynamic SQL (pending #130):** `portal_my_ledger_summary` and `portal_my_ledger` detect
-  the `affects_balance` column at run time (`portal_ledger_affects_balance_expr`). Once #130 merges and the
-  column exists for good, replace it with a plain column reference.
+- **`affects_balance` compatibility (SAN-107, #130):** `portal_my_ledger_summary` and `portal_my_ledger` detect
+  the `affects_balance` column at run time (`portal_ledger_affects_balance_expr`). The column now exists; replacing
+  the legacy compatibility helper with a plain reference remains a technical follow-up.
 - The corrected sale used for the "no longer active" denial goes through the audited buyer correction
   (`sale_correct_buyer`): there is no direct annul path for a sale, and `service_role` has no table grants
   on `sales`.
@@ -65,3 +65,70 @@ does not belong to the campaign of the URL also answers 404.
 Run on the local Supabase database after `db reset` and `pnpm seed:admin`, inside one lock
 (`scripts/with-db-lock.sh`): `supabase test db`, `pnpm test:integration`, `pnpm check`, `pnpm lint`,
 `pnpm test`, `pnpm build` and `pnpm test:e2e`. Counts are in the PR description.
+
+## SAN-177: collector sales pending staff confirmation
+
+`/portal/[campaignId]/ventas/nueva?bono=…` is reached from an own delivered bond and from
+«Bonos». It requires `sale.view_own` and an active linked collector. The campaign must be active.
+`portal_sale_submit` creates the buyer (when needed), pending sale, plan and optional initial draft
+collection atomically. The collector can reuse an own buyer or enter a new name and phone, with
+optional address/document. A duplicate phone (digits normalized) or document produces a warning,
+without blocking creation or exposing other collectors' buyer records. Collector origin remains
+marked on the staff buyer record. Buyer review is optional and does not gate the sale.
+
+A pending sale reserves the bond through the unique active-or-pending index. The bond remains
+`delivered_to_collector`; its reservation guard refuses return, reassignment, loss and party changes.
+`sale_register_internal` is shared with staff `sale_register`: dates, campaign checks, bond locks,
+plan construction and the SAN-106 window have one implementation. No collector edits are exposed.
+
+«Ventas por confirmar» (`/campaigns/[id]/sales/pending`) uses **`sale.create`**, held by admin and
+operator. Confirm and reject record the actor, request id and review in the same transaction.
+Rejection requires a reason, rejects draft collections, annuls the plan and releases the reservation.
+The immutable installments remain historical and never enter debt reports. The collector sees
+«Pendiente de confirmación» or «Rechazada» and its reason in the sale record.
+
+Attaching the initial collection to a settlement confirms the sale atomically. Existing
+`payment.create` and `settlement.update_open` remain required; a pending sale additionally needs
+`sale.create`. Conservative permission choice: admin/operator confirm and attach. Treasurer retains
+settlement closing; the existing treasurer role does not hold `settlement.update_open`. Closing the settlement remains the
+only payment confirmation and commission/ledger posting point.
+
+The campaign home shows the pending count; the draw screen warns before generation/freezing.
+Pending sales have no debt, financial totals, commission, ledger effect or eligible roster entry.
+Reserved bonds still count as delivered inventory. Historical sales stay visible in the collector's
+sales list, while staff's ordinary list excludes pending/rejected requests.
+
+Evidence: pgTAP `081_portal_sale_submit` and `081b_portal_sale_concurrency` (real concurrent double
+submission and attach-versus-reject); `tests/integration/portal-sale-submit.test.ts`; route server/render
+and service tests; `tests/e2e/portal-sale-submit.spec.ts` (new buyer → pending → staff confirmation,
+axe, overflow inside containers, 44px controls, 375/1280px and light/dark with maximum-length data).
+The full existing portal/staff axe and realistic-data sweeps remain required.
+
+### Sales query audit
+
+- Roster generation (`draw_generate_roster`) joins active sales and requires a sold bond. Pending
+  bonds remain delivered and get an ineligible `not_sold` entry. Prize/draw snapshots remain unchanged.
+- Operational reports: `report_bonds_by_status`, `report_bonds_by_collector` count pending bonds as
+  delivered; `report_installments` and `report_collector_monthly` require active sales for sales/debt.
+- Dashboard: `dashboard_at_risk_bonds_internal` requires active sales and sold bonds. Submitted
+  collection counts remain operational work queues, not confirmed revenue.
+- Financial/draw reports (`report_payments_by_date`, settlement/collector account reports and
+  commission reports in `20270108000000_financial_draw_reports.sql`) aggregate non-draft payments,
+  closed settlements or posted ledger entries; pending requests create none of these.
+- Commissions/ledger: `settlement_close`, settlement totals, payment-correction commissions and
+  sale-correction services operate on settlement payments/active sales. Drafts have no postings.
+- Overdue/uncollectible: `report_overdue_sales`, `sale_mark_uncollectible`,
+  `sale_revert_uncollectible`, `bond_financial_status_from_installments` require active sales.
+- Portal: `portal_own_installments` now requires active sales, so list/detail balances, buyers,
+  due and overdue summaries exclude pending and annulled schedules. `portal_my_sales` and
+  `portal_my_sale` preserve the submitted price/status as history, with zero financial debt until
+  confirmed; submissions/reservations explicitly show draft collections. Existing buyer RPCs
+  continue requiring active own sales. The new buyer-choice RPC also accepts own pending/rejected
+  relationships and never an annulled-only relationship.
+- TS repositories: `listSales` excludes pending/rejected requests; `getActiveSaleForBond`,
+  `listOpenInstallments`, `listCollectorPaymentCandidates`, buyer/collector summaries and sale
+  corrections already require active sales.
+  Own bond reads include the reservation so they show pending and hide «Registrar venta».
+
+The legacy ledger compatibility helper (SAN-107) and campaign coordinator scoping (SAN-140)
+remain documented follow-ups. No additional business decision blocks SAN-177.

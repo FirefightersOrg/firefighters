@@ -1,3 +1,4 @@
+import { hasPermissionIn } from '$lib/server/auth/permissions';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { PageServerLoad } from './$types';
@@ -35,6 +36,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!detail.data) error(404, { message: NOT_FOUND });
 
 	return {
+		canSell:
+			collector.status === 'active' &&
+			campaignResult.data.status === 'active' &&
+			detail.data.bond.commercialStatus === 'delivered_to_collector' &&
+			!detail.data.bond.pendingSaleId &&
+			hasPermissionIn(locals.permissions, 'sale.create_own'),
 		campaign: { id: campaignResult.data.id, name: campaignResult.data.name },
 		...detail.data
 	};

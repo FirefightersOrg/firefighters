@@ -92,6 +92,7 @@ const ROLES: Record<string, string[]> = {
 		'campaign.view',
 		'collector.ledger.view_own',
 		'payment.create_own',
+		'sale.create_own',
 		'sale.view_own'
 	]
 };

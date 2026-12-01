@@ -16,13 +16,15 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
 };
 
 /** `corrected`: replaced by a new active sale (Phase 10). At most one active sale per bond. */
-export const SALE_STATUSES = ['active', 'annulled', 'corrected'] as const;
+export const SALE_STATUSES = ['active', 'annulled', 'corrected', 'pending', 'rejected'] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
 	active: 'Activa',
 	annulled: 'Anulada',
-	corrected: 'Corregida'
+	corrected: 'Corregida',
+	pending: 'Pendiente de confirmación',
+	rejected: 'Rechazada'
 };
 
 export const PAYMENT_PLAN_STATUSES = ['active', 'annulled'] as const;

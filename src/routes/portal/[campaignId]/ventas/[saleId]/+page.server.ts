@@ -41,7 +41,11 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (submissions.error) loadFailed(locals, 'los cobros enviados', submissions.error);
 	if (reserved.error) loadFailed(locals, 'los cobros enviados', reserved.error);
 	const submissionIds = new Set((submissions.data ?? []).map((x) => x.id));
+	const review = await locals.supabase.rpc('portal_sale_review', { p_sale_id: saleId });
+	if (review.error) loadFailed(locals, 'la revisión de la venta', review.error);
 	return {
+		rejectionReason:
+			(review.data as { rejection_reason: string | null }[] | null)?.[0]?.rejection_reason ?? null,
 		collector,
 		sale: sale.data,
 		installments: installments.data,

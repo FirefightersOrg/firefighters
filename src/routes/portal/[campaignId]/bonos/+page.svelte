@@ -51,6 +51,7 @@
 	type Row = (typeof data.bonds)[number] & Record<string, unknown>;
 	const columns: TableColumn<Row>[] = [
 		{ key: 'base', header: 'Número', stack: 'primary' },
+		{ key: 'sale', header: 'Venta', stack: 'secondary' },
 		{ key: 'status', header: 'Estado', stack: 'trailing' },
 		{ key: 'financial', header: 'Pagos', stack: 'secondary' },
 		{ key: 'associated', header: 'Número asociado', mono: true, stack: 'hidden' },
@@ -99,6 +100,12 @@
 				{#if column.key === 'base'}
 					<!-- The number is the way into the bond: no separate «Ver detalle» column. -->
 					<BondNumber number={join(row.baseNumbers)} size="sm" href={detailHref(row.id)} />
+				{:else if column.key === 'sale'}
+					{#if row.pendingSaleId}<span>Pendiente de confirmación</span>
+					{:else if data.canSell && row.commercialStatus === 'delivered_to_collector'}<Button
+							href={`${resolve('/portal/[campaignId]/ventas/nueva', { campaignId: data.campaign.id })}?bono=${row.id}`}
+							>Registrar venta</Button
+						>{:else}—{/if}
 				{:else if column.key === 'associated'}
 					{join(row.associatedNumbers)}
 				{:else if column.key === 'type'}

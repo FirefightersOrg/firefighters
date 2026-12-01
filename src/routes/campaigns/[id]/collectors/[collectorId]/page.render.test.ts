@@ -103,6 +103,14 @@ const sentence = (body: string) =>
 		.trim();
 
 describe('collector record: the first screen', () => {
+	it('shows open settlement money separately from the confirmed debt', () => {
+		const body = textOf(
+			page({ debts: [debt('i1', 70, '2026-12-10', { owed: '8000.00', openAmount: '3000.00' })] })
+		);
+		expect(body).toContain('Falta cobrar $ 8.000');
+		expect(body).toContain('$ 3.000 en rendición abierta');
+	});
+
 	it('says the bonds, what is left to collect and the balance, with the next step', () => {
 		const body = page({
 			bonds: [bond(68, 'delivered_to_collector', 3), bond(70, 'sold'), bond(71, 'sold')],

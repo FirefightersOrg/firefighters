@@ -373,6 +373,14 @@ test.describe.serial('portal del cobrador: a11y and mobile pass', () => {
 	test('a collection is sent from the list: «Cobrar», the sheet, «Enviar», and it stays as «Enviado»', async () => {
 		test.setTimeout(90_000);
 		await inPage(phone, 'light', async (page) => {
+			await open(page, `/portal/${ids.campaignId}/ventas/${ids.sale}`);
+			await page.getByRole('button', { name: /Cobrar la cuota 1/ }).click();
+			await expect(page.getByRole('dialog').getByLabel('Importe')).toHaveValue('900,00');
+			await page
+				.getByRole('dialog')
+				.getByRole('button', { name: /Cancelar|Cerrar/ })
+				.first()
+				.click();
 			await open(page, `/portal/${ids.campaignId}/por-cobrar`);
 			const row = page.locator('[data-due-row]').first();
 			await expect(row).toContainText('0300');

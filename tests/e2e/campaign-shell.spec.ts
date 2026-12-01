@@ -96,14 +96,14 @@ test.describe.serial('campaign shell', () => {
 		await expect(brand).toContainText('E2E shell');
 		await expect(page.getByRole('banner')).not.toContainText('Firefighters');
 
-		const search = page.getByRole('banner').getByRole('search', { name: 'Buscar bono' });
-		await search.getByRole('textbox', { name: 'Número de bono' }).fill('100');
+		const search = page.getByRole('banner').getByRole('search', { name: 'Buscar en la campaña' });
+		await search.getByRole('combobox', { name: 'Número, nombre o teléfono' }).fill('100');
 		await page.keyboard.press('Enter');
 		// UX plan PR 9: a number that matches one bond opens its record, with no list in between.
 		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds/[0-9a-f-]{36}$`));
 		await expect(page.locator('main')).toContainText('0100');
 		// A number that matches nothing stays on the list, which says so.
-		await search.getByRole('textbox', { name: 'Número de bono' }).fill('9999');
+		await search.getByRole('combobox', { name: 'Número, nombre o teléfono' }).fill('9999');
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds\\?base=9999$`));
 		await expect(page.getByText('Ningún bono coincide con los filtros')).toBeVisible();
@@ -182,15 +182,17 @@ test.describe.serial('campaign shell', () => {
 	test('phone: the search opens from the top bar', async () => {
 		const page = await phone.newPage();
 		await open(page, `/campaigns/${campaignId}/sales`);
-		const toggle = page.getByRole('button', { name: 'Buscar un bono' });
+		const toggle = page.getByRole('button', { name: 'Buscar en la campaña' });
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		await toggle.tap();
 		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 		// By role: the desktop copy of the field is in the DOM but not displayed, so not in the tree.
-		const field = page.getByRole('banner').getByRole('textbox', { name: 'Número de bono' });
+		const field = page
+			.getByRole('banner')
+			.getByRole('combobox', { name: 'Número, nombre o teléfono' });
 		await expect(field).toBeVisible();
 		await field.fill('100');
-		await page.getByRole('banner').getByRole('button', { name: 'Buscar bono' }).tap();
+		await page.getByRole('banner').getByRole('button', { name: 'Buscar', exact: true }).tap();
 		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds/[0-9a-f-]{36}$`));
 		await page.close();
 	});

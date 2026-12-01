@@ -1,3 +1,4 @@
+import { hasPermissionIn } from '$lib/server/auth/permissions';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { PageServerLoad } from './$types';
@@ -45,6 +46,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	}
 	return {
 		collector,
+		canSell:
+			collector?.status === 'active' &&
+			campaign.status === 'active' &&
+			hasPermissionIn(locals.permissions, 'sale.create_own'),
 		campaign: { id: campaign.id, name: campaign.name },
 		filters,
 		bonds: rows,

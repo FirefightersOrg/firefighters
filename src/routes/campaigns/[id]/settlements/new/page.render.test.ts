@@ -29,6 +29,21 @@ describe('new settlement render', () => {
 		expect(body).not.toContain('Registrar pago');
 	});
 
+	it('keeps the submitted collector over a URL preselection', () => {
+		const body = page(
+			{
+				collectors: [
+					{ id: 'x', displayName: 'Ana' },
+					{ id: 'y', displayName: 'Bea' }
+				],
+				preselectedCollectorId: 'x'
+			},
+			{ values: { collectorId: 'y' } }
+		);
+		expect(body).toMatch(/value="y"[^>]*selected/);
+		expect(body).not.toMatch(/value="x"[^>]*selected/);
+	});
+
 	it('renders validation feedback', () => {
 		expect(page({ collectors: [] }, { errors: { collectorId: ['Choose one.'] } })).toContain(
 			'Choose one.'

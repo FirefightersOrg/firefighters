@@ -328,10 +328,10 @@ describe('request-scoped checks (hasPermissionIn / requirePermissionIn)', () => 
 });
 
 describe('canonical permission codes', () => {
-	it('defines exactly 57 unique permission codes', () => {
-		expect(PERMISSIONS.length).toBe(57);
+	it('defines exactly 58 unique permission codes', () => {
+		expect(PERMISSIONS.length).toBe(58);
 		const unique = new Set(PERMISSIONS);
-		expect(unique.size).toBe(57);
+		expect(unique.size).toBe(58);
 	});
 
 	it('includes core administrative and operational permissions', () => {

@@ -37,6 +37,7 @@ export interface CollectorRow {
 }
 
 export interface BuyerRow {
+	created_by_collector?: string | null;
 	id: string;
 	type: string;
 	first_name: string | null;
@@ -97,6 +98,7 @@ export function mapCollectorRow(row: CollectorRow): Collector {
 
 export function mapBuyerRow(row: BuyerRow): Buyer {
 	return {
+		createdByCollector: row.created_by_collector ?? null,
 		id: row.id,
 		type: oneOf<BuyerType>(BUYER_TYPES, row.type, 'buyer type'),
 		firstName: row.first_name,
