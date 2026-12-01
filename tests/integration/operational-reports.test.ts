@@ -376,8 +376,10 @@ describe('overdue warning export, SAN-149 (local Supabase)', () => {
 	};
 
 	it('exports every sale over N with the screen columns and the bond numbers, never the UUID', async () => {
-		// Own campaign: one sale dated 31 days ago with its first installment due that day (SAN-106: an
-		// earlier sale date), so it has exactly one overdue installment; with N = 1 it is listed.
+		// Own campaign: one sale dated yesterday with its first installment due that day (SAN-106: an
+		// earlier sale date), so it has exactly one overdue installment; with N = 1 it is listed. The
+		// second installment falls a calendar month later, so it is never overdue on any day of the month
+		// (31 days ago made it overdue whenever that month-later date was already past, SAN-184).
 		const overdueCampaign = await createCampaign('overdue-export');
 		const bond = await rpcId(users.admin.client, 'bond_create', {
 			p_campaign_id: overdueCampaign,
@@ -392,7 +394,7 @@ describe('overdue warning export, SAN-149 (local Supabase)', () => {
 			p_request_id: rid('overdue-deliver')
 		});
 		const [y, m, d] = todayInBuenosAires().split('-').map(Number);
-		const firstDue = new Date(Date.UTC(y, m - 1, d - 31)).toISOString().slice(0, 10);
+		const firstDue = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
 		await rpcId(users.admin.client, 'sale_register', {
 			p_campaign_id: overdueCampaign,
 			p_bond_id: bond,

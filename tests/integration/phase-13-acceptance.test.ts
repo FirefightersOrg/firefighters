@@ -52,6 +52,12 @@ const dayShift = (days: number) =>
 const yesterday = dayShift(-1);
 /** The cash payment is dated in the past on purpose: the reports must group by payment date. */
 const CASH_DATE = dayShift(-20);
+/**
+ * The monthly summary covers one month (the current one by default), and CASH_DATE falls in the
+ * previous month on days 1 to 20 (SAN-184). The monthly figures are read for every fixture month and
+ * added, so they do not depend on the day the suite runs.
+ */
+const FIXTURE_MONTHS = [...new Set([CASH_DATE.slice(0, 7), today.slice(0, 7)])];
 const BUYER_FORMULA = `=cmd|${RUN_ID}`;
 
 let campaignId: string;
@@ -198,6 +204,30 @@ const cents = (value: string | number) => Math.round(Number(value) * 100);
 const sumCents = (values: Array<string | number>) =>
 	values.reduce<number>((n, v) => n + cents(v), 0);
 const money = (c: number) => (c / 100).toFixed(2);
+
+/** The monthly summary totals added over FIXTURE_MONTHS (screen). */
+async function monthlyTotals(caller: Caller) {
+	const totals = (
+		await Promise.all(FIXTURE_MONTHS.map((m) => operational(caller, { search: `?month=${m}` })))
+	).map((page) => page.monthly.totals);
+	return {
+		paymentsCount: totals.reduce((n, t) => n + Number(t.paymentsCount), 0),
+		paymentsTotal: money(sumCents(totals.map((t) => t.paymentsTotal))),
+		paymentsCash: money(sumCents(totals.map((t) => t.paymentsCash))),
+		paymentsTransfer: money(sumCents(totals.map((t) => t.paymentsTransfer)))
+	};
+}
+
+/** The "Payments total" column of the monthly CSV export, added over FIXTURE_MONTHS. */
+async function monthlyCsvTotalCents(caller: Caller) {
+	let total = 0;
+	for (const m of FIXTURE_MONTHS) {
+		const csv = await csvOf(caller, 'collector-monthly', { search: `?month=${m}` });
+		const column = csv.header.indexOf('Payments total');
+		total += sumCents(csv.rows.map((r) => r[column] as string | number));
+	}
+	return total;
+}
 
 async function createCampaign(label: string, value = '300.00', installments = 3) {
 	const id = await rpc('campaign_create', {
@@ -491,7 +521,7 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 				soldValue: '600.00'
 			});
 			expect(data.installments.totals.paid).toEqual({ count: 2, amount: '200.00' });
-			expect(data.monthly.totals).toMatchObject({
+			expect(await monthlyTotals(users.admin)).toMatchObject({
 				paymentsCount: 2,
 				paymentsTotal: EXPECTED.collected,
 				paymentsCash: EXPECTED.cash,
@@ -649,7 +679,8 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			const paymentsCsv = await csvOf(users.admin, 'payments-by-date');
 			const paymentsXlsx = await xlsxOf(users.admin, 'payments-by-date');
 			const settlementsCsv = await csvOf(users.admin, 'settlements-by-collector');
-			const monthlyCsv = await csvOf(users.admin, 'collector-monthly');
+			const monthly = await monthlyTotals(users.admin);
+			const monthlyCsvCents = await monthlyCsvTotalCents(users.admin);
 			const installmentsCsv = await csvOf(users.admin, 'installments');
 			const col = (t: { header: string[]; rows: unknown[][] }, name: string) =>
 				t.rows.map((r) => r[t.header.indexOf(name)] as string | number);
@@ -659,12 +690,12 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 				settlementsReport: cents(fin.settlements.totals.totalAmount),
 				dashboardCash: cents(dash.financial.cash.total),
 				dashboardRevenue: cents(dash.operational.revenue.collected),
-				monthlyReport: cents(op.monthly.totals.paymentsTotal),
+				monthlyReport: cents(monthly.paymentsTotal),
 				installmentsPaid: cents(op.installments.totals.paid.amount),
 				paymentsCsv: sumCents(col(paymentsCsv, 'Total')),
 				paymentsXlsx: sumCents(col(paymentsXlsx, 'Total')),
 				settlementsCsv: sumCents(col(settlementsCsv, 'Total')),
-				monthlyCsv: sumCents(col(monthlyCsv, 'Payments total')),
+				monthlyCsv: monthlyCsvCents,
 				installmentsCsv: sumCents(
 					installmentsCsv.rows
 						.filter((r) => r[installmentsCsv.header.indexOf('Bucket')] === 'Pagadas')
