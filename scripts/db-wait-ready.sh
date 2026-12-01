@@ -15,6 +15,8 @@
 #    PostgREST is fine, the auth container is restarted once and probing continues.
 # 3. Bounded: DB_WAIT_READY_SECONDS seconds (default 120), then exit 1 with a clear error.
 #
+# Must run on macOS's bash 3.2: no mapfile/readarray, associative arrays or ${var,,}.
+#
 # Env (as exported by scripts/with-db-lock.sh; .env is read when the URL is not set):
 #   PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (or PUBLIC_SUPABASE_ANON_KEY),
 #   SUPABASE_PROJECT_ID, SUPABASE_DB_CONTAINER
@@ -27,7 +29,9 @@ notify=1
 
 if [ -z "${PUBLIC_SUPABASE_URL:-}" ] && [ -f .env ]; then
 	# Use the same dotenv parser as the seed; never execute dotenv values as shell code.
-	mapfile -d '' -t dotenv_values < <(node -e '
+	# bash 3.2 (macOS /bin/bash) has no mapfile: read the NUL-separated values with a loop.
+	dotenv_values=()
+	while IFS= read -r -d '' value; do dotenv_values+=("$value"); done < <(node -e '
 		for (const name of ["PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "PUBLIC_SUPABASE_ANON_KEY"])
 			if (!process.env[name]) delete process.env[name];
 		process.loadEnvFile(".env");

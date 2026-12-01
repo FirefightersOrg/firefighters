@@ -19,6 +19,8 @@ Scripts: `pnpm dev`, `pnpm build`, `pnpm preview`, `pnpm check`, `pnpm lint`, `p
 
 **Testing against the local Supabase (slots):** a stack cannot take two runs at once (integration suites, `db reset`, pgTAP, e2e): they corrupt each other's data and starve auth, which shows up as "Could not load the permissions (my_permissions)", PGRST303 sign-in errors and "Hook timed out" failures. So the machine has a pool of **3 slots**: independent trimmed stacks `firefighters-1..3` (only db, auth, rest and the gateway; studio, pg_meta, analytics, vector, realtime, edge runtime, inbucket and storage are off, about 0.3 to 0.5 GB each), each with its own ports. An agent takes a whole slot for its sequence, so up to 3 agents (across all worktrees) run in parallel; a 4th waits until one frees up. `scripts/with-db-lock.sh` does it: a `mkdir` lock per slot in the git common dir, re-entrant, with stale-lock recovery (dead owner pid). It picks the first free slot, starts that slot's stack if it is down and exports the slot environment to the wrapped command. The per-slot Supabase config is generated into `supabase/slots/N/` (git-ignored) by `scripts/supabase-slot-config.sh`; it shares `supabase/migrations`, `seed.sql` and `tests/` through symlinks.
 
+**Shell scripts must run on macOS's bash 3.2** (`/bin/bash`, `#!/usr/bin/env bash` resolves to it): no `mapfile`/`readarray`, `declare -A`, `${var,,}`/`${var^^}`, `&>>`, `|&`, `coproc` or `local -n`. Read NUL-separated output with a `while IFS= read -r -d ''` loop.
+
 Run the whole DB sequence in one slot with `pnpm db:slot`:
 
 ```bash
