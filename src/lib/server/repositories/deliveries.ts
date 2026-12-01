@@ -214,6 +214,22 @@ function sortByBaseNumber(bonds: DeliveryNoteBond[]): DeliveryNoteBond[] {
 	return bonds.toSorted((a, b) => baseNumber(a) - baseNumber(b));
 }
 
+/**
+ * Whether a leg belonged to the manual pata when the note was issued. Compares instants, not
+ * strings, so a different timestamp format or offset cannot drop the legs.
+ */
+function isMemberAt(
+	group: { grouped_at: string; ungrouped_at: string | null },
+	issuedAt: number
+): boolean {
+	const grouped = Date.parse(group.grouped_at);
+	const ungrouped = group.ungrouped_at === null ? null : Date.parse(group.ungrouped_at);
+	// A timestamp that does not parse is a data error: fail the load instead of printing a pata with no numbers.
+	if (Number.isNaN(grouped) || Number.isNaN(issuedAt) || Number.isNaN(ungrouped))
+		throw new Error('Invalid timestamp on a delivery note or a manual pata grouping.');
+	return grouped <= issuedAt && (ungrouped === null || ungrouped > issuedAt);
+}
+
 function mapDeliveryBond(row: DeliveryBondRow, issuedAt: string): DeliveryNoteBond {
 	return {
 		id: row.id,
@@ -230,9 +246,7 @@ function mapDeliveryBond(row: DeliveryBondRow, issuedAt: string): DeliveryNoteBo
 		// Preserve the members the manual pata had when this immutable note was issued.
 		members: sortByBaseNumber(
 			(row.groups ?? []).flatMap((group) =>
-				group.member &&
-				group.grouped_at <= issuedAt &&
-				(group.ungrouped_at === null || group.ungrouped_at > issuedAt)
+				group.member && isMemberAt(group, Date.parse(issuedAt))
 					? [mapDeliveryBond({ ...group.member, groups: [] }, issuedAt)]
 					: []
 			)
@@ -255,7 +269,7 @@ export async function listDeliveryNoteBonds(
 			'bond:bonds!delivery_note_items_bond_fkey(' +
 				'id, kind, commercial_unit_count, barcode, ' +
 				'numbers:bond_numbers(id, number_value, number_kind, source_base_number_id, barcode), ' +
-				'groups:bond_groups!bond_groups_pata_bond_id_fkey(ungrouped_at, ' +
+				'groups:bond_groups!bond_groups_pata_bond_id_fkey(grouped_at, ungrouped_at, ' +
 				'member:bonds!bond_groups_member_bond_id_fkey(id, kind, commercial_unit_count, barcode, ' +
 				'numbers:bond_numbers(id, number_value, number_kind, source_base_number_id, barcode)))' +
 				')'

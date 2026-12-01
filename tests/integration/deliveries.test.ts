@@ -17,7 +17,7 @@ import {
 	load as collectorLoad
 } from '../../src/routes/campaigns/[id]/collectors/[collectorId]/+page.server';
 import { getUserPermissions } from '$lib/server/auth/permissions';
-import { listDeliveryNotes } from '$lib/server/repositories/deliveries';
+import { listDeliveryNoteBonds, listDeliveryNotes } from '$lib/server/repositories/deliveries';
 import { createCollector } from '$lib/server/services/parties';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import type { UserProfile } from '../../src/app';
@@ -277,6 +277,58 @@ describe('delivery screens (local Supabase)', () => {
 			status: 409,
 			data: { errors: { bondIds: [expect.stringContaining('lost')] } }
 		});
+	});
+});
+
+describe('delivery note of a manual pata (local Supabase)', () => {
+	it('lists the numbers of every leg of a manual pata on the issued note (SAN-181)', async () => {
+		const legs: string[] = [];
+		for (const n of [60, 61, 62]) {
+			const { data, error } = await admin.client.rpc('bond_create', {
+				p_campaign_id: campaignId,
+				p_base_numbers: [n],
+				p_request_id: rid(`pata-leg-${n}`)
+			});
+			if (error) throw new Error(error.message);
+			legs.push(data as string);
+		}
+		const pata = await admin.client.rpc('bond_group_into_pata', {
+			p_campaign_id: campaignId,
+			p_member_bond_ids: legs,
+			p_request_id: rid('pata-group')
+		});
+		if (pata.error) throw new Error(pata.error.message);
+		const delivered = await admin.client.rpc('bond_deliver', {
+			p_campaign_id: campaignId,
+			p_collector_id: collectorId,
+			p_bond_ids: [pata.data as string],
+			p_notes: null,
+			p_request_id: rid('pata-deliver')
+		});
+		if (delivered.error) throw new Error(delivered.error.message);
+		const item = await serviceClient
+			.from('delivery_note_items')
+			.select('delivery_note_id, delivery_notes(issued_at)')
+			.eq('bond_id', pata.data as string)
+			.single();
+		if (item.error) throw new Error(item.error.message);
+		const note = item.data as unknown as {
+			delivery_note_id: string;
+			delivery_notes: { issued_at: string };
+		};
+
+		const { data, error } = await listDeliveryNoteBonds(
+			operator.client,
+			note.delivery_note_id,
+			note.delivery_notes.issued_at
+		);
+
+		expect(error).toBeNull();
+		expect(data).toHaveLength(1);
+		expect(data![0].kind).toBe('pata');
+		expect(
+			data![0].members.map((m) => m.numbers.filter((x) => x.kind === 'base').map((x) => x.value))
+		).toEqual([[60], [61], [62]]);
 	});
 });
 

@@ -71,6 +71,31 @@ describe('listDeliveryNoteBonds', () => {
 			error: null
 		});
 	});
+
+	it('returns an error instead of a pata with no numbers when a timestamp does not parse', async () => {
+		const pata = {
+			...simple('pata', 999),
+			kind: 'pata',
+			numbers: [],
+			groups: [{ grouped_at: 'not-a-date', ungrouped_at: null, member: simple('leg', 200) }]
+		};
+		const bad = await listDeliveryNoteBonds(
+			deliveryNoteBondsClient([{ bond: pata }]),
+			'note',
+			'2026-11-18T15:30:00Z'
+		);
+		expect(bad.data).toBeNull();
+		expect(bad.error).toBeInstanceOf(Error);
+
+		const badNote = await listDeliveryNoteBonds(
+			deliveryNoteBondsClient([
+				{ bond: { ...pata, groups: [{ ...pata.groups[0], grouped_at: '2026-11-01T00:00:00Z' }] } }
+			]),
+			'note',
+			'garbage'
+		);
+		expect(badNote.error).toBeInstanceOf(Error);
+	});
 });
 
 describe('deliveryDateBounds', () => {
