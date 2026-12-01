@@ -45,15 +45,15 @@ does not belong to the campaign of the URL also answers 404.
   and behavior are unchanged; only paths and navigation moved. `portal_my_sales` already filtered by campaign;
   buyers and due installments got `portal_my_campaign_buyers` and `portal_my_campaign_due_installments`
   (migration `20270120000000`), and the SAN-145 functions delegate to them with a NULL campaign.
-- **No portal print route for delivery notes:** the collector sees its bonds and deliveries but cannot print
-  a delivery note (`/campaigns/[id]/deliveries/[noteId]/print` is an operator route). Pending product decision.
-- **Adjustment reasons are hidden:** "Mi cuenta corriente" shows type, amount and status, never the reason or
-  internal notes of an adjustment. Pending product decision on whether the collector should read them.
+- **Own delivery-note printing (SAN-153):** the collector prints its own delivery notes through
+  `/portal/[campaignId]/remitos/[deliveryNoteId]/imprimir`; the staff print route stays staff-only.
+- **Manual adjustment reasons (SAN-154):** "Mi cuenta corriente" shows the original manual adjustment
+  reason through `adjustment_reason`. Annulment reasons, staff identities and other internal notes stay hidden.
 - **Draft visibility (SAN-155):** a collection in `draft` reads "Enviado" and one pending in an open settlement
   reads "En rendición" (map in `src/lib/portal/labels.ts`). The amount columns keep "Pendiente de rendición".
-- **`affects_balance` dynamic SQL (pending #130):** `portal_my_ledger_summary` and `portal_my_ledger` detect
-  the `affects_balance` column at run time (`portal_ledger_affects_balance_expr`). Once #130 merges and the
-  column exists for good, replace it with a plain column reference.
+- **`affects_balance` compatibility (SAN-107, #130):** `portal_my_ledger_summary` and `portal_my_ledger` detect
+  the `affects_balance` column at run time (`portal_ledger_affects_balance_expr`). The column now exists; replacing
+  the legacy compatibility helper with a plain reference remains a technical follow-up.
 - The corrected sale used for the "no longer active" denial goes through the audited buyer correction
   (`sale_correct_buyer`): there is no direct annul path for a sale, and `service_role` has no table grants
   on `sales`.
@@ -130,6 +130,5 @@ The full existing portal/staff axe and realistic-data sweeps remain required.
   corrections already require active sales.
   Own bond reads include the reservation so they show pending and hide «Registrar venta».
 
-Known pre-existing gaps above remain unchanged: portal adjustments and printed delivery-note
-scope follow their linked decisions; campaign coordinator scoping remains SAN-140. No additional
-business decision blocks SAN-177.
+The legacy ledger compatibility helper (SAN-107) and campaign coordinator scoping (SAN-140)
+remain documented follow-ups. No additional business decision blocks SAN-177.

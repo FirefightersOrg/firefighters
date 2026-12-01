@@ -85,7 +85,9 @@ The collector role reads rows through policies of the form `global permission OR
 
 Migration `20270134000000_portal_sale_submit.sql` retains the existing table SELECT policies and DML
 revocations. A pending row belongs to its submitting collector through `sales.collector_id`; RLS and
-narrow portal functions prevent cross-collector sale/review/payment reads. New buyer fields remain
+narrow portal functions prevent cross-collector sale/review/payment reads. Existing sale SELECT grants
+include review status/reason, reviewer profile UUID and timestamp for visible rows; the portal UI
+shows only status/rejection reason. New buyer fields remain
 staff-only on `buyers`; the collector accesses only permitted own buyer name/phone choices.
 
 | Function                                                                           | Boundary                                                                                                                                                 |

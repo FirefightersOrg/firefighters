@@ -277,6 +277,8 @@ Users with `campaign.view` only (for example collectors) see the campaign summar
   reason. Treasurer/read-only/collector cannot confirm or reject. Admin/operator attach collections; a pending sale additionally needs `sale.create`
   alongside `payment.create` and `settlement.update_open`. Treasurer keeps closing settlements and
   does not gain `settlement.update_open`.
+- Existing sale SELECT scopes also cover the new review columns: status, reason, reviewer profile UUID
+  and timestamp on visible sales. The portal UI presents only status and rejection reason.
 - Staff with `buyer.view`/`buyer.manage` see the immutable `created_by_collector` marker on the buyer
   record; no buyer review is mandatory. Existing buyer document/contact visibility is unchanged.
 - `report.view_operational` + `campaign.view`: staff read the pending campaign count (no buyer data),
