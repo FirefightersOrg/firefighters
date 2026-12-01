@@ -163,7 +163,8 @@ Other rows that got longer, and why:
 
 - **#162** (a payment date on the staff payment form) is still open on GitHub, although #163 added the date to the form and PR 7 kept it. It needs someone to confirm the rule with treasury and close it.
 - **Backend proposal B4** in [`direction.md`](direction.md#proposals-that-need-backend-or-business-changes) (a payment from a bond with no open settlement): undecided, not started. B2 is done (SAN-174) and B5 is implemented: the last collector and payment method are remembered per user and campaign on the device until sign-out.
-- **Decisions the PRs left for Santi and Juan**, with no answer written down yet: two Enters to add a payment (PR 7); a search by number that opens the record on a single match (PR 9); the amount prefilled as `10.000,00` in «Cobrar» (PR 10); «Falta cobrar» on the collector record counting payments in an open settlement while the sale record says «debe» until it closes (PR 15); the cash and commission cards leaving the campaign home (PR 13); the corrections needing JavaScript now that they are dialogs (PR 12b, PR 15, PR 16).
+- **Decided in #50 («queda así»):** two Enters to add a payment (PR 7); the cash and commission cards leaving the campaign home (PR 13).
+- **SAN-176:** the single-number search opens a single match (PR 9); «Cobrar» prefills the available installment balance (PR 10); collector and sale records count confirmed payments and show open-settlement money separately (PR 15); correction dialogs require JavaScript (PR 12b, 15 and 16).
 - **Follow-ups noted in the PRs and not done:** a `FilterBar` whose search is optional (the settlements and draws lists copy its chips); one pagination component (three lists carry a copy); type-checking `tests/e2e` (two specs broke on `main` without any check noticing); the pre-commit hook removing a lint directive in a fresh worktree.
 
 ## Not verified

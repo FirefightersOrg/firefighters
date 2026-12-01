@@ -452,6 +452,26 @@ describe('portal sales and buyers pages', () => {
 			expect(html.replaceAll('\u00a0', ' ')).toContain('Enviar cobro de $ 70');
 		});
 
+		it('leaves the amount empty when the available balance is zero', () => {
+			const html = render(CollectSheet, {
+				props: {
+					target: {
+						action: '?/registrar',
+						installmentId: 'i1',
+						installmentNumber: 1,
+						bond: '0068',
+						buyerName: 'Ada',
+						available: '0.00'
+					},
+					today: '2026-11-25',
+					noteMax: 500,
+					requestKey: 'req',
+					onClose: () => {}
+				}
+			}).body;
+			expect(html).toMatch(/name="amount"[^>]*value=""|value=""[^>]*name="amount"/);
+		});
+
 		it('a submission the server sent back reopens the sheet with what was typed and the error', () => {
 			const html = render(SalePage, {
 				props: {

@@ -27,10 +27,7 @@ import { listActiveCollectorOptions } from '$lib/server/repositories/parties';
 import { listCollectorPendingInstallments } from '$lib/server/repositories/sales';
 import { listCollectorCommissionRules } from '$lib/server/repositories/commission-rules';
 import { getCollectorLedgerBalance } from '$lib/server/services/commission-ledger';
-import {
-	listCollectorPaymentCandidates,
-	listSettlements
-} from '$lib/server/repositories/settlements';
+import { listCollectorDebtSummary, listSettlements } from '$lib/server/repositories/settlements';
 import { isReadableName } from '$lib/domain/parties';
 import { todayInBuenosAires } from '$lib/domain/reports';
 import {
@@ -74,7 +71,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			// What is left to collect (UX plan PR 15): every unpaid installment with what it still owes,
 			// the list «Registrar pago» offers. Read with the caller's client: a role that cannot read
 			// payments gets each installment by its whole amount.
-			listCollectorPaymentCandidates(locals.supabase, params.id, params.collectorId)
+			listCollectorDebtSummary(locals.supabase, params.id, params.collectorId)
 		]
 	);
 	if (
@@ -179,6 +176,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			number: candidate.number,
 			dueDate: candidate.dueDate,
 			owed: candidate.amount,
+			openAmount: candidate.openAmount,
 			status: candidate.status,
 			uncollectible: writtenOffSales.has(candidate.saleId)
 		})),

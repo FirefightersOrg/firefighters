@@ -112,6 +112,15 @@ describe('sale record', () => {
 		// The debt is said once as a figure: the list does not repeat it.
 		expect(plain.match(/Falta cobrar/g)).toHaveLength(1);
 	});
+	it('shows the open settlement separately while keeping it in the debt', () => {
+		const plain = text(
+			page({
+				installments: [installment(1, '2026-12-10', { applied: '2000.00', openAmount: '3000.00' })]
+			})
+		);
+		expect(plain).toContain('debe $ 8.000');
+		expect(plain).toContain('$ 3.000 en rendición abierta');
+	});
 	it('links the bond, the buyer and the collector when the role can open them', () => {
 		const body = page();
 		expect(body).toContain('href="/campaigns/c/bonds/b"');

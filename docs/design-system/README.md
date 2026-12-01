@@ -162,3 +162,5 @@ La marca es una barra vertical `brand` (10 × 28 px, decorativa, `aria-hidden`) 
 - Alertas de error con `role="alert"`; avisos y confirmaciones con `role="status"`.
 - Diálogos con `aria-modal`, foco atrapado y devuelto al cerrar; `Esc` cierra.
 - `lang="es-AR"` en el documento.
+
+Las correcciones de ventas, cobradores, entregas y sorteos (PR 12b, 15 y 16) se realizan mediante diálogos y requieren JavaScript.

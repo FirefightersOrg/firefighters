@@ -61,7 +61,10 @@
 	];
 	// The initial values are intentional: what the server sent back, or the installment's defaults.
 	// svelte-ignore state_referenced_locally
-	let amount = $state(result?.values?.amount ?? formatMoneyInput(target.available));
+	let amount = $state(
+		result?.values?.amount ??
+			(parseMoneyInput(target.available) ? formatMoneyInput(target.available) : '')
+	);
 	// svelte-ignore state_referenced_locally
 	let method = $state(result?.values?.paymentMethod ?? 'cash');
 	// svelte-ignore state_referenced_locally

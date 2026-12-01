@@ -268,6 +268,32 @@ export async function listCollectorPaymentCandidates(
 	campaignId: string,
 	collectorId: string
 ) {
+	const result = await readCollectorInstallments(client, campaignId, collectorId, false);
+	return {
+		...result,
+		data:
+			result.data?.map(({ openAmount, ...item }) => {
+				void openAmount;
+				return item;
+			}) ?? null
+	};
+}
+
+/** Presentation of confirmed debt and amounts in an open settlement, under the caller's RLS. */
+export async function listCollectorDebtSummary(
+	client: SupabaseClient,
+	campaignId: string,
+	collectorId: string
+) {
+	return readCollectorInstallments(client, campaignId, collectorId, true);
+}
+
+async function readCollectorInstallments(
+	client: SupabaseClient,
+	campaignId: string,
+	collectorId: string,
+	confirmedOnly: boolean
+) {
 	const { data, error } = await readPages((from, to) =>
 		client
 			.from('installments')
@@ -304,9 +330,13 @@ export async function listCollectorPaymentCandidates(
 	);
 	if (applications.error) return { data: null, error: applications.error };
 	const applied = new Map<string, number>();
+	const open = new Map<string, number>();
 	for (const application of applications.data ?? []) {
 		const id = application.installment_id as string;
-		applied.set(id, (applied.get(id) ?? 0) + parseMoneyToCents(money(application.amount_applied))!);
+		const amount = parseMoneyToCents(money(application.amount_applied))!;
+		const status = (application.payments as Row | undefined)?.status;
+		if (status === 'pending_in_settlement') open.set(id, (open.get(id) ?? 0) + amount);
+		if (!confirmedOnly || status === 'confirmed') applied.set(id, (applied.get(id) ?? 0) + amount);
 	}
 	return {
 		data: (data ?? [])
@@ -334,6 +364,7 @@ export async function listCollectorPaymentCandidates(
 							parseMoneyToCents(money(row.amount))! - (applied.get(row.id as string) ?? 0)
 						)
 					),
+					openAmount: centsToDecimalString(open.get(row.id as string) ?? 0),
 					status: row.status as string,
 					number: row.installment_number as number
 				};
