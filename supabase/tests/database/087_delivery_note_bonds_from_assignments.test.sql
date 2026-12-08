@@ -2,7 +2,7 @@
 -- A hand-assembled pata is delivered as the pata bond alone (its legs are rebuilt from bond_groups at read time),
 -- and a reassignment / return keeps the original note listing the bond.
 begin;
-select plan(11);
+select plan(10);
 
 insert into auth.users(id, email) values ('a8700000-0000-0000-0000-000000000001', 'san191@example.com');
 insert into public.profiles(id, auth_user_id, full_name, email, status)
@@ -19,8 +19,9 @@ insert into ids(k) select unnest(array['camp', 'ana', 'beto', 'pata', 'leg1', 'l
 create function pg_temp.id(k text) returns uuid language sql stable as $$ select id from ids where ids.k = $1 $$;
 grant execute on function pg_temp.id(text) to authenticated;
 
-insert into public.campaigns(id, name, simple_bond_value, installment_count, installment_value, barcode_mode, status, starts_at, ends_at)
-values (pg_temp.id('camp'), 'SAN191', 100, 1, 100, 'base_number', 'active', date '2026-01-01', date '2027-12-31');
+insert into public.campaigns(id, name, simple_bond_value, installment_count, installment_value, barcode_mode)
+values (pg_temp.id('camp'), 'SAN191', 100, 1, 100, 'base_number');
+update public.campaigns set status = 'active', starts_at = date '2026-01-01', ends_at = date '2027-12-31' where id = pg_temp.id('camp');
 insert into public.collectors(id, display_name) values (pg_temp.id('ana'), 'Ana'), (pg_temp.id('beto'), 'Beto');
 insert into public.bonds(id, campaign_id, kind, origin, commercial_unit_count, total_value, commercial_status)
 values (pg_temp.id('pata'), pg_temp.id('camp'), 'pata', 'manual_grouping', 2, 200, 'available'),
