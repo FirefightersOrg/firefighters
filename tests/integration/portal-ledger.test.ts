@@ -300,8 +300,7 @@ describe('portal "Mi cuenta corriente" (local Supabase)', () => {
 				summary.commissionGenerated +
 					summary.commissionAdjusted -
 					summary.commissionSettled +
-					summary.commissionAnnulments +
-					summary.otherMovements
+					summary.commissionAnnulments
 			).toBeCloseTo(summary.balance, 2);
 		}
 	});

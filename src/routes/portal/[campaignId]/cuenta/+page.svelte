@@ -129,7 +129,7 @@
 				<div class="flex justify-between gap-3">
 					<dt>Anulaciones y correcciones</dt>
 					<dd class="m-0 whitespace-nowrap">
-						{money(ledger.summary.commissionAnnulments + ledger.summary.otherMovements)}
+						{money(ledger.summary.commissionAnnulments)}
 					</dd>
 				</div>
 			</dl>

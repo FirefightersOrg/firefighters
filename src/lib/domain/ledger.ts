@@ -55,17 +55,25 @@ export interface LedgerBalanceEntry {
 }
 
 /**
+ * The signed amount of an entry in cents, as the balance counts it: 0 for annulled entries and for
+ * reference entries (`affectsBalance === false`), credits positive, debits negative. This is the
+ * single TypeScript mirror of the SQL primitive `public.ledger_signed_amount` (SAN-189): no other
+ * code decides which entries count.
+ */
+export const ledgerSignedCents = (entry: LedgerBalanceEntry): number => {
+	if (entry.status === 'annulled' || entry.affectsBalance === false) return 0;
+	const amount = typeof entry.amount === 'string' ? Number(entry.amount) : entry.amount;
+	const cents = Math.round(amount * 100);
+	return entry.direction === 'collector_credit' ? cents : -cents;
+};
+
+/**
  * Presentation-only mirror of non-annulled credits less debits (unsigned numeric(12,2) amounts).
  * Sum integer cents to avoid fractional drift; database numeric remains authoritative
  * for financial decisions (large aggregate balances can exceed JS safe integers).
  */
 export const calculateLedgerBalance = (entries: readonly LedgerBalanceEntry[]) =>
-	entries.reduce((balance, entry) => {
-		if (entry.status === 'annulled' || entry.affectsBalance === false) return balance;
-		const amount = typeof entry.amount === 'string' ? Number(entry.amount) : entry.amount;
-		const cents = Math.round(amount * 100);
-		return balance + (entry.direction === 'collector_credit' ? cents : -cents);
-	}, 0) / 100;
+	entries.reduce((balance, entry) => balance + ledgerSignedCents(entry), 0) / 100;
 
 export interface LedgerCompensationEntry {
 	id: string;
@@ -113,7 +121,10 @@ export interface LedgerSheetRow {
 export interface LedgerSheet {
 	/** The movements by kind, then the balance: the lines less the deductions are the lead. */
 	rows: LedgerSheetRow[];
-	/** Reference amounts (cash handed in, transfers received): they are not part of the sum. */
+	/**
+	 * Reference amounts (cash handed in, transfers received, their annulments): they are not part of
+	 * the sum. Signed by direction, so an annulment is negative.
+	 */
 	secondary: { label: string; value: string }[];
 	/** Positive in favour of the collector. */
 	balanceCents: number;
@@ -143,7 +154,7 @@ const SHEET_ORDER = Object.keys(SHEET_LABELS);
 /**
  * The current account as a sheet that adds up (UX plan PR 15): the movements that count, by kind,
  * with what favours the collector as lines and what favours the institution as deductions, and
- * the balance as the lead. Built with the rule of `calculateLedgerBalance` (annulled and reference
+ * the balance as the lead. Built with the rule of `ledgerSignedCents` (annulled and reference
  * movements do not count), in cents, so the rows always add up to the lead. Presentation only: the
  * database balance stays authoritative.
  */
@@ -156,11 +167,14 @@ export function ledgerSheet(entries: readonly LedgerSheetEntry[]): LedgerSheet {
 	for (const entry of entries) {
 		if (entry.status === 'annulled') continue;
 		if (entry.affectsBalance === false) {
-			reference.set(entry.entryType, (reference.get(entry.entryType) ?? 0) + cents(entry.amount));
+			// Netted by direction: a reference annulment (a debit) offsets the memo it compensates.
+			const signed =
+				entry.direction === 'collector_credit' ? cents(entry.amount) : -cents(entry.amount);
+			reference.set(entry.entryType, (reference.get(entry.entryType) ?? 0) + signed);
 			continue;
 		}
 		const key = `${entry.entryType}|${entry.direction}`;
-		totals.set(key, (totals.get(key) ?? 0) + cents(entry.amount));
+		totals.set(key, (totals.get(key) ?? 0) + Math.abs(ledgerSignedCents(entry)));
 	}
 	const rank = (type: string) =>
 		SHEET_ORDER.includes(type) ? SHEET_ORDER.indexOf(type) : SHEET_ORDER.length;

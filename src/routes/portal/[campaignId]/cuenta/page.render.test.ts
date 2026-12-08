@@ -77,7 +77,6 @@ const full = (overrides = {}) => ({
 		commissionAdjusted: 2.5,
 		commissionSettled: 0,
 		commissionAnnulments: 0,
-		otherMovements: 0,
 		entryCount: 3
 	},
 	entries,
@@ -164,7 +163,6 @@ describe('Mi cuenta corriente page', () => {
 					commissionAdjusted: 0,
 					commissionSettled: 0,
 					commissionAnnulments: 0,
-					otherMovements: 0,
 					entryCount: 0
 				}
 			})
