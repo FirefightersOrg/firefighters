@@ -16,7 +16,7 @@ import { serviceClient } from './api';
  * this test signs out an admin of its own instead of the shared one.
  */
 async function ownAdmin(suffix: string) {
-	const email = `remember-${suffix}@firefighters.local`;
+	const email = `remember-${suffix}-${crypto.randomUUID().slice(0, 8)}@firefighters.local`;
 	const password = 'Remember123456!';
 	const service = serviceClient();
 	const created = await service.auth.admin.createUser({ email, password, email_confirm: true });
