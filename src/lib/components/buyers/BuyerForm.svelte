@@ -86,7 +86,7 @@
 	]);
 </script>
 
-<form method="POST" action={buyer ? '?/update' : '?/default'} class="flex flex-col gap-5">
+<form method="POST" action={buyer ? '?/update' : undefined} class="flex flex-col gap-5">
 	<FormResult
 		result={form?.message ? { success: !!form.success, message: form.message, errors } : null}
 		fields={FIELDS}
