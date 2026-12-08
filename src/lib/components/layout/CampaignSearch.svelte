@@ -3,7 +3,11 @@
 	import { resolve } from '$app/paths';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { Button, TextInput } from '$lib/components/ui';
-	import { searchFocusIndex, type CampaignSearchResult } from '$lib/domain/campaign-search';
+	import {
+		searchFocusIndex,
+		searchStatusMessage,
+		type CampaignSearchResult
+	} from '$lib/domain/campaign-search';
 	import CampaignSearchResults from './CampaignSearchResults.svelte';
 
 	let {
@@ -21,6 +25,8 @@
 	let pending: AbortController | undefined;
 	let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 	const visible = $derived(!dismissed && searchState !== 'idle');
+	// Announced from outside the popup: a live region inside a `hidden` container is never read.
+	const announcement = $derived(visible ? searchStatusMessage(searchState, results.length) : '');
 
 	function close() {
 		dismissed = true;
@@ -151,9 +157,10 @@
 		<Button type="submit" icon="search" aria-label="Buscar" class="min-h-touch min-w-touch" />
 	</form>
 	<span id="{uid}-help" class="sr-only"
-		>Buscar en esta campaña. Usar las flechas para recorrer los resultados, Enter para abrir y
-		Escape para cerrar.</span
+		>Buscar en esta campaña. Enter busca; las flechas recorren los resultados, Enter abre el
+		resultado elegido y Escape cierra.</span
 	>
+	<p role="status" class="sr-only" data-search-status>{announcement}</p>
 	<div
 		id="{uid}-results"
 		hidden={!visible}

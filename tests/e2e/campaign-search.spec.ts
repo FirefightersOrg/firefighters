@@ -107,6 +107,10 @@ test('a phone of digits finds the buyer on Enter and an unmatched name is empty'
 	await expect(page.locator('[data-search-results]:visible')).toContainText(
 		'No hay resultados en esta campaña.'
 	);
+	// The same state is announced from the live region outside the popup (SAN-185).
+	await expect(
+		page.locator('[data-search-status]').filter({ hasText: 'No hay resultados en esta campaña.' })
+	).toHaveCount(1);
 	await input.fill(collectorName);
 	await page
 		.locator('[data-search-results]:visible')

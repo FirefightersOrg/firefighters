@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { readChoices, saveChoice } from '$lib/client/remember-choices';
+	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -84,7 +85,15 @@
 			method="POST"
 			action="?/create"
 			class="space-y-4"
-			onsubmit={() => saveChoice(data.user?.id ?? '', data.campaign.id, { collectorId })}
+			use:enhance={() => {
+				const chosen = collectorId;
+				return async ({ result, update }) => {
+					// Remember the collector only once the settlement opened (the action redirects to it).
+					if (result.type === 'redirect' || result.type === 'success')
+						saveChoice(data.user?.id ?? '', data.campaign.id, { collectorId: chosen });
+					await update({ reset: false });
+				};
+			}}
 		>
 			<Field label="Cobrador" id="collectorId" required error={result?.errors?.collectorId?.[0]}>
 				<Select name="collectorId" options={collectorOptions} bind:value={collectorId} />

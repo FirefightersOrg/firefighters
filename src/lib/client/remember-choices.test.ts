@@ -41,6 +41,39 @@ describe('remembered choices', () => {
 		expect(readChoices('u', 'd')).toEqual({});
 		expect(readChoices('v', 'c')).toEqual({ paymentMethod: 'transfer' });
 	});
+	it('ignores corrupt storage and invalid values, and a later save replaces them (SAN-185)', () => {
+		localStorage.setItem('firefighters:choices:u:c', '{not json');
+		expect(readChoices('u', 'c', ['a'])).toEqual({});
+		saveChoice('u', 'c', { paymentMethod: 'cash' });
+		expect(readChoices('u', 'c')).toEqual({ paymentMethod: 'cash' });
+
+		localStorage.setItem(
+			'firefighters:choices:u:d',
+			JSON.stringify({ collectorId: 42, paymentMethod: 'cheque' })
+		);
+		expect(readChoices('u', 'd', ['42'])).toEqual({});
+		localStorage.setItem('firefighters:choices:u:e', 'null');
+		expect(readChoices('u', 'e')).toEqual({});
+		saveChoice('u', 'e', { collectorId: 'a' });
+		expect(readChoices('u', 'e', ['a'])).toEqual({ collectorId: 'a' });
+	});
+	it('an empty collector never erases the remembered one (SAN-185)', () => {
+		saveChoice('u', 'c', { collectorId: 'a', paymentMethod: 'transfer' });
+		saveChoice('u', 'c', { collectorId: '' });
+		expect(readChoices('u', 'c', ['a'])).toEqual({ collectorId: 'a', paymentMethod: 'transfer' });
+	});
+	it('clears every user when signed out without the logout form (SAN-185)', () => {
+		saveChoice('u', 'c', { collectorId: 'a' });
+		saveChoice('v', 'c', { paymentMethod: 'transfer' });
+		localStorage.setItem('unrelated', 'kept');
+		clearChoices(null);
+		expect(readChoices('u', 'c', ['a'])).toEqual({});
+		expect(readChoices('v', 'c')).toEqual({});
+		expect(localStorage.getItem('unrelated')).toBe('kept');
+		saveChoice('u', 'c', { collectorId: 'a' });
+		clearChoices('');
+		expect(readChoices('u', 'c', ['a'])).toEqual({ collectorId: 'a' });
+	});
 	it('survives inaccessible storage', () => {
 		vi.stubGlobal('localStorage', {
 			getItem() {

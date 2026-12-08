@@ -15,6 +15,10 @@
 		document.addEventListener('submit', clearOnLogout, true);
 		return () => document.removeEventListener('submit', clearOnLogout, true);
 	});
+	// Signed out without the logout form (expired session, another tab): forget every user's choices.
+	$effect(() => {
+		if (!data.user) clearChoices(null);
+	});
 </script>
 
 <svelte:head>
