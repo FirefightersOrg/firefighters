@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { toDecimalString } from '$lib/domain/money';
-import type { InstallmentStatus, PaymentMode, SaleStatus } from '$lib/domain/sales';
+import type { InstallmentDisplayStatus } from '$lib/domain/installment-state';
+import type { PaymentMode, SaleStatus } from '$lib/domain/sales';
 import type { PaymentStatus } from '$lib/domain/payments';
 import type { BondFinancialStatus } from '$lib/domain/bonds';
 import type { RepositoryResult } from './campaigns';
@@ -61,7 +62,7 @@ export interface PortalInstallment {
 	number: number;
 	dueDate: string;
 	amount: string;
-	status: InstallmentStatus;
+	status: InstallmentDisplayStatus;
 	confirmedAmount: string;
 	pendingAmount: string;
 	balance: string;
@@ -97,7 +98,7 @@ export interface PortalDueInstallment {
 	installmentNumber: number;
 	dueDate: string;
 	amount: string;
-	status: InstallmentStatus;
+	status: InstallmentDisplayStatus;
 	pendingAmount: string;
 	balance: string;
 }
@@ -199,7 +200,7 @@ export async function listMySaleInstallments(
 		installment_number: number;
 		due_date: string;
 		amount: Money;
-		status: InstallmentStatus;
+		status: InstallmentDisplayStatus;
 		confirmed_amount: Money;
 		pending_amount: Money;
 		balance: Money;
@@ -351,7 +352,7 @@ export async function listMyDueInstallments(
 		installment_number: number;
 		due_date: string;
 		amount: Money;
-		status: InstallmentStatus;
+		status: InstallmentDisplayStatus;
 		pending_amount: Money;
 		balance: Money;
 		total_count: number | string;

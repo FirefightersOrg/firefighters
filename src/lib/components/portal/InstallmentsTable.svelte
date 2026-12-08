@@ -3,6 +3,7 @@
 	import { EmptyState, StatusBadge, Table } from '$lib/components/ui';
 	import type { TableColumn } from '$lib/components/ui';
 	import { formatDate, formatMoney } from '$lib/format';
+	import { isDisplayStatusOverdue } from '$lib/domain/installment-state';
 	import type { PortalInstallment } from '$lib/server/repositories/portal';
 
 	/**
@@ -31,7 +32,11 @@
 	const hasPending = (row: Row) => Number(row.pendingAmount) > 0;
 	/** The word before the date on a phone, where there is no column header. */
 	const dueWord = (row: Row) =>
-		row.status === 'overdue' ? 'Venció el\u00a0' : row.status === 'pending' ? 'Vence el\u00a0' : '';
+		isDisplayStatusOverdue(row.status)
+			? 'Venció el\u00a0'
+			: row.status === 'pending'
+				? 'Vence el\u00a0'
+				: '';
 </script>
 
 <Table {columns} {rows} rowKey="id" caption="Cuotas de la venta" stack>

@@ -24,13 +24,8 @@ import {
 	SETTLEMENT_STATUSES,
 	SETTLEMENT_STATUS_LABELS
 } from '$lib/domain/payments';
-import {
-	INSTALLMENT_STATUSES,
-	INSTALLMENT_STATUS_LABELS,
-	PAYMENT_PLAN_STATUSES,
-	SALE_STATUSES,
-	SALE_STATUS_LABELS
-} from '$lib/domain/sales';
+import { INSTALLMENT_DISPLAY_STATUS_LABELS } from '$lib/domain/installment-state';
+import { PAYMENT_PLAN_STATUSES, SALE_STATUSES, SALE_STATUS_LABELS } from '$lib/domain/sales';
 import StatusBadge from './StatusBadge.svelte';
 import { STATUS_MAP, statusMeta, type StatusKind } from './status';
 import { TONES } from './tones';
@@ -44,7 +39,7 @@ const EXPECTED: Record<StatusKind, readonly string[]> = {
 	importItem: [...IMPORT_ITEM_STATUSES, 'removed'],
 	sale: SALE_STATUSES,
 	paymentPlan: PAYMENT_PLAN_STATUSES,
-	installment: INSTALLMENT_STATUSES,
+	installment: Object.keys(INSTALLMENT_DISPLAY_STATUS_LABELS),
 	payment: PAYMENT_STATUSES,
 	settlement: SETTLEMENT_STATUSES,
 	ledger: LEDGER_STATUSES,
@@ -96,7 +91,7 @@ describe('STATUS_MAP', () => {
 			['importSession', IMPORT_SESSION_STATUS_LABELS],
 			['importItem', IMPORT_ITEM_STATUS_LABELS],
 			['sale', SALE_STATUS_LABELS],
-			['installment', INSTALLMENT_STATUS_LABELS],
+			['installment', INSTALLMENT_DISPLAY_STATUS_LABELS],
 			['payment', PAYMENT_STATUS_LABELS],
 			['settlement', SETTLEMENT_STATUS_LABELS],
 			['ledger', LEDGER_STATUS_LABELS],

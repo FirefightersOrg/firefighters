@@ -25,7 +25,7 @@ const input = (extra: Partial<CollectorSummaryInput> = {}): CollectorSummaryInpu
 	name: 'Jorge Medina',
 	bondsTotal: 35,
 	bonds: bonds(22, 13),
-	debts: [debt('2026-10-10', '120000.00', 'overdue'), debt('2026-12-10', '420000.00')],
+	debts: [debt('2026-10-10', '120000.00', 'pending'), debt('2026-12-10', '420000.00')],
 	balance: 17000,
 	today: TODAY,
 	...extra
@@ -86,18 +86,18 @@ describe('collectorSummary', () => {
 		);
 	});
 
-	it('takes an installment as overdue by its status or by its date', () => {
+	it('takes a pending installment as overdue only when it is due before today', () => {
 		const summary = collectorSummary(
 			input({
 				debts: [
-					debt('2026-12-01', '5000.00', 'overdue'),
+					debt('2026-12-01', '5000.00', 'pending'),
 					debt('2026-11-25', '2500.50'),
 					debt(TODAY, '1000.00')
 				]
 			})
 		);
 		expect(summary.debtCents).toBe(850_050);
-		expect(summary.overdueCents).toBe(750_050);
+		expect(summary.overdueCents).toBe(250_050);
 	});
 
 	it('with nothing to collect, the next step is to deliver bonds', () => {

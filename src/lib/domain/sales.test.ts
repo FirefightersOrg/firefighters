@@ -15,13 +15,8 @@ describe('sales domain', () => {
 	it('mirrors the database CHECK values and labels every one', () => {
 		expect(PAYMENT_MODES).toEqual(['full_payment', 'installments']);
 		expect(SALE_STATUSES).toEqual(['active', 'annulled', 'corrected', 'pending', 'rejected']);
-		expect(INSTALLMENT_STATUSES).toEqual([
-			'pending',
-			'paid',
-			'paid_advance',
-			'overdue',
-			'annulled'
-		]);
+		// SAN-194: only facts are stored; «vencida» and «adelantada» are computed (installment-state.ts).
+		expect(INSTALLMENT_STATUSES).toEqual(['pending', 'paid', 'annulled']);
 		expect(Object.keys(PAYMENT_MODE_LABELS)).toEqual([...PAYMENT_MODES]);
 		expect(Object.keys(SALE_STATUS_LABELS)).toEqual([...SALE_STATUSES]);
 		expect(Object.keys(INSTALLMENT_STATUS_LABELS)).toEqual([...INSTALLMENT_STATUSES]);
@@ -65,16 +60,7 @@ describe('sales domain', () => {
 				(to) => `${from}->${to}`
 			)
 		);
-		expect(allowed.sort()).toEqual(
-			[
-				'pending->paid',
-				'pending->paid_advance',
-				'pending->overdue',
-				'overdue->paid',
-				'paid->annulled',
-				'paid_advance->annulled'
-			].sort()
-		);
+		expect(allowed.sort()).toEqual(['pending->paid', 'paid->annulled'].sort());
 		expect(INSTALLMENT_TRANSITIONS.annulled).toEqual([]);
 	});
 });

@@ -35,16 +35,13 @@ export function calculateFinancialStatus(input: {
 		const amount = parseMoneyToCents(item.amount);
 		const applied = parseMoneyToCents(item.appliedAmount);
 		if (amount === null || applied === null) throw new RangeError('Invalid installment amount');
-		return item.status === 'paid' || item.status === 'paid_advance' || applied >= amount;
+		return item.status === 'paid' || applied >= amount;
 	};
 	if (installments.length > 0 && installments.every(paid)) return 'fully_paid';
 	if (installments.some((item) => !paid(item) && item.dueDate < input.today)) return 'overdue';
 	if (
 		installments.every(
-			(item) =>
-				item.status !== 'paid' &&
-				item.status !== 'paid_advance' &&
-				parseMoneyToCents(item.appliedAmount) === 0
+			(item) => item.status !== 'paid' && parseMoneyToCents(item.appliedAmount) === 0
 		)
 	)
 		return 'no_payments';

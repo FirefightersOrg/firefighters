@@ -10,7 +10,7 @@ const installment = (
 	number: number,
 	dueDate: string,
 	applied = '0.00',
-	status: 'pending' | 'paid' | 'overdue' | 'annulled' = 'pending'
+	status: 'pending' | 'paid' | 'annulled' = 'pending'
 ) => ({ number, dueDate, amount: '10000.00', applied, status });
 const input = (extra: Partial<SaleSummaryInput> = {}): SaleSummaryInput => ({
 	bond: '0068',

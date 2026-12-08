@@ -22,10 +22,10 @@ const installment = (
 /** Six installments of $ 10.000: the first paid, four overdue, the last one not due yet. */
 const sixInstallments = [
 	installment(1, '2026-07-22', { status: 'paid', applied: '10000.00' }),
-	installment(2, '2026-08-22', { status: 'overdue' }),
-	installment(3, '2026-09-22', { status: 'overdue' }),
-	installment(4, '2026-10-22', { status: 'overdue' }),
-	installment(5, '2026-11-22', { status: 'overdue' }),
+	installment(2, '2026-08-22', { status: 'pending' }),
+	installment(3, '2026-09-22', { status: 'pending' }),
+	installment(4, '2026-10-22', { status: 'pending' }),
+	installment(5, '2026-11-22', { status: 'pending' }),
 	installment(6, '2026-12-22')
 ];
 const input = (over: Partial<BondSummaryInput>): BondSummaryInput => ({
@@ -84,7 +84,7 @@ describe('bondSummary: the sentence for each state', () => {
 			{
 				installments: [
 					installment(1, '2026-10-22', { status: 'paid', applied: '10000.00' }),
-					installment(2, '2026-11-22', { status: 'paid_advance', applied: '10000.00' }),
+					installment(2, '2026-11-22', { status: 'paid', applied: '10000.00' }),
 					installment(3, '2026-12-22')
 				]
 			},
@@ -95,7 +95,7 @@ describe('bondSummary: the sentence for each state', () => {
 			{
 				installments: [
 					installment(1, '2026-09-22', { status: 'paid', applied: '10000.00' }),
-					installment(2, '2026-10-22', { status: 'overdue' })
+					installment(2, '2026-10-22', { status: 'pending' })
 				]
 			},
 			'Vendido a Stella Rodríguez en 2 cuotas. Lo cobra Héctor Acosta. Pagó 1 cuota y debe $ 10.000, todo vencido.'
@@ -122,7 +122,7 @@ describe('bondSummary: the sentence for each state', () => {
 					installment(1, '2026-11-01', {
 						amount: '60000.00',
 						applied: '20000.50',
-						status: 'overdue'
+						status: 'pending'
 					})
 				]
 			},
@@ -206,7 +206,7 @@ describe('bondSummary: figures and the next step', () => {
 		const summary = bondSummary(
 			input({
 				installments: [
-					installment(1, '2026-10-22', { applied: '2500.50', status: 'overdue' }),
+					installment(1, '2026-10-22', { applied: '2500.50', status: 'pending' }),
 					installment(2, '2026-12-22')
 				]
 			})
