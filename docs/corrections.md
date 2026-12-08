@@ -273,7 +273,7 @@ correction flows, without changing any earlier migration.
 
 - **Buyer:** `sale_correct_buyer` requires `sale.correct`, an active sale with a sold
   bond, a different existing buyer, and a trimmed reason of 1–1000 Unicode code
-  points. It changes the sale and bond's current buyer while the sale stays active.
+  points. It changes the sale and bond's current buyer while the sale stays active (there is no `corrected` sale status, SAN-195). An uncollectible mark on the sale is kept.
   Both complete buyer
   snapshots (including names and document) and the sale snapshots are in the audit.
   Payments retain their historical `buyer_id`; they are not silently reassociated.

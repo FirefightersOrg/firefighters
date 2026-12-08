@@ -52,7 +52,7 @@ Requirements:
 ```
 
 One-installment plans use `installment_first`. The manual adjustment does not replace the
-original rule; it is a difference row in `commission_adjustments`, never a rule or a change to
+original rule; it is an adjustment entry in the collector ledger, never a rule or a change to
 the calculated commission.
 
 ## Normal flow
@@ -266,8 +266,9 @@ Migration `20261218000000_collector_commissions_adjustments.sql`.
   be active, a rule's collector cannot be changed afterwards, and active special rules of the same
   campaign + type (+ installment) + collector cannot overlap in validity (same rule as general
   rules). Precedence is the SAN-68 order: collector-specific first.
-- **`commission_adjust`** (`commission.adjust`): tier-3 manual adjustment. It writes a
-  `commission_adjustments` difference row and the matching ledger entry
+- **`commission_adjust`** (`commission.adjust`): tier-3 manual adjustment. It writes only the
+  ledger entry (the legacy `commission_adjustments` table was dropped in SAN-190; `settlement_id`,
+  `payment_id`, `reason` and `created_by` live on the ledger row)
   (`adjustment_in_favor_of_collector` → credit, `adjustment_in_favor_of_firefighters` → debit) and
   never touches rules or computed commissions.
 - **`collector_ledger_adjust`** (`collector.ledger.adjust`): manual current-account credit or debit.

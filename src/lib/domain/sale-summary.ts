@@ -5,7 +5,7 @@ import {
 	type BondSummaryInstallment,
 	type BondSummaryRow
 } from './bond-summary';
-import type { SaleStatus } from './sales';
+import { inactiveSaleSentence, type SaleStatus } from './sales';
 
 /**
  * The sale record's summary (UX plan PR 12b, audit A10): who bought which bond, when, how and for
@@ -71,14 +71,7 @@ export function saleSummary(input: SaleSummaryInput): SaleSummary {
 			{ text: input.collectorName, ref: 'collector' },
 			text('.')
 		]);
-	if (!active)
-		sentences.push([
-			text(
-				input.status === 'annulled'
-					? 'La venta fue anulada: no se cobra.'
-					: 'La venta fue reemplazada por una corrección: no se cobra.'
-			)
-		]);
+	if (!active) sentences.push([text(inactiveSaleSentence(input.status))]);
 	else if (rows.length > 0) sentences.push([text(debtSentence(rows, input.uncollectible))]);
 
 	return {

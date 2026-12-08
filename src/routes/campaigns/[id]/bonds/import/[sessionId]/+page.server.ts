@@ -107,10 +107,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		lockedMessage:
 			open && !canLoadBonds(campaign.status) ? campaignLockedMessage(campaign.status) : null,
 		canExport: hasPermissionIn(locals.permissions, 'report.export'),
-		canRollBack:
-			session.status === 'confirmed' &&
-			session.rolledBackAt === null &&
-			hasPermissionIn(locals.permissions, 'bond.annul')
+		canRollBack: session.status === 'confirmed' && hasPermissionIn(locals.permissions, 'bond.annul')
 	};
 };
 

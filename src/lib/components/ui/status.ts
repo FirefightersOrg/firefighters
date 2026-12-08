@@ -33,10 +33,6 @@ export type WinningNumberStatus =
 export type PrizeAwardStatus = 'awarded' | 'delivered' | 'annulled';
 export type DeliveryNoteStatus = 'issued' | 'annulled';
 
-/** `rolled_back` and `removed` are display-only states of import sessions and items. */
-export type ImportSessionDisplayStatus = ImportSessionStatus | 'rolled_back';
-export type ImportItemDisplayStatus = ImportItemStatus | 'removed';
-
 export const STATUS_MAP = {
 	campaign: {
 		draft: s('neutral', 'Borrador'),
@@ -71,20 +67,19 @@ export const STATUS_MAP = {
 		cancelled: s('neutral', 'Cancelada'),
 		failed: s('danger', 'Fallida'),
 		rolled_back: s('warning', 'Revertida')
-	} satisfies Record<ImportSessionDisplayStatus, StatusMeta>,
+	} satisfies Record<ImportSessionStatus, StatusMeta>,
 	importItem: {
 		pending: s('neutral', 'Pendiente'),
 		valid: s('success', 'Válido'),
 		warning: s('warning', 'Con observaciones'),
 		error: s('danger', 'Con error'),
 		removed: s('neutral', 'Quitado')
-	} satisfies Record<ImportItemDisplayStatus, StatusMeta>,
+	} satisfies Record<ImportItemStatus, StatusMeta>,
 	sale: {
 		pending: s('warning', 'Pendiente de confirmación'),
 		rejected: s('danger', 'Rechazada'),
 		active: s('success', 'Activa'),
-		annulled: s('danger', 'Anulada'),
-		corrected: s('info', 'Corregida')
+		annulled: s('danger', 'Anulada')
 	} satisfies Record<SaleStatus, StatusMeta>,
 	paymentPlan: {
 		active: s('success', 'Activo'),

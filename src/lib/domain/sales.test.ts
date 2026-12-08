@@ -14,7 +14,7 @@ import {
 describe('sales domain', () => {
 	it('mirrors the database CHECK values and labels every one', () => {
 		expect(PAYMENT_MODES).toEqual(['full_payment', 'installments']);
-		expect(SALE_STATUSES).toEqual(['active', 'annulled', 'corrected', 'pending', 'rejected']);
+		expect(SALE_STATUSES).toEqual(['active', 'annulled', 'pending', 'rejected']);
 		// SAN-194: only facts are stored; «vencida» and «adelantada» are computed (installment-state.ts).
 		expect(INSTALLMENT_STATUSES).toEqual(['pending', 'paid', 'annulled']);
 		expect(Object.keys(PAYMENT_MODE_LABELS)).toEqual([...PAYMENT_MODES]);

@@ -307,7 +307,7 @@ describe('delivery note of a manual pata (local Supabase)', () => {
 		});
 		if (delivered.error) throw new Error(delivered.error.message);
 		const item = await serviceClient
-			.from('delivery_note_items')
+			.from('bond_assignments')
 			.select('delivery_note_id, delivery_notes(issued_at)')
 			.eq('bond_id', pata.data as string)
 			.single();

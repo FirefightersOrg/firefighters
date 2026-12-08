@@ -313,10 +313,15 @@ describe('bond imports (local Supabase)', () => {
 		expect(after.canEdit).toBe(false);
 		expect(after.canRollBack).toBe(false); // the operator has no bond.annul
 
+		const { data: linked } = await serviceClient
+			.from('import_session_items')
+			.select('created_bond_id')
+			.eq('import_session_id', fileSession)
+			.not('created_bond_id', 'is', null);
 		const { data: bonds } = await serviceClient
 			.from('bonds')
 			.select('kind, commercial_status')
-			.eq('import_session_id', fileSession);
+			.in('id', [...new Set(linked?.map((i) => i.created_bond_id as string))]);
 		expect(bonds).toHaveLength(5);
 		expect(new Set(bonds?.map((b) => b.commercial_status))).toEqual(new Set(['available']));
 	});
@@ -341,6 +346,7 @@ describe('bond imports (local Supabase)', () => {
 		});
 		expect(rolledBack).toMatchObject({ success: true });
 		const after = await preview(admin, fileSession);
+		expect(after.session.status).toBe('rolled_back');
 		expect(after.session.rolledBackAt).not.toBeNull();
 		expect(after.canRollBack).toBe(false);
 	});

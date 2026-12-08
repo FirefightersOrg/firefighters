@@ -232,7 +232,7 @@ export async function listImportItems(
 			.from('import_session_items')
 			.select(IMPORT_ITEM_COLUMNS)
 			.eq('import_session_id', sessionId);
-		if (!options.includeRemoved) query = query.is('removed_at', null);
+		if (!options.includeRemoved) query = query.neq('status', 'removed');
 		const { data, error } = await query
 			.order('row_number', { ascending: true })
 			.range(from, from + PAGE_SIZE - 1)
@@ -290,7 +290,7 @@ async function pagedCodes(
 /** Live items → the client validator's input (`validateImportBatch`). */
 export function importItemsToBatch(items: readonly ImportItem[]): ImportBatchItem[] {
 	return items
-		.filter((i) => i.removedAt === null)
+		.filter((i) => i.status !== 'removed')
 		.map((i) => ({
 			key: i.id,
 			rowNumber: i.rowNumber,

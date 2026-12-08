@@ -182,7 +182,7 @@ describe('/campaigns/[id]/bonds/import/[sessionId] page', () => {
 		{ status: 'cancelled', rolledBackAt: null, notice: 'No se creó ningún bono.' },
 		{ status: 'failed', rolledBackAt: null, notice: 'Fallida' },
 		{
-			status: 'confirmed',
+			status: 'rolled_back',
 			rolledBackAt: '2026-11-19T12:00:00+00:00',
 			notice: 'y sus bonos se anularon.'
 		}

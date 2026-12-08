@@ -87,13 +87,13 @@ describe('sales list', () => {
 		expect(body).not.toContain('Unknown');
 	});
 
-	it('says «Corregida» or «Anulada» for a sale that is no longer the active one', () => {
-		const corrected = text(
-			page({ sales: [{ ...item, sale: { ...item.sale, status: 'corrected' } }] })
+	it('says «Anulada» for a sale that is no longer the active one', () => {
+		const annulled = text(
+			page({ sales: [{ ...item, sale: { ...item.sale, status: 'annulled' } }] })
 		);
 		// The table, without the filters above it (where «Sin pagos» is an option).
-		const table = corrected.slice(corrected.indexOf('Ventas de la campaña'));
-		expect(table).toContain('Corregida');
+		const table = annulled.slice(annulled.indexOf('Ventas de la campaña'));
+		expect(table).toContain('Anulada');
 		expect(table).not.toContain('Sin pagos');
 	});
 
