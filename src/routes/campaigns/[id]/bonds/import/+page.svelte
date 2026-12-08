@@ -174,10 +174,7 @@ pata,PATA1200,1315,PATA1200-1315</pre>
 					{:else if column.key === 'type'}
 						{IMPORT_SOURCE_LABELS[row.sourceType]}
 					{:else if column.key === 'status'}
-						<StatusBadge
-							kind="importSession"
-							status={row.rolledBackAt !== null ? 'rolled_back' : row.status}
-						/>
+						<StatusBadge kind="importSession" status={row.status} />
 					{:else if column.key === 'uploaded'}
 						<span class="min-[720px]:hidden"
 							>{IMPORT_SOURCE_LABELS[row.sourceType]}, subido el

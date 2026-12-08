@@ -41,6 +41,12 @@ create function pg_temp.id(p_k text) returns uuid language sql stable as $$
   select id from ids where k = p_k;
 $$;
 grant execute on function pg_temp.id(text) to authenticated, anon, service_role;
+-- The bonds of a session are the distinct bonds of its items (SAN-193).
+create function pg_temp.session_bonds(p_k text) returns setof uuid language sql stable as $$
+  select distinct created_bond_id from public.import_session_items
+  where import_session_id = pg_temp.id(p_k) and created_bond_id is not null;
+$$;
+grant execute on function pg_temp.session_bonds(text) to authenticated, anon, service_role;
 
 -- Campaigns: 60000 in 10 installments, 4 digits, max 9999, offset 4871.
 with c as (
@@ -139,31 +145,31 @@ select is(
   'the session records who confirmed it and when'
 );
 select is(
-  (select count(*)::int from public.bonds where import_session_id = pg_temp.id('s1')),
+  (select count(*)::int from public.bonds where id in (select pg_temp.session_bonds('s1'))),
   2, 'one simple bond and one pata are created'
 );
 select is(
   (select kind || ':' || origin || ':' || commercial_status || ':' || commercial_unit_count || ':'
      || total_value || ':' || barcode
-   from public.bonds where import_session_id = pg_temp.id('s1') and kind = 'simple'),
+   from public.bonds where id in (select pg_temp.session_bonds('s1')) and kind = 'simple'),
   'simple:printed:available:1:60000.00:B-10',
   'the simple bond is printed, available, one unit at the campaign value, with its barcode'
 );
 select is(
   (select kind || ':' || origin || ':' || commercial_status || ':' || commercial_unit_count || ':'
      || total_value || ':' || barcode
-   from public.bonds where import_session_id = pg_temp.id('s1') and kind = 'pata'),
+   from public.bonds where id in (select pg_temp.session_bonds('s1')) and kind = 'pata'),
   'pata:printed:available:2:120000.00:P1',
   'the pata is printed, available, one unit per row, and its barcode is the grupo_pata'
 );
 select is(
-  (select created_by from public.bonds where import_session_id = pg_temp.id('s1') and kind = 'simple'),
+  (select created_by from public.bonds where id in (select pg_temp.session_bonds('s1')) and kind = 'simple'),
   'b5700000-0000-0000-0000-000000000002'::uuid, 'imported bonds are created by the confirming user'
 );
 select is(
   (select array_agg(n.number_value || ':' || n.number_kind order by n.number_value)
    from public.bond_numbers n join public.bonds b on b.id = n.bond_id
-   where b.import_session_id = pg_temp.id('s1') and b.kind = 'simple'),
+   where b.id in (select pg_temp.session_bonds('s1')) and b.kind = 'simple'),
   array['10:base', '4881:associated'],
   'the simple bond holds its base and associated numbers'
 );
@@ -171,7 +177,7 @@ select is(
   (select array_agg(n.number_value || ':' || n.number_kind || ':' || coalesce(n.barcode, '-')
      order by n.number_value)
    from public.bond_numbers n join public.bonds b on b.id = n.bond_id
-   where b.import_session_id = pg_temp.id('s1') and b.kind = 'pata'),
+   where b.id in (select pg_temp.session_bonds('s1')) and b.kind = 'pata'),
   array['20:base:P1-20', '21:base:P1-21', '4891:associated:-', '4892:associated:-'],
   'the pata holds every unit, and each row barcode lives on its base number'
 );
@@ -202,7 +208,7 @@ select is(
 select is(
   (select count(*)::int from public.audit_log a
    join public.bonds b on a.entity_type = 'bond' and a.entity_id = b.id::text
-   where b.import_session_id = pg_temp.id('s1') and a.action = 'bond.create'
+   where b.id in (select pg_temp.session_bonds('s1')) and a.action = 'bond.create'
      and a.new_value ->> 'import_session_id' = pg_temp.id('s1')::text
      and a.request_id = 'req-confirm'),
   2, 'each imported bond gets a bond.create entry linked to its import'
@@ -210,7 +216,7 @@ select is(
 select is(
   (select jsonb_array_length(a.new_value -> 'numbers') from public.audit_log a
    join public.bonds b on a.entity_id = b.id::text
-   where b.import_session_id = pg_temp.id('s1') and b.kind = 'pata' and a.action = 'bond.create'),
+   where b.id in (select pg_temp.session_bonds('s1')) and b.kind = 'pata' and a.action = 'bond.create'),
   4, 'the bond.create snapshot lists the numbers of the bond'
 );
 set local role authenticated;
@@ -246,7 +252,7 @@ select is(
   'number_in_use', 'the stale row shows the conflict'
 );
 select is(
-  (select count(*)::int from public.bonds where import_session_id = pg_temp.id('s2')),
+  (select count(*)::int from public.bonds where id in (select pg_temp.session_bonds('s2'))),
   0, 'a stale session creates no bonds'
 );
 reset role;
@@ -275,7 +281,7 @@ select is(
   'a batch with one number taken after validation is not confirmed'
 );
 select is(
-  (select count(*)::int from public.bonds where import_session_id = pg_temp.id('s9')),
+  (select count(*)::int from public.bonds where id in (select pg_temp.session_bonds('s9'))),
   0, 'no bond of the stale batch exists (not even those whose numbers were free)'
 );
 select is(
@@ -332,7 +338,7 @@ select throws_ok(
 -- A bond that left `available` for any status but `annulled` blocks the rollback of its import.
 reset role;
 update public.bonds set commercial_status = 'delivered_to_collector'
-where import_session_id = pg_temp.id('s3');
+where id in (select pg_temp.session_bonds('s3'));
 set local role authenticated;
 select pg_temp.act_as(1);
 select throws_ok(
@@ -353,8 +359,8 @@ select public.import_session_add_items(pg_temp.id('s7'), $$[
 ]$$::jsonb);
 select public.import_session_validate(pg_temp.id('s7'));
 select public.import_session_confirm(pg_temp.id('s7'));
-insert into ids select 'b70', id from public.bonds where import_session_id = pg_temp.id('s7') and barcode = 'K-70';
-insert into ids select 'b71', id from public.bonds where import_session_id = pg_temp.id('s7') and barcode = 'K-71';
+insert into ids select 'b70', id from public.bonds where id in (select pg_temp.session_bonds('s7')) and barcode = 'K-70';
+insert into ids select 'b71', id from public.bonds where id in (select pg_temp.session_bonds('s7')) and barcode = 'K-71';
 -- Annulled by hand by ANOTHER admin, so the author check below would catch an overwrite.
 select pg_temp.act_as(4);
 select public.bond_annul(pg_temp.id('b70'), 'damaged card');
@@ -396,8 +402,8 @@ select public.import_session_add_items(pg_temp.id('s8'), '[
 ]'::jsonb);
 select public.import_session_validate(pg_temp.id('s8'));
 select public.import_session_confirm(pg_temp.id('s8'));
-insert into ids select 'b80', id from public.bonds where import_session_id = pg_temp.id('s8') and barcode = 'S-80';
-insert into ids select 'b81', id from public.bonds where import_session_id = pg_temp.id('s8') and barcode = 'S-81';
+insert into ids select 'b80', id from public.bonds where id in (select pg_temp.session_bonds('s8')) and barcode = 'S-80';
+insert into ids select 'b81', id from public.bonds where id in (select pg_temp.session_bonds('s8')) and barcode = 'S-81';
 reset role;
 update public.bonds set commercial_status = 'delivered_to_collector' where id = pg_temp.id('b80');
 update public.bonds set commercial_status = 'sold' where id = pg_temp.id('b80');
@@ -433,18 +439,18 @@ select lives_ok(
 select is(
   (select status || ':' || (rolled_back_at is not null) || ':' || rolled_back_by || ':' || rollback_reason
    from public.import_sessions where id = pg_temp.id('s1')),
-  'confirmed:true:b5700000-0000-0000-0000-000000000001:wrong batch',
-  'the session stays confirmed and records the trimmed rollback reason'
+  'rolled_back:true:b5700000-0000-0000-0000-000000000001:wrong batch',
+  'the session moves to rolled_back and records the trimmed rollback reason'
 );
 select is(
   (select array_agg(distinct commercial_status || ':' || annul_reason || ':' || annulled_by)
-   from public.bonds where import_session_id = pg_temp.id('s1')),
+   from public.bonds where id in (select pg_temp.session_bonds('s1'))),
   array['annulled:wrong batch:b5700000-0000-0000-0000-000000000001'],
   'every imported bond is annulled with the reason'
 );
 select is(
   (select count(*)::int from public.bond_numbers n join public.bonds b on b.id = n.bond_id
-   where b.import_session_id = pg_temp.id('s1') and n.released_at is null),
+   where b.id in (select pg_temp.session_bonds('s1')) and n.released_at is null),
   0, 'every number of the import is released'
 );
 select is(
@@ -456,7 +462,7 @@ select is(
 select is(
   (select count(*)::int from public.audit_log a
    join public.bonds b on a.entity_type = 'bond' and a.entity_id = b.id::text
-   where b.import_session_id = pg_temp.id('s1') and a.action = 'bond.annul'
+   where b.id in (select pg_temp.session_bonds('s1')) and a.action = 'bond.annul'
      and a.reason = 'wrong batch' and a.request_id = 'req-rollback'
      and a.new_value ->> 'import_session_id' = pg_temp.id('s1')::text),
   2, 'each annulled bond gets a bond.annul entry linked to the import'
@@ -465,7 +471,7 @@ select is(
   (select jsonb_array_length(a.new_value -> 'released_numbers') || ':'
      || jsonb_array_length(a.old_value -> 'numbers')
    from public.audit_log a join public.bonds b on a.entity_id = b.id::text
-   where b.import_session_id = pg_temp.id('s1') and b.kind = 'pata' and a.action = 'bond.annul'),
+   where b.id in (select pg_temp.session_bonds('s1')) and b.kind = 'pata' and a.action = 'bond.annul'),
   '4:4', 'the bond.annul entry lists the numbers it released'
 );
 select throws_ok(
@@ -498,7 +504,7 @@ select public.import_session_add_items(pg_temp.id('s6'), $$[
 select public.import_session_validate(pg_temp.id('s6'));
 select public.import_session_confirm(pg_temp.id('s6'));
 insert into ids select 'p6', public.bond_group_into_pata(pg_temp.id('c-confirm'),
-  (select array_agg(id order by id) from public.bonds where import_session_id = pg_temp.id('s6')));
+  (select array_agg(id order by id) from public.bonds where id in (select pg_temp.session_bonds('s6'))));
 
 select pg_temp.act_as(1);
 select throws_ok(
@@ -532,7 +538,7 @@ select throws_ok(
   '55000', null, 'an import of a closing campaign cannot be rolled back'
 );
 select is(
-  (select array_agg(distinct commercial_status) from public.bonds where import_session_id = pg_temp.id('s5')),
+  (select array_agg(distinct commercial_status) from public.bonds where id in (select pg_temp.session_bonds('s5'))),
   array['available'], 'a refused rollback leaves the bonds available'
 );
 
