@@ -6,7 +6,7 @@ import {
 	type BondSummaryRow
 } from './bond-summary';
 import { centsToDecimalString } from './money';
-import type { SaleStatus } from './sales';
+import { inactiveSaleSentence, type SaleStatus } from './sales';
 
 /**
  * The buyer record's summary (UX plan PR 15, audit A12): which bonds the buyer bought in the
@@ -115,7 +115,7 @@ export function buyerSummary(input: BuyerSummaryInput): BuyerSummary {
 			active,
 			terms: `Lo compró el ${formatDate(sale.soldAt)}${mode}, por ${formatMoney(sale.totalAmount)}.`,
 			debt: !active
-				? 'La venta fue anulada: no se cobra.'
+				? inactiveSaleSentence(sale.status)
 				: sale.installments && rows.length > 0
 					? debtSentence(rows, uncollectible)
 					: null,

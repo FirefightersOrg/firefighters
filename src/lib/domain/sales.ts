@@ -29,6 +29,13 @@ export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
 	rejected: 'Rechazada'
 };
 
+/** What is said of a sale that is not active: it is not collected, and why depends on its status. */
+export function inactiveSaleSentence(status: SaleStatus): string {
+	if (status === 'pending') return 'La venta está pendiente de confirmación: todavía no se cobra.';
+	if (status === 'rejected') return 'La venta fue rechazada: no se cobra.';
+	return 'La venta fue anulada: no se cobra.';
+}
+
 export const PAYMENT_PLAN_STATUSES = ['active', 'annulled'] as const;
 export type PaymentPlanStatus = (typeof PAYMENT_PLAN_STATUSES)[number];
 

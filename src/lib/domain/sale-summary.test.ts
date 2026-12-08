@@ -89,6 +89,19 @@ describe('saleSummary', () => {
 		);
 		expect(summary.collectable).toBe(false);
 	});
+	it.each([
+		['pending', 'La venta está pendiente de confirmación: todavía no se cobra.'],
+		['rejected', 'La venta fue rechazada: no se cobra.']
+	] as const)(
+		'says a %s sale is not collected, and not that it was annulled',
+		(status, sentence) => {
+			const summary = saleSummary(input({ status }));
+			expect(saleSummaryText(summary)).toContain(sentence);
+			expect(saleSummaryText(summary)).not.toContain('anulada');
+			expect(summary.collectable).toBe(false);
+		}
+	);
+
 	it('says an annulled sale is not collected', () => {
 		const summary = saleSummary(input({ status: 'annulled' }));
 		expect(saleSummaryText(summary)).toContain('La venta fue anulada: no se cobra.');

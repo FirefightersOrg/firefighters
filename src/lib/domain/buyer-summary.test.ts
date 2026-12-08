@@ -172,6 +172,15 @@ describe('buyerSummary', () => {
 		expect(annulled.debtCents).toBe(2_000_000);
 	});
 
+	it('says a pending or rejected sale is not collected, without calling it annulled', () => {
+		const pending = buyerSummary(input([sale({ status: 'pending' })]));
+		expect(pending.sales[0].debt).toBe(
+			'La venta está pendiente de confirmación: todavía no se cobra.'
+		);
+		const rejected = buyerSummary(input([sale({ status: 'rejected' })]));
+		expect(rejected.sales[0].debt).toBe('La venta fue rechazada: no se cobra.');
+	});
+
 	it('counts apart a sale given up as uncollectible', () => {
 		const summary = buyerSummary(input([sale({ uncollectible: true })]));
 		expect(text(summary)).toBe(
