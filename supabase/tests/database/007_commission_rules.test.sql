@@ -625,9 +625,11 @@ insert into ids select 'r-ver', public.commission_rule_create(
   (select id from ids where k = 'c-active'), 'installment_first', null, 5, null, '2026-01-01', null, 'req-ver-fixture');
 reset role;
 alter table public.commission_rules disable trigger commission_rules_guard_write;
+alter table public.commission_rules disable trigger zz_set_updated_at;
 update public.commission_rules set updated_at = '2026-01-01 10:00:00.123456+00'
 where id = (select id from ids where k = 'r-ver');
 alter table public.commission_rules enable trigger commission_rules_guard_write;
+alter table public.commission_rules enable trigger zz_set_updated_at;
 
 set local role authenticated;
 select pg_temp.act_as(1);

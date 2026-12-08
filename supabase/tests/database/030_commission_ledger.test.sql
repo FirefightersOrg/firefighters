@@ -42,7 +42,7 @@ with x as (insert into public.payments(campaign_id,sale_id,collector_id,buyer_id
     'b6300000-0000-0000-0000-000000000001') returning id) insert into ids select 'pay',id from x;
 
 select hasnt_table('public','commission_adjustments','legacy adjustments table is dropped (SAN-190)');
-select columns_are('public','collector_ledger_entries',array['id','campaign_id','collector_id','settlement_id','payment_id','entry_type','direction','amount','status','occurred_at','created_by','created_at','reason','annulled_by','annulled_at','annul_reason','corrects_sale_id','affects_balance','original_entry_id'],'ledger columns');
+select columns_are('public','collector_ledger_entries',array['id','campaign_id','collector_id','settlement_id','payment_id','entry_type','direction','amount','status','occurred_at','created_by','created_at','reason','annulled_by','annulled_at','annul_reason','corrects_sale_id','affects_balance','original_entry_id','updated_at'],'ledger columns');
 select fk_ok('public','collector_ledger_entries','campaign_id','public','campaigns','id','ledger campaign FK');
 select fk_ok('public','collector_ledger_entries','collector_id','public','collectors','id','ledger collector FK');
 select fk_ok('public','collector_ledger_entries','settlement_id','public','settlements','id','ledger settlement FK');

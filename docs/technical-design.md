@@ -110,6 +110,10 @@ Functions to record audit of sensitive actions.
 
 Generation of printable HTML for delivery notes and certificates.
 
+## Timestamps (SAN-188)
+
+`created_at` (immutable) and `updated_at` (set only by the `zz_set_updated_at` trigger) follow one convention on every table, and no table has `deleted_at`. See "Timestamp conventions" in `docs/data-model.md`.
+
 ## Numbering
 
 Numbering configuration lives in `campaigns`.

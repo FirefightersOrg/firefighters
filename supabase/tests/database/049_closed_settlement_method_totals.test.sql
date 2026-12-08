@@ -1,6 +1,6 @@
 begin;
 set local time zone 'America/Argentina/Buenos_Aires';
-select plan(35);
+select plan(36);
 insert into auth.users(id,email) values
  ('a1100000-0000-0000-0000-000000000001','admin110@example.com'),
  ('a1100000-0000-0000-0000-000000000002','denied110@example.com');
@@ -53,6 +53,10 @@ create function pg_temp.state() returns jsonb language sql as $$
  'applications',(select jsonb_agg(to_jsonb(a) order by a.payment_id,a.installment_id) from public.payment_installments a
    join public.payments p on p.id=a.payment_id where p.campaign_id=pg_temp.id('campaign')))
 $$;
+-- SAN-188: updated_at is set by zz_set_updated_at. Age it first so the correction's advance shows.
+set local session_replication_role = replica;
+update public.settlements set updated_at = '2026-01-01 10:00+00' where id = pg_temp.id('closed');
+set local session_replication_role = origin;
 insert into snapshots select 'before',pg_temp.state();
 insert into snapshots select 'closed',to_jsonb(s) from public.settlements s where id=pg_temp.id('closed');
 set local role authenticated;
@@ -71,14 +75,16 @@ with x as (select public.payment_correct_method(pg_temp.id('cash'),'transfer','w
  insert into ids select 'replacement',id from x;
 reset role;
 select is((select row(total_cash,total_transfer,total_amount,commission_amount,commission_paid_amount,net_to_firefighters)::text from public.settlements where id=pg_temp.id('closed')),'(0.00,200.00,200.00,20.00,0.00,200.00)','cash to transfer updates method totals, retention and net only');
-select is((select to_jsonb(s)-array['total_cash','total_transfer','commission_paid_amount','net_to_firefighters']
+select is((select to_jsonb(s)-array['total_cash','total_transfer','commission_paid_amount','net_to_firefighters','updated_at']
  from public.settlements s where id=pg_temp.id('closed')),
- (select value-array['total_cash','total_transfer','commission_paid_amount','net_to_firefighters'] from snapshots where k='closed'),
+ (select value-array['total_cash','total_transfer','commission_paid_amount','net_to_firefighters','updated_at'] from snapshots where k='closed'),
  'identity, timestamps and original commission are preserved');
-select is((select old_value->'settlement' from public.audit_log where request_id='110-c2t'),
- (select value from snapshots where k='closed'),'audit has exact before settlement');
-select is((select new_value->'previous_value'->'settlement' from public.audit_log where request_id='110-c2t'),
- (select value from snapshots where k='closed'),'correction envelope has exact before settlement');
+select is((select updated_at from public.settlements where id=pg_temp.id('closed')),now(),
+ 'SAN-188: the method-total correction advances settlements.updated_at (it no longer stays frozen)');
+select is((select (old_value->'settlement')-'updated_at' from public.audit_log where request_id='110-c2t'),
+ (select value-'updated_at' from snapshots where k='closed'),'audit has exact before settlement');
+select is((select (new_value->'previous_value'->'settlement')-'updated_at' from public.audit_log where request_id='110-c2t'),
+ (select value-'updated_at' from snapshots where k='closed'),'correction envelope has exact before settlement');
 select is((select new_value->'new_value'->'settlement' from public.audit_log where request_id='110-c2t'),
  (select to_jsonb(s) from public.settlements s where id=pg_temp.id('closed')),'audit has exact after settlement');
 select is((select count(*)::int from public.audit_log where request_id='110-c2t'),1,'one audit, not an additional settlement audit');
@@ -90,8 +96,8 @@ select is((select count(*)::int from public.audit_log where request_id='110-repe
 set local role authenticated;
 select lives_ok($$select public.payment_correct_method(pg_temp.id('replacement'),'cash','reverse','110-t2c')$$,'confirmed replacement can reverse method');
 reset role;
-select is((select to_jsonb(s) from public.settlements s where id=pg_temp.id('closed')),
- (select value from snapshots where k='closed'),'transfer to cash restores exact original settlement');
+select is((select to_jsonb(s)-'updated_at'::text from public.settlements s where id=pg_temp.id('closed')),
+ (select value-'updated_at'::text from snapshots where k='closed'),'transfer to cash restores exact original settlement (apart from updated_at)');
 select is(public.collector_ledger_balance(pg_temp.id('campaign'),pg_temp.id('collector')),10::numeric,'reverse matches ledger retention debit');
 
 -- Existing open-settlement path is unchanged and still rejects pending method corrections.
