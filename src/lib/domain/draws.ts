@@ -98,5 +98,4 @@ export interface DrawRosterEntry {
 	ineligibilityReason: string | null;
 	createdAt: string;
 	createdBy: string;
-	updatedAt: string;
 }

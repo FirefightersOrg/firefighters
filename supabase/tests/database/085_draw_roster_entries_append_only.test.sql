@@ -1,14 +1,14 @@
 -- SAN-192: draw_roster_entries is append-only (no UPDATE/DELETE/TRUNCATE, not even for the owner),
 -- has no updated_at, and its snapshots must have the documented keys and types.
 begin;
-select plan(42);
+select plan(46);
 
 insert into auth.users(id,email) values ('a8500000-0000-0000-0000-000000000001','san192@example.com');
 insert into public.profiles(id,auth_user_id,full_name,email,status)
 values ('b8500000-0000-0000-0000-000000000001','a8500000-0000-0000-0000-000000000001','SAN192','san192@example.com','active');
 create temp table ids(k text primary key,id uuid not null default gen_random_uuid());
 create function pg_temp.id(k text) returns uuid language sql stable as $$select id from ids where k=$1$$;
-insert into ids(k) select unnest(array['c','b1','b2','b3','b4','n1','n2','n3','n4','d','r','e1','e2']);
+insert into ids(k) select unnest(array['c','b1','b2','b3','b4','n1','n2','n3','n4','d','r','e1','e2','d2','r3','r4','e3','e4']);
 insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode)
 values(pg_temp.id('c'),'SAN192',100,2,50,'base_number');
 insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status)
@@ -75,6 +75,29 @@ select throws_ok($$insert into public.draw_roster_entries(draw_roster_id,bond_id
 values(pg_temp.id('r'),pg_temp.id('b4'),pg_temp.id('n4'),4,
  '{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b8500000-0000-0000-0000-000000000001')$$,'55000',null,'no insert into a frozen roster');
 select is((select count(*)::int from public.draw_roster_entries where draw_roster_id=pg_temp.id('r')),2,'entries are intact after all refused writes');
+
+-- Regeneration never edits entries: the old roster becomes superseded and keeps its rows intact,
+-- and the new roster gets its own new entries.
+insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,required_installment_number,created_by)
+values(pg_temp.id('d2'),pg_temp.id('c'),'monthly','SAN192 monthly',current_date,now(),1,'b8500000-0000-0000-0000-000000000001');
+insert into public.draw_rosters(id,draw_id,generated_by,created_by)
+values(pg_temp.id('r3'),pg_temp.id('d2'),'b8500000-0000-0000-0000-000000000001','b8500000-0000-0000-0000-000000000001');
+insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
+values(pg_temp.id('e3'),pg_temp.id('r3'),pg_temp.id('b1'),pg_temp.id('n1'),1,
+ '{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b8500000-0000-0000-0000-000000000001');
+create temp table r3_before as select * from public.draw_roster_entries where draw_roster_id=pg_temp.id('r3');
+update public.draw_rosters set status='superseded' where id=pg_temp.id('r3');
+insert into public.draw_rosters(id,draw_id,generated_by,created_by)
+values(pg_temp.id('r4'),pg_temp.id('d2'),'b8500000-0000-0000-0000-000000000001','b8500000-0000-0000-0000-000000000001');
+insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
+values(pg_temp.id('e4'),pg_temp.id('r4'),pg_temp.id('b1'),pg_temp.id('n1'),1,
+ '{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b8500000-0000-0000-0000-000000000001');
+select is((select status from public.draw_rosters where id=pg_temp.id('r3')),'superseded','regeneration supersedes the old roster');
+select results_eq($$select * from public.draw_roster_entries where draw_roster_id=pg_temp.id('r3')$$,$$select * from r3_before$$,'superseded roster keeps its entries byte for byte');
+select is((select count(*)::int from public.draw_roster_entries where draw_roster_id=pg_temp.id('r4')),1,'the new roster has its own entries');
+select throws_ok($$insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
+values(pg_temp.id('r3'),pg_temp.id('b2'),pg_temp.id('n2'),2,
+ '{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b8500000-0000-0000-0000-000000000001')$$,'55000',null,'no entries can be added to a superseded roster');
 
 -- API roles hold SELECT only (explicit privileges, independent of the trigger).
 select ok(not has_table_privilege(r,'public.draw_roster_entries',p),r||' has no '||p)

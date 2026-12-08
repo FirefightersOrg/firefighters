@@ -50,18 +50,35 @@ revoke insert, update, delete, truncate on table public.draw_roster_entries from
 -- null; `{}` is invalid), every value is a string or null, and ids look like uuids. Extra keys
 -- are tolerated so future additions are not blocked. Inline CHECKs (no helper function) so
 -- no role needs EXECUTE on a validator.
+-- Pre-check with the SAME predicates as the CHECKs below, so a bad legacy row gets a clear
+-- message instead of a generic VALIDATE failure.
 do $$
-declare v_bad bigint;
+declare v_buyer bigint; v_collector bigint;
 begin
-  select count(*) into v_bad from public.draw_roster_entries e
+  select count(*) into v_buyer from public.draw_roster_entries e
   where not (
-    jsonb_typeof(e.buyer_snapshot) = 'object'
-    and e.buyer_snapshot ?& array['id','first_name','last_name','business_name','document_number','tax_id']
-    and jsonb_typeof(e.collector_snapshot) = 'object'
-    and e.collector_snapshot ?& array['id','display_name','user_profile_id']
+      jsonb_typeof(e.buyer_snapshot) = 'object'
+      and e.buyer_snapshot ?& array['id','first_name','last_name','business_name','document_number','tax_id']
+      and jsonb_typeof(e.buyer_snapshot->'id') in ('string','null')
+      and jsonb_typeof(e.buyer_snapshot->'first_name') in ('string','null')
+      and jsonb_typeof(e.buyer_snapshot->'last_name') in ('string','null')
+      and jsonb_typeof(e.buyer_snapshot->'business_name') in ('string','null')
+      and jsonb_typeof(e.buyer_snapshot->'document_number') in ('string','null')
+      and jsonb_typeof(e.buyer_snapshot->'tax_id') in ('string','null')
+      and coalesce(e.buyer_snapshot->>'id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', true)
   );
-  if v_bad > 0 then
-    raise exception 'SAN-192: % draw_roster_entries rows have snapshots without the required keys; fix them before applying this migration', v_bad;
+  select count(*) into v_collector from public.draw_roster_entries e
+  where not (
+      jsonb_typeof(e.collector_snapshot) = 'object'
+      and e.collector_snapshot ?& array['id','display_name','user_profile_id']
+      and jsonb_typeof(e.collector_snapshot->'id') in ('string','null')
+      and jsonb_typeof(e.collector_snapshot->'display_name') in ('string','null')
+      and jsonb_typeof(e.collector_snapshot->'user_profile_id') in ('string','null')
+      and coalesce(e.collector_snapshot->>'id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', true)
+      and coalesce(e.collector_snapshot->>'user_profile_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', true)
+  );
+  if v_buyer > 0 or v_collector > 0 then
+    raise exception 'SAN-192: % rows with a malformed buyer_snapshot and % with a malformed collector_snapshot in draw_roster_entries; fix them before applying this migration', v_buyer, v_collector;
   end if;
 end $$;
 
