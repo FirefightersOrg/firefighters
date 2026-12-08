@@ -109,3 +109,27 @@ describe('listBuyers search', () => {
 		);
 	});
 });
+
+describe('listBuyers search by letters', () => {
+	it('searches a letters-only word in the identification columns', async () => {
+		const builder = {
+			select: vi.fn(),
+			eq: vi.fn(),
+			or: vi.fn(),
+			order: vi.fn(),
+			range: vi.fn(),
+			overrideTypes: vi.fn()
+		};
+		for (const k of ['select', 'eq', 'or', 'order', 'range'] as const)
+			builder[k].mockReturnValue(builder);
+		builder.overrideTypes.mockResolvedValue({ data: [], error: null, count: 0 });
+		const client = { from: vi.fn().mockReturnValue(builder) } as unknown as SupabaseClient;
+		await listBuyers(client, { search: 'aab 123456' });
+		expect(builder.or).toHaveBeenCalledWith(
+			expect.stringContaining('document_number.ilike.*AAB*,tax_id.ilike.*AAB*')
+		);
+		expect(builder.or).toHaveBeenCalledWith(
+			expect.stringContaining('document_number.ilike.*123456*,tax_id.ilike.*123456*')
+		);
+	});
+});

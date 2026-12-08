@@ -4,6 +4,7 @@ import {
 	BUYER_TYPES,
 	COLLECTOR_STATUSES,
 	normalizeIdentification,
+	normalizeIdentificationFragment,
 	partySearchTerm,
 	type Buyer,
 	type BuyerType,
@@ -144,7 +145,7 @@ function wordFilters(
 	return term.split(' ').map((word) => {
 		const filters = columns.map((c) => `${c}.ilike.*${word}*`);
 		// Identifications are stored normalised ('30111222'), so '30.111.222' searches for '30111222'.
-		const normalized = normalizeIdentification(word);
+		const normalized = normalizeIdentificationFragment(word);
 		if (normalized) filters.push(...identificationColumns.map((c) => `${c}.ilike.*${normalized}*`));
 		return filters.join(',');
 	});

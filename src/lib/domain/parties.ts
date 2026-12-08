@@ -121,6 +121,16 @@ export function normalizeIdentification(value: string | null | undefined): strin
 }
 
 /**
+ * A search fragment in the stored alphabet (ASCII letters and digits, upper case). Unlike
+ * {@link normalizeIdentification} it does not need a digit: "AAB" must find the passport
+ * "AAB123456". Only for searching; stored values and exact duplicate comparison use the storage rule.
+ */
+export function normalizeIdentificationFragment(value: string | null | undefined): string | null {
+	const fragment = (value ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+	return fragment === '' ? null : fragment;
+}
+
+/**
  * True when a value that normalises to 11 digits has a wrong CUIT/CUIL check digit (modulo 11,
  * weights 5-4-3-2-7-6-5-4-3-2). Any other value is not checked and returns false. Only a warning
  * ("El dígito verificador del CUIT no coincide"): the buyer can be saved anyway.

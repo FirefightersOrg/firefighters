@@ -300,6 +300,24 @@ describe('buyers (local Supabase)', () => {
 		expect(found.buyers.map((b) => b.id)).toContain(dniId);
 	});
 
+	it('finds a passport by its letters, alone or with its digits', async () => {
+		const letters = `Q${RUN.replace(/\W/g, '').toUpperCase().slice(0, 6)}`;
+		const stored = `${letters}123456`;
+		const id = await create(
+			operator,
+			individual({ documentNumber: stored.toLowerCase(), firstName: `Letters-${RUN}` })
+		);
+		for (const q of [letters, `${letters} 123456`, stored]) {
+			const found = (await buyersLoad(event(operator, `/buyers?q=${encodeURIComponent(q)}`))) as {
+				buyers: { id: string }[];
+			};
+			expect(
+				found.buyers.map((b) => b.id),
+				q
+			).toContain(id);
+		}
+	});
+
 	it('warns about a duplicate whose document number is formatted differently', async () => {
 		const plain = `${NUM}3`;
 		const dotted = `${plain.slice(0, 2)}.${plain.slice(2, 5)}.${plain.slice(5)}`;

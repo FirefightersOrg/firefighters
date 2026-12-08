@@ -4,6 +4,7 @@ import {
 	buyerIdentification,
 	isCuitCheckDigitWrong,
 	normalizeIdentification,
+	normalizeIdentificationFragment,
 	partySearchTerm
 } from './parties';
 
@@ -111,5 +112,21 @@ describe('isCuitCheckDigitWrong', () => {
 		expect(isCuitCheckDigitWrong('AAA123456')).toBe(false);
 		expect(isCuitCheckDigitWrong('')).toBe(false);
 		expect(isCuitCheckDigitWrong(null)).toBe(false);
+	});
+});
+
+describe('normalizeIdentificationFragment', () => {
+	it.each([
+		['AAB', 'AAB'],
+		['aab', 'AAB'],
+		['30.111', '30111'],
+		['S/N', 'SN'],
+		['José', 'JOS']
+	])('searches %j as %j', (input, expected) => {
+		expect(normalizeIdentificationFragment(input)).toBe(expected);
+	});
+
+	it.each([[null], [''], [' - . ']])('returns null for %j', (input) => {
+		expect(normalizeIdentificationFragment(input)).toBeNull();
 	});
 });
