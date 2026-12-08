@@ -30,7 +30,7 @@ values(pg_temp.id('d'),pg_temp.id('c'),'monthly','Monthly',(now() at time zone '
 insert into public.draw_rosters(id,draw_id,generated_by,created_by)
 select pg_temp.id(k),pg_temp.id('d'),'b6370000-0000-0000-0000-000000000001','b6370000-0000-0000-0000-000000000001' from unnest(array['r','r2'])k;
 insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
-values(pg_temp.id('e'),pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,'{}','{}',true,'b6370000-0000-0000-0000-000000000001');
+values(pg_temp.id('e'),pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b6370000-0000-0000-0000-000000000001');
 
 select fk_ok('public','draws','campaign_id','public','campaigns','id');
 select fk_ok('public','draw_rosters','draw_id','public','draws','id');
@@ -77,24 +77,26 @@ select throws_ok($$update public.draw_rosters set status='frozen' where id=pg_te
 select throws_ok($$insert into public.draw_rosters(draw_id,status,generated_by,created_by)
 values(pg_temp.id('d'),'superseded','b6370000-0000-0000-0000-000000000001','b6370000-0000-0000-0000-000000000001')$$,'23514',null,'roster starts generated');
 
-select throws_ok(format('update public.draw_roster_entries set %s where id=pg_temp.id(''e'')',assignment),'23514',null,label)
+select throws_ok(format('insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,ineligibility_reason,created_by) values(%s)',tuple),'23514',null,label)
 from (values
-('buyer_snapshot=''[]''','buyer object'),('collector_snapshot=''null''','collector object'),
-('eligible=false','ineligible requires reason'),('ineligibility_reason=''bad''','eligible forbids reason'),
-('eligible=false,ineligibility_reason=''''','nonblank reason'),
-('eligible=false,ineligibility_reason='' x''','trimmed reason'),
-('eligible=false,ineligibility_reason=repeat(''x'',1001)','reason length'),
-('number_value=-1','nonnegative number'),('number_value=2','number value matches source'),
-('bond_id=pg_temp.id(''b2'')','bond mismatch'),
-('bond_id=pg_temp.id(''b2''),bond_number_id=pg_temp.id(''n2''),number_value=2','cross campaign mismatch')
-)v(assignment,label);
-select lives_ok($$update public.draw_roster_entries set eligible=false,ineligibility_reason=repeat('🧯',1000) where id=pg_temp.id('e')$$,'reason boundary');
-select lives_ok($$update public.draw_roster_entries set eligible=true,ineligibility_reason=null where id=pg_temp.id('e')$$,'enable clears reason');
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''[]'',''{"id":null,"display_name":null,"user_profile_id":null}'',true,null,''b6370000-0000-0000-0000-000000000001''','buyer object'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''null'',true,null,''b6370000-0000-0000-0000-000000000001''','collector object'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',false,null,''b6370000-0000-0000-0000-000000000001''','ineligible requires reason'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',true,''bad'',''b6370000-0000-0000-0000-000000000001''','eligible forbids reason'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',false,'''',''b6370000-0000-0000-0000-000000000001''','nonblank reason'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',false,'' x'',''b6370000-0000-0000-0000-000000000001''','trimmed reason'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',false,repeat(''x'',1001),''b6370000-0000-0000-0000-000000000001''','reason length'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),-1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',true,null,''b6370000-0000-0000-0000-000000000001''','nonnegative number'),
+('pg_temp.id(''r2''),pg_temp.id(''b''),pg_temp.id(''n''),2,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',true,null,''b6370000-0000-0000-0000-000000000001''','number value matches source'),
+('pg_temp.id(''r2''),pg_temp.id(''b2''),pg_temp.id(''n''),1,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',true,null,''b6370000-0000-0000-0000-000000000001''','bond mismatch'),
+('pg_temp.id(''r2''),pg_temp.id(''b2''),pg_temp.id(''n2''),2,''{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}'',''{"id":null,"display_name":null,"user_profile_id":null}'',true,null,''b6370000-0000-0000-0000-000000000001''','cross campaign mismatch'))v(tuple,label);
+select lives_ok($$insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,ineligibility_reason,created_by) values(pg_temp.id('r2'),pg_temp.id('b'),pg_temp.id('n'),1,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',false,repeat('🧯',1000),'b6370000-0000-0000-0000-000000000001')$$,'reason boundary');
+select throws_ok($$update public.draw_roster_entries set eligible=false,ineligibility_reason='x' where id=pg_temp.id('e')$$,'23001',null,'entries are append-only: no update');
 select throws_ok($$update public.draw_roster_entries set draw_roster_id=pg_temp.id('r2') where id=pg_temp.id('e')$$,'23001',null,'entry cannot move');
 select throws_ok($$insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
-values(pg_temp.id('r2'),pg_temp.id('b2'),pg_temp.id('n2'),2,'{}','{}',true,'b6370000-0000-0000-0000-000000000001')$$,'23514',null,'insert cross campaign');
+values(pg_temp.id('r2'),pg_temp.id('b2'),pg_temp.id('n2'),2,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b6370000-0000-0000-0000-000000000001')$$,'23514',null,'insert cross campaign');
 select throws_ok($$insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
-values(pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,'{}','{}',true,'b6370000-0000-0000-0000-000000000001')$$,'23505',null,'duplicate entry');
+values(pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b6370000-0000-0000-0000-000000000001')$$,'23505',null,'duplicate entry');
 
 -- Exact seed-role RLS, including roleless authenticated.
 create function pg_temp.rls_tests() returns setof text language plpgsql as $$
@@ -161,9 +163,9 @@ select lives_ok($$update public.draw_rosters set status='frozen',frozen_at=now()
 select throws_ok($$update public.draw_rosters set status='frozen',frozen_at=now(),frozen_by='b6370000-0000-0000-0000-000000000001' where id=pg_temp.id('r2')$$,'23505',null,'only one frozen roster');
 select throws_ok($$update public.draw_rosters set status='superseded',frozen_at=null,frozen_by=null where id=pg_temp.id('r')$$,'55000',null,'frozen never superseded');
 select throws_ok($$update public.draw_rosters set generated_at=now() where id=pg_temp.id('r')$$,'55000',null,'frozen immutable even no-op');
-select throws_ok($$update public.draw_roster_entries set buyer_snapshot='{"changed":true}' where id=pg_temp.id('e')$$,'55000',null,'frozen entries immutable');
+select throws_ok($$update public.draw_roster_entries set buyer_snapshot='{"changed":true}' where id=pg_temp.id('e')$$,'23001',null,'frozen entries immutable');
 select throws_ok($$insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
-values(pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,'{}','{}',true,'b6370000-0000-0000-0000-000000000001')$$,'55000',null,'no insert into frozen');
+values(pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b6370000-0000-0000-0000-000000000001')$$,'55000',null,'no insert into frozen');
 select lives_ok($$update public.draw_rosters set status='superseded' where id=pg_temp.id('r2')$$,'regeneration preserves superseded');
 select throws_ok($$update public.draw_rosters set status='generated' where id=pg_temp.id('r2')$$,'55000',null,'superseded terminal');
 select lives_ok($$update public.draws set status='roster_generated' where id=pg_temp.id('d')$$,'scheduled -> generated');
@@ -224,7 +226,7 @@ declare
   a integer := pg_temp.remote_text('draw_a','select pg_backend_pid()::text')::int;
   b integer := pg_temp.remote_text('draw_b','select pg_backend_pid()::text')::int;
   admission text := $q$insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
-    values(%L,'d6371000-0000-0000-0000-000000000001','e6371000-0000-0000-0000-000000000001',1,'{}','{}',true,'b6371000-0000-0000-0000-000000000001')$q$;
+    values(%L,'d6371000-0000-0000-0000-000000000001','e6371000-0000-0000-0000-000000000001',1,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b6371000-0000-0000-0000-000000000001')$q$;
   v_freeze text := $q$update public.draw_rosters set status='frozen',frozen_at=now(),frozen_by='b6371000-0000-0000-0000-000000000001' where id=%L$q$;
   monthly text := $q$insert into public.draws(campaign_id,draw_type,name,draw_date,payment_cutoff_at,required_installment_number,created_by)
     values('c6371000-0000-0000-0000-000000000002','monthly','Count race',date '2026-01-01',now(),2,'b6371000-0000-0000-0000-000000000001')$q$;

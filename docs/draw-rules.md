@@ -101,6 +101,11 @@ The roster must include:
 - Generation date/time.
 - Freeze date/time.
 
+Roster entries are append-only (SAN-192). An entry is never updated or deleted, by anyone, and has no
+`updated_at`. Regenerating a roster creates a new roster with new entries and marks the previous one
+`superseded`; only a frozen roster is used to load winners, and it never changes. Each entry stores
+`buyer_snapshot` and `collector_snapshot` with a fixed set of keys (see `docs/data-model.md`).
+
 ## Winner loading
 
 ```txt

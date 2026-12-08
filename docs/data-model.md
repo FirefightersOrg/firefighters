@@ -752,23 +752,34 @@ Suggested fields:
 
 ### draw_roster_entries
 
-Frozen roster entries.
+One row per participating number of a roster. **Append-only** (SAN-192).
 
-Suggested fields:
+Columns:
 
 - `id`
-- `draw_roster_id`
-- `bond_id`
-- `bond_number_id`
-- `number_value`
-- `buyer_snapshot`
-- `collector_snapshot`
-- `eligible`
-- `ineligibility_reason`
+- `draw_roster_id` (FK, `on delete restrict`)
+- `bond_id`, `bond_number_id` (FK, `on delete restrict`), `number_value`
+- `buyer_snapshot`, `collector_snapshot` (jsonb, see below)
+- `eligible`, `ineligibility_reason`
+- `created_at`, `created_by`
 
-Rule:
+There is deliberately **no `updated_at`** (and no `set_updated_at` trigger): an entry never changes.
+
+Rules:
 
 - Save enough snapshots to justify historical results even if current data changes.
+- Entries are only inserted, and only into a roster in `generated` status. UPDATE, DELETE and
+  TRUNCATE raise `23001` for every role, the table owner included (triggers
+  `draw_roster_entries_forbid_update/_delete/_truncate`). API roles hold SELECT only.
+- Regenerating a roster creates a NEW roster with new entries and marks the previous roster
+  `superseded`; it never modifies entries. Purging superseded rosters is out of scope (a future
+  explicit, audited function would be needed).
+- `buyer_snapshot` must be an object with the keys `id`, `first_name`, `last_name`,
+  `business_name`, `document_number`, `tax_id`; `collector_snapshot` an object with `id`,
+  `display_name`, `user_profile_id`. Every value is a string or JSON `null` (a number without a
+  buyer or collector carries the keys with `null`; `{}` is invalid); `id` and `user_profile_id`,
+  when strings, must look like uuids. Extra keys are tolerated. Enforced by the CHECK constraints
+  `draw_roster_entries_buyer_snapshot_shape` and `draw_roster_entries_collector_snapshot_shape`.
 
 ### prizes
 

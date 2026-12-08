@@ -37,7 +37,7 @@ values(pg_temp.id('r'),pg_temp.id('d'),pg_temp.actor(),pg_temp.actor());
 insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,number_value,
 buyer_snapshot,collector_snapshot,eligible,ineligibility_reason,created_by)
 values(pg_temp.id('e'),pg_temp.id('r'),pg_temp.id('b'),pg_temp.id('n'),1,
-jsonb_build_object('id',pg_temp.id('buyer')),jsonb_build_object('id',pg_temp.id('collector')),true,null,pg_temp.actor());
+jsonb_build_object('id',pg_temp.id('buyer')::text,'first_name',null,'last_name',null,'business_name',null,'document_number',null,'tax_id',null),jsonb_build_object('id',pg_temp.id('collector')::text,'display_name',null,'user_profile_id',null),true,null,pg_temp.actor());
 update public.draws set status='roster_generated' where id=pg_temp.id('d');
 update public.draw_rosters set status='frozen',frozen_at=now(),frozen_by=pg_temp.actor() where id=pg_temp.id('r');
 update public.draws set status='roster_frozen' where id=pg_temp.id('d');
