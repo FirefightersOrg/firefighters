@@ -17,6 +17,8 @@ drop index public.installments_open_due_idx;
 alter table public.installments disable trigger installments_guard_update;
 update public.installments set status = 'pending' where status = 'overdue';
 update public.installments set status = 'paid' where status = 'paid_advance';
+-- Fire the deferred constraint triggers the updates queued: ALTER TABLE refuses to run with pending trigger events.
+set constraints all immediate;
 alter table public.installments enable trigger installments_guard_update;
 
 alter table public.installments add constraint installments_status_check
