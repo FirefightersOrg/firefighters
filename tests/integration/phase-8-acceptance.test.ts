@@ -621,8 +621,9 @@ describe('Phase 8: payments and assisted settlement closing (backend)', () => {
 						sale.installments.map((i) => i.id)
 					)
 			).data?.map((i) => i.status);
-		expect(await statuses(advance)).toContain('paid_advance');
-		expect(await statuses(overdue)).toContain('paid_advance');
+		// SAN-194: only facts are stored; being paid in advance is computed from the payment date.
+		expect(await statuses(advance)).toContain('paid');
+		expect(await statuses(overdue)).toContain('paid');
 		expect(await statuses(fullyPaid)).toEqual(['paid']);
 		expect(await statuses(split)).toEqual(['paid']);
 		const snapshots = async (bondId: string) =>
