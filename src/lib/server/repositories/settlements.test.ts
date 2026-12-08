@@ -235,7 +235,11 @@ describe('settlement pagination', () => {
 		const result = await listCollectorPaymentCandidates(client, 'campaign', 'collector');
 		expect(result.data).toEqual([expect.objectContaining({ id: 'partial', amount: '7.99' })]);
 		expect(ranges.payment_installments).toHaveLength(3);
-		expect(calls).toContainEqual({ method: 'neq', args: ['payments.status', 'annulled'] });
+		// Annulled and adjusted applications are not coverage, as in payment_installments_guard_insert.
+		expect(calls).toContainEqual({
+			method: 'in',
+			args: ['payments.status', ['draft', 'pending_in_settlement', 'confirmed']]
+		});
 		expect(calls).toContainEqual({
 			method: 'eq',
 			args: ['installments.payment_plans.sales.campaign_id', 'campaign']

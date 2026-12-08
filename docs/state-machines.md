@@ -164,6 +164,11 @@ enter confirmed debt, commissions, ledger or draw eligibility. Attaching the ini
 confirms the sale in the same transaction (with `sale.create`); payment confirmation still requires
 settlement close. The collector has no edit, annulment or correction transition.
 
+Confirming a pending sale requires an `active` campaign; rejecting it does not. When a campaign stops
+being active (`closing`, `closed` or `annulled`) with sales still pending, those sales can only be rejected
+(`sale_review_internal`): treasury should confirm or reject them before closing the campaign. The
+campaign home and the draw page show the pending count for that reason (SAN-185).
+
 Sale states are `pending`, `rejected`, `active` and `annulled`. `annulled` is reserved for a future
 audited sale annulment: the guard trigger allows `active -> annulled`, but no function writes it
 today. There is no `corrected` sale status (removed in SAN-195): buyer and collector corrections
