@@ -213,9 +213,9 @@ the older removal RPC and duplicating its audit.
   destination plan and fit each installment's remaining amount, including pending/draft
   reservations. Destination annulled installments are rejected.
 - **Installments:** annulment/reassociation recompute affected old and new installments from
-  remaining confirmed coverage. Insufficient coverage becomes `overdue` when due before
-  Buenos Aires today, otherwise `pending`; sufficient coverage becomes `paid_advance` when
-  due after today, otherwise `paid`. Annulled installments remain annulled. Both bonds use
+  remaining confirmed coverage through `installment_recompute_status` (SAN-194): insufficient
+  coverage becomes `pending`, sufficient coverage `paid`. Whether it is overdue or paid in advance
+  is computed when read. Annulled installments remain annulled. Both bonds use
   the existing `bond_financial_status_from_installments` helper, including its current
   `no_payments` precedence when no installment remains fully paid; revisiting that helper's
   precedence is outside this correction migration. Pending-payment annulment does not change

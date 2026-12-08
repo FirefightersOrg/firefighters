@@ -410,11 +410,19 @@ Suggested fields:
 - `installment_number`
 - `due_date`
 - `amount`
-- `status`
+- `status`: `pending`, `paid` or `annulled` (SAN-194, `20270142000000_installment_status_facts_only.sql`)
 
 Constraints:
 
 - Unique `(payment_plan_id, installment_number)`.
+
+Computed, never stored (SAN-194): **vencida** = `pending` and `due_date` before today in Buenos Aires
+(`installment_is_overdue(status, due_date)`); **pagada por adelantado** = `paid` and the `payment_date` of its last
+confirmed applied payment is before `due_date` (`installment_is_advance`, with `installment_last_payment_date`);
+`installment_display_status` gives `pending | overdue | paid | paid_advance | annulled` to the readers (reports,
+portal). TypeScript mirrors them in `src/lib/domain/installment-state.ts`. `installment_recompute_status(id)` is
+the only writer of `status` (internal, SECURITY DEFINER, no API grants): it derives `pending`/`paid` from the
+confirmed `payment_installments`. The legacy values `overdue` and `paid_advance` were migrated to `pending` and `paid`.
 
 Rules (SAN-58, `20261205000000_sales.sql`):
 
@@ -480,6 +488,9 @@ Implemented in SAN-62 (`20261214000000_payments_settlements.sql`):
  pending_in_settlement -> confirmed|annulled` and `confirmed -> annulled|adjusted`. Annulment
   requires actor, timestamp and a trimmed non-blank reason. Drafts have no settlement, while
   pending payments require an open settlement of their collector; confirmed payments retain it.
+  SAN-194 CHECK `payments_draft_settlement_consistent`: `status = 'draft'` if and only if `settlement_id is null`, with one
+  exception: a rejected draft is `annulled` without a settlement (it never entered one). A payment annulled or adjusted
+  after its settlement keeps it.
 - Payment dates default to the current date in `America/Argentina/Buenos_Aires`.
 - Payments are applied to installments through `payment_installments`. An application must target
   the active payment plan of the payment's sale, is immutable, and non-annulled applications can

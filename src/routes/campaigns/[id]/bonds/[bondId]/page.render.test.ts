@@ -497,7 +497,7 @@ describe('bond sale sections', () => {
 						settlementNumber: 14
 					}
 				}),
-				installment(2, '2026-10-22', { status: 'overdue' }),
+				installment(2, '2026-10-22', { status: 'pending' }),
 				installment(3, '2027-01-01')
 			]
 		};
@@ -538,7 +538,7 @@ describe('bond sale sections', () => {
 			...extra,
 			installments: [
 				installment(1, '2026-09-22', {
-					status: 'overdue',
+					status: 'pending',
 					waiting: '10000.00',
 					waitingPayment: {
 						date: '2026-11-25',

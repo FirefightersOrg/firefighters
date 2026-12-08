@@ -7,7 +7,8 @@ import type { ImportItemStatus, ImportSessionStatus } from '$lib/domain/imports'
 import type { LedgerStatus } from '$lib/domain/ledger';
 import type { CollectorStatus } from '$lib/domain/parties';
 import type { PaymentStatus, SettlementStatus } from '$lib/domain/payments';
-import type { InstallmentStatus, PaymentPlanStatus, SaleStatus } from '$lib/domain/sales';
+import type { InstallmentDisplayStatus } from '$lib/domain/installment-state';
+import type { PaymentPlanStatus, SaleStatus } from '$lib/domain/sales';
 import type { Tone } from './tones';
 
 /**
@@ -90,7 +91,7 @@ export const STATUS_MAP = {
 		paid_advance: s('success', 'Pagada por adelantado'),
 		overdue: s('danger', 'Vencida'),
 		annulled: s('danger', 'Anulada')
-	} satisfies Record<InstallmentStatus, StatusMeta>,
+	} satisfies Record<InstallmentDisplayStatus, StatusMeta>,
 	payment: {
 		draft: s('neutral', 'Borrador'),
 		pending_in_settlement: s('warning', 'Pendiente de rendición'),

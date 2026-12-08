@@ -39,29 +39,26 @@ export function inactiveSaleSentence(status: SaleStatus): string {
 export const PAYMENT_PLAN_STATUSES = ['active', 'annulled'] as const;
 export type PaymentPlanStatus = (typeof PAYMENT_PLAN_STATUSES)[number];
 
-export const INSTALLMENT_STATUSES = [
-	'pending',
-	'paid',
-	'paid_advance',
-	'overdue',
-	'annulled'
-] as const;
+/**
+ * What an installment STORES (SAN-194): facts only. «Vencida» and «pagada por adelantado» are computed when
+ * read (`installment-state.ts`).
+ */
+export const INSTALLMENT_STATUSES = ['pending', 'paid', 'annulled'] as const;
 export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
 
 export const INSTALLMENT_STATUS_LABELS: Record<InstallmentStatus, string> = {
 	pending: 'Pendiente',
 	paid: 'Pagada',
-	paid_advance: 'Pagada por adelantado',
-	overdue: 'Vencida',
 	annulled: 'Anulada'
 };
 
-/** Allowed installment transitions; the database guard (`installments_guard_update`) matches. */
+/**
+ * Allowed installment transitions; the database guard (`installments_guard_update`) matches. A payment
+ * correction (annulment, reassociation) also sends `paid` back to `pending`, through the recompute helper only.
+ */
 export const INSTALLMENT_TRANSITIONS: Record<InstallmentStatus, readonly InstallmentStatus[]> = {
-	pending: ['paid', 'paid_advance', 'overdue'],
-	overdue: ['paid'],
+	pending: ['paid'],
 	paid: ['annulled'],
-	paid_advance: ['annulled'],
 	annulled: []
 };
 

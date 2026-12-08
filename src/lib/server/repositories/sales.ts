@@ -534,7 +534,7 @@ function mapRecordInstallment(row: CollectorInstallmentRow): RecordInstallment {
 	};
 }
 
-/** Pending and overdue installments of ACTIVE sales and plans, filtered in the database. */
+/** Pending installments (overdue ones included: «vencida» is computed) of ACTIVE sales and plans. */
 async function listOpenInstallments(
 	supabase: SupabaseClient,
 	campaignId: string,
@@ -550,7 +550,7 @@ async function listOpenInstallments(
 		.eq('payment_plans.status', 'active')
 		.eq('payment_plans.sales.status', 'active')
 		.eq('payment_plans.sales.campaign_id', campaignId)
-		.in('status', ['pending', 'overdue']);
+		.eq('status', 'pending');
 	if (filter.buyerId) query = query.eq('payment_plans.sales.buyer_id', filter.buyerId);
 	if (filter.collectorId) query = query.eq('payment_plans.sales.collector_id', filter.collectorId);
 	const { data, error, count } = await query

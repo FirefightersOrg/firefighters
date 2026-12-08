@@ -21,6 +21,7 @@
 	import type { TableColumn } from '$lib/components/ui';
 	import type { BondFinancialStatus } from '$lib/domain/bonds';
 	import { campaignNumberingConfig } from '$lib/domain/campaigns';
+	import { isInstallmentOverdue } from '$lib/domain/installment-state';
 	import { collectorSummary } from '$lib/domain/collector-summary';
 	import {
 		describeCommissionRuleType,
@@ -108,8 +109,8 @@
 		'flex min-h-14 items-center gap-3 rounded-sm py-2 text-text no-underline hover:bg-surface-hover';
 
 	// --- What is owed: unpaid installments by due date -------------------------------------------
-	const overdue = (debt: { status: string; dueDate: string }) =>
-		debt.status === 'overdue' || debt.dueDate < data.today;
+	const overdue = (debt: { dueDate: string }) =>
+		isInstallmentOverdue('pending', debt.dueDate, data.today);
 	const debtsShown = $derived(debts.slice(0, SHOWN));
 	const debtsRest = $derived(debts.slice(SHOWN));
 	const salesHref = $derived(

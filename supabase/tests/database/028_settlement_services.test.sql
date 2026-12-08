@@ -35,7 +35,7 @@ select is((select total_cash from public.settlement_totals(pg_temp.id('set'))),1
 select is((select total_amount from public.settlement_totals(pg_temp.id('set'))),100::numeric,'preliminary total');
 select lives_ok($$select public.settlement_close(pg_temp.id('set'))$$,'closes atomically');
 select is((select status from public.payments where settlement_id=pg_temp.id('set')),'confirmed','close confirms payment');
-select is((select count(*)::int from public.installments where status='paid_advance'),2,'close advances covered installments');
+select is((select count(*)::int from public.installments where status='paid'),2,'close marks covered installments paid');
 select is((select status from public.settlements where id=pg_temp.id('set')),'closed','close locks settlement');
 select throws_ok($$select public.settlement_close(pg_temp.id('set'))$$,'55000','settlement must be open','closed settlement cannot reopen through RPC');
 select throws_ok($$select public.settlement_add_payment(pg_temp.id('set'),pg_temp.id('sale'),1,'transfer',jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('i1'),'amount_applied',1)))$$,'55000','settlement must be open','closed settlement cannot be edited');
