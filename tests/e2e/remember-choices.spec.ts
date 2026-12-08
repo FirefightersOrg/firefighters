@@ -8,10 +8,35 @@ import {
 	open,
 	runId
 } from './helpers';
+import { serviceClient } from './api';
+
+/**
+ * Signing out revokes every session of that user (supabase-js `signOut` is global). The shared
+ * admin's saved session (`.auth/admin.json`) is reused by the specs that run after this one, so
+ * this test signs out an admin of its own instead of the shared one.
+ */
+async function ownAdmin(suffix: string) {
+	const email = `remember-${suffix}@firefighters.local`;
+	const password = 'Remember123456!';
+	const service = serviceClient();
+	const created = await service.auth.admin.createUser({ email, password, email_confirm: true });
+	if (created.error) throw created.error;
+	const provisioned = await service.rpc('admin_provision_profile', {
+		p_auth_user_id: created.data.user!.id,
+		p_full_name: `Memoria ${suffix}`,
+		p_role_names: ['admin'],
+		p_actor_profile_id: null,
+		p_request_id: `remember-user-${suffix}`,
+		p_reason: null
+	});
+	if (provisioned.error) throw provisioned.error;
+	return { email, password };
+}
 
 test('remembers the collector and payment method until sign-out', async ({ page }) => {
 	const suffix = runId();
-	await login(page);
+	const user = await ownAdmin(suffix);
+	await login(page, user);
 	const campaign = await createActiveCampaign(page, `Memoria ${suffix}`);
 	const collector = `Cobrador ${suffix}`;
 	await createCollector(page, campaign, collector);
@@ -37,7 +62,7 @@ test('remembers the collector and payment method until sign-out', async ({ page 
 	await open(page, `/campaigns/${campaign}/deliveries/new`);
 	await expect(page.locator('#collectorId')).toHaveValue(/.+/);
 	await page.getByRole('button', { name: 'Cerrar sesión' }).first().click();
-	await login(page);
+	await login(page, user);
 	await open(page, `/campaigns/${campaign}/deliveries/new`);
 	await expect(page.locator('#collectorId')).toHaveValue('');
 	await open(page, settlement);
