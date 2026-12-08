@@ -98,9 +98,9 @@ select columns_are('public', 'sales', array['id', 'campaign_id', 'bond_id', 'buy
   'updated_at', 'uncollectible_at', 'uncollectible_by', 'uncollectible_reason', 'rejection_reason', 'reviewed_by', 'reviewed_at'],
   'sales columns (uncollectible_* in SAN-106, review in SAN-177)');
 select columns_are('public', 'payment_plans', array['id', 'sale_id', 'installment_count',
-  'total_amount', 'status', 'created_at'], 'payment_plans columns');
+  'total_amount', 'status', 'created_at', 'updated_at'], 'payment_plans columns');
 select columns_are('public', 'installments', array['id', 'payment_plan_id', 'installment_number',
-  'due_date', 'amount', 'status', 'updated_at'], 'installments columns');
+  'due_date', 'amount', 'status', 'updated_at', 'created_at'], 'installments columns');
 select col_type_is('public', 'sales', 'total_amount', 'numeric(12,2)', 'sales.total_amount is numeric(12,2)');
 select col_type_is('public', 'installments', 'due_date', 'date', 'installments.due_date is a date');
 select fk_ok('public', 'sales', array['bond_id', 'campaign_id'], 'public', 'bonds', array['id', 'campaign_id'],

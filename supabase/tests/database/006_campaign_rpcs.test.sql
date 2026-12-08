@@ -636,9 +636,11 @@ select pg_temp.act_as(1);
 insert into ids values ('v1', pg_temp.new_campaign('Versioned'));
 reset role;
 alter table public.campaigns disable trigger campaigns_guard_write;
+alter table public.campaigns disable trigger zz_set_updated_at;
 update public.campaigns set updated_at = '2026-01-01 10:00:00.123456+00'
 where id = (select id from ids where k = 'v1');
 alter table public.campaigns enable trigger campaigns_guard_write;
+alter table public.campaigns enable trigger zz_set_updated_at;
 
 -- What PostgREST sends the app (to_json) keeps all six fractional digits and casts back equal.
 select is(

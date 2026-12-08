@@ -81,7 +81,7 @@ begin
       and table_name <> 'bond_list';
   assert v_missing is null, format('created_at definition: %s', v_missing);
   assert (select count(*) from pg_trigger where tgname = 'zz_set_updated_at') = 22, 'zz_set_updated_at count';
-  assert (select count(*) from pg_trigger where tgname = 'aa_guard_created_at') = 23, 'aa_guard_created_at count';
+  assert (select count(*) from pg_trigger where tgname = 'zy_guard_created_at') = 23, 'zy_guard_created_at count';
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
             and proname <> 'set_updated_at' and prosrc ~* 'updated_at\s*:=') = 0, 'manual updated_at assignment left';
 

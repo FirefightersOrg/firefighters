@@ -75,10 +75,10 @@ select is(
        ('audit_log', 'delivery_notes', 'draw_roster_entries', 'prize_delivery_reversals', 'settlement_corrections')
      and not exists (
        select 1 from pg_trigger t
-       where t.tgrelid = ('public.' || c.table_name)::regclass and t.tgname = 'aa_guard_created_at'
+       where t.tgrelid = ('public.' || c.table_name)::regclass and t.tgname = 'zy_guard_created_at'
          and t.tgfoid = 'public.guard_created_at'::regproc and (t.tgtype & 16) <> 0)),
   '{}'::text[],
-  'every updatable table with created_at has the aa_guard_created_at trigger');
+  'every updatable table with created_at has the zy_guard_created_at trigger');
 select is(
   (select coalesce(array_agg(c.table_name::text order by c.table_name), '{}') from convention c
    where c.table_name in ('audit_log', 'delivery_notes', 'draw_roster_entries', 'prize_delivery_reversals', 'settlement_corrections')

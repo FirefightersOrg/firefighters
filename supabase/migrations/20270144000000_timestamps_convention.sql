@@ -120,7 +120,7 @@ alter table public.installments
 alter table public.user_roles
   alter column created_at set default now(), alter column created_at set not null;
 
--- 4. Triggers. aa_ sorts first (reject created_at changes before anything else), zz_ sorts last.
+-- 4. Triggers. zy_ and zz_ sort last: created_at changes are rejected after the table guards (which keep their own messages) and before updated_at is set.
 do $$
 declare t text;
 begin
@@ -143,7 +143,7 @@ begin
     'prize_awards','prizes','profiles','sales','settlements','winning_numbers','user_roles'
   ] loop
     execute format(
-      'create trigger aa_guard_created_at before update on public.%I
+      'create trigger zy_guard_created_at before update on public.%I
          for each row execute function public.guard_created_at()', t);
   end loop;
 end $$;
