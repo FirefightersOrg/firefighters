@@ -359,7 +359,7 @@ describe('Phase 9: commissions and collector ledger', () => {
 
 	it('C4 manual adjustments require permission and a reason, and are audited', async () => {
 		const adjust = (caller: Caller, reason: string, requestId?: string) =>
-			rpc(caller, 'commission_adjust', {
+			rpc<string>(caller, 'commission_adjust', {
 				p_campaign_id: campaignId,
 				p_collector_id: collectorA,
 				p_amount: 500,
@@ -381,7 +381,17 @@ describe('Phase 9: commissions and collector ledger', () => {
 		).toBe('42501');
 		expect(await codeOf(adjust(users.admin, '   '))).toBe('22023');
 		const adjustRequest = rid('adjust');
-		await adjust(users.admin, 'Commission overpaid in settlement 1', adjustRequest);
+		const adjustId = await adjust(
+			users.admin,
+			'Commission overpaid in settlement 1',
+			adjustRequest
+		);
+		// SAN-190: the ledger is the only record of the adjustment (the legacy table is gone).
+		expect((await entries(collectorA)).find((e) => e.id === adjustId)).toMatchObject({
+			entry_type: 'adjustment_in_favor_of_firefighters',
+			direction: 'collector_debit',
+			reason: 'Commission overpaid in settlement 1'
+		});
 		expect(await audit(adjustRequest)).toEqual([
 			{ action: 'commission.adjust', reason: 'Commission overpaid in settlement 1' }
 		]);

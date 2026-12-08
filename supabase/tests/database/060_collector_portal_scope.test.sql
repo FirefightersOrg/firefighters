@@ -90,9 +90,10 @@ insert into public.payments(id, campaign_id, sale_id, collector_id, buyer_id, se
 insert into public.collector_ledger_entries(id, campaign_id, collector_id, entry_type, direction, amount, created_by, affects_balance) values
   (pg_temp.id('ledger_a'), pg_temp.id('camp'), pg_temp.id('ca'), 'cash_settled', 'collector_credit', 10, pg_temp.actor(), false),
   (pg_temp.id('ledger_b'), pg_temp.id('camp'), pg_temp.id('cb'), 'cash_settled', 'collector_credit', 20, pg_temp.actor(), false);
-insert into public.commission_adjustments(id, campaign_id, collector_id, amount, direction, reason, created_by) values
-  (pg_temp.id('adj_a'), pg_temp.id('camp'), pg_temp.id('ca'), 5, 'in_favor_of_collector', 'A adjustment', pg_temp.actor()),
-  (pg_temp.id('adj_b'), pg_temp.id('camp'), pg_temp.id('cb'), 6, 'in_favor_of_collector', 'B adjustment', pg_temp.actor());
+-- Manual adjustments live only in the ledger since SAN-190.
+insert into public.collector_ledger_entries(id, campaign_id, collector_id, entry_type, direction, amount, reason, created_by) values
+  (pg_temp.id('adj_a'), pg_temp.id('camp'), pg_temp.id('ca'), 'adjustment_in_favor_of_collector', 'collector_credit', 5, 'A adjustment', pg_temp.actor()),
+  (pg_temp.id('adj_b'), pg_temp.id('camp'), pg_temp.id('cb'), 'adjustment_in_favor_of_collector', 'collector_credit', 6, 'B adjustment', pg_temp.actor());
 
 -- Counts of what the current user sees, one row per table, restricted to this test's campaign/fixtures.
 create function pg_temp.seen() returns text language sql stable as $$
@@ -106,7 +107,6 @@ create function pg_temp.seen() returns text language sql stable as $$
     'pay=' || (select count(*) from public.payments where campaign_id = pg_temp.id('camp')),
     'sets=' || (select count(*) from public.settlements where campaign_id = pg_temp.id('camp')),
     'ledger=' || (select count(*) from public.collector_ledger_entries where campaign_id = pg_temp.id('camp')),
-    'adj=' || (select count(*) from public.commission_adjustments where campaign_id = pg_temp.id('camp')),
     'buyers=' || (select count(*) from public.buyers where id in (pg_temp.id('buyer_a'), pg_temp.id('buyer_b'))))
 $$;
 grant execute on function pg_temp.seen() to authenticated, anon;
@@ -128,7 +128,7 @@ select ok(not exists (select 1 from public.role_permissions rp join public.roles
 -- 2. Collector A sees only A ---------------------------------------------------------------------------
 select pg_temp.act(1);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=4 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=1 adj=1 buyers=0',
+select is(pg_temp.seen(), 'bonds=4 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=2 buyers=0',
   'collector A sees only its own rows (bonds incl. pata and its leg (SAN-181), numbers, group via pata, delivery, sale, payment, settlement, ledger, adjustment) and no buyers');
 select is((select array_agg(id order by id) from public.bonds where campaign_id = pg_temp.id('camp')),
   (select array_agg(id order by id) from ids where k in ('bond_a', 'bond_a2', 'pata_a', 'member_a')) , 'collector A sees exactly its bonds and the leg of its pata (SAN-181)');
@@ -153,7 +153,7 @@ reset role;
 -- 3. Collector B sees only B ---------------------------------------------------------------------------
 select pg_temp.act(2);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=3 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=1 adj=1 buyers=0',
+select is(pg_temp.seen(), 'bonds=3 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=2 buyers=0',
   'collector B sees only its own rows (its pata and the pata''s leg with its number, SAN-181)');
 select is((select array_agg(id order by id) from public.bonds where campaign_id = pg_temp.id('camp')),
   (select array_agg(id order by id) from ids where k in ('bond_b', 'bond_a3', 'bond_free')), 'collector B sees exactly its bonds and the leg of its pata (SAN-181)');
@@ -163,7 +163,7 @@ reset role;
 -- 4. Unlinked collector login, inactive collector, linked login without permissions --------------------
 select pg_temp.act(3);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=0 numbers=0 groups=0 notes=0 assign=0 sales=0 pay=0 sets=0 ledger=0 adj=0 buyers=0', 'an unlinked collector login sees nothing');
+select is(pg_temp.seen(), 'bonds=0 numbers=0 groups=0 notes=0 assign=0 sales=0 pay=0 sets=0 ledger=0 buyers=0', 'an unlinked collector login sees nothing');
 select is((select count(*)::int from public.portal_my_collector()), 0, 'an unlinked login resolves no collector');
 select is((select count(*)::int from public.portal_my_buyers(pg_temp.id('camp'))), 0, 'an unlinked login gets no buyers');
 select is(public.is_own_collector(pg_temp.id('cfree')), false, 'an unlinked login owns no collector');
@@ -171,7 +171,7 @@ reset role;
 
 select pg_temp.act(4);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=0 numbers=0 groups=0 notes=0 assign=0 sales=0 pay=0 sets=0 ledger=0 adj=0 buyers=0',
+select is(pg_temp.seen(), 'bonds=0 numbers=0 groups=0 notes=0 assign=0 sales=0 pay=0 sets=0 ledger=0 buyers=0',
   'an inactive collector with no data of its own sees nothing');
 select is((select status from public.portal_my_collector()), 'inactive', 'an inactive collector still resolves (the portal can say it is inactive)');
 reset role;
@@ -184,7 +184,7 @@ reset role;
 
 select pg_temp.act(6);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=0 numbers=0 groups=0 notes=0 assign=0 sales=0 pay=0 sets=0 ledger=0 adj=0 buyers=0',
+select is(pg_temp.seen(), 'bonds=0 numbers=0 groups=0 notes=0 assign=0 sales=0 pay=0 sets=0 ledger=0 buyers=0',
   'a profile linked to a collector but without the own-scope permissions sees nothing');
 select throws_ok($$select * from public.portal_my_buyers(pg_temp.id('camp'))$$, '42501', null, 'portal_my_buyers requires sale.view_own');
 -- Definer functions skip RLS: the wrappers must carry the permission (profile 6 is linked to collector E, no role).
@@ -209,13 +209,13 @@ reset role;
 -- 5. Staff roles are unchanged ---------------------------------------------------------------------------
 select pg_temp.act(5);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=7 numbers=4 groups=2 notes=2 assign=2 sales=2 pay=2 sets=2 ledger=0 adj=0 buyers=2',
+select is(pg_temp.seen(), 'bonds=7 numbers=4 groups=2 notes=2 assign=2 sales=2 pay=2 sets=2 ledger=0 buyers=2',
   'operator: global bond/sale/payment/settlement/buyer reads, no ledger or commissions (as before)');
 select throws_ok($$select * from public.portal_my_buyers(pg_temp.id('camp'))$$, '42501', null, 'operator cannot use the portal buyer function');
 reset role;
 select pg_temp.act(7);
 set local role authenticated;
-select is(pg_temp.seen(), 'bonds=7 numbers=4 groups=2 notes=2 assign=2 sales=2 pay=2 sets=2 ledger=2 adj=2 buyers=2', 'admin reads everything');
+select is(pg_temp.seen(), 'bonds=7 numbers=4 groups=2 notes=2 assign=2 sales=2 pay=2 sets=2 ledger=4 buyers=2', 'admin reads everything');
 reset role;
 
 -- 6. Grants and the single helper --------------------------------------------------------------------------

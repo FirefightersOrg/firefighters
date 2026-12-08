@@ -64,7 +64,7 @@ select throws_ok($$update public.commission_rules set applies_to_collector_id=nu
 -- Commission adjustment (tier 3 difference).
 with x as (select public.commission_adjust(pg_temp.id('campaign'),pg_temp.id('collector'),15,'in_favor_of_collector','Missed commission',null,null,'r632-adj') id)
   insert into ids select 'adj',id from x;
-select is((select direction from public.commission_adjustments where id=pg_temp.id('adj')),'in_favor_of_collector','adjustment row recorded');
+select is((select entry_type||'/'||reason||'/'||(created_by is not null)::text from public.collector_ledger_entries where id=pg_temp.id('adj')),'adjustment_in_favor_of_collector/Missed commission/true','returned id is the ledger entry, with reason and creator (SAN-190: no second table)');
 select is((select entry_type||'/'||direction||'/'||amount::text from public.collector_ledger_entries
   where campaign_id=pg_temp.id('campaign') and collector_id=pg_temp.id('collector') and entry_type like 'adjustment%'),
   'adjustment_in_favor_of_collector/collector_credit/15.00','adjustment creates the matching ledger credit');
