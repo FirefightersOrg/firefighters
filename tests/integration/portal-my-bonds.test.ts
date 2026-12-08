@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import { isHttpError } from '@sveltejs/kit';
 import { createAdminManagedUser } from '$lib/server/services/user-admin';
 import { createCollector } from '$lib/server/services/parties';
+import { getDeliveryNote, listDeliveryNoteBonds } from '$lib/server/repositories/deliveries';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import { loadPermissions } from './permissions';
 import type { UserProfile } from '../../src/app';
@@ -275,6 +276,63 @@ describe('Mis bonos with two collectors (local Supabase)', () => {
 		expect(await status(() => printLoad(printEvent(userB)))).toBe(404);
 		const { data: foreign } = await userB.client.from('bonds').select('id').in('id', legs);
 		expect(foreign).toEqual([]);
+	});
+
+	it('a note with a bond reassigned or returned since counts all assignments but prints a 404 (SAN-153, SAN-191)', async () => {
+		const { data: ana } = await userA.client.from('collectors').select('id').single();
+		const { data: beto } = await userB.client.from('collectors').select('id').single();
+		const base = 6000 + Math.floor(Math.random() * 400) * 4;
+		const bonds: string[] = [];
+		for (const n of [base, base + 2, base + 4]) {
+			bonds.push(
+				await rpcId(admin.client, 'bond_create', {
+					p_campaign_id: campaignId,
+					p_base_numbers: [n],
+					p_request_id: `it-my-bonds-note-bond-${n}-${RUN_ID}`
+				})
+			);
+		}
+		const noteId = await rpcId(admin.client, 'bond_deliver', {
+			p_campaign_id: campaignId,
+			p_collector_id: ana!.id,
+			p_bond_ids: [bonds[0], bonds[1]],
+			p_notes: null,
+			p_request_id: `it-my-bonds-note-deliver-${RUN_ID}`
+		});
+		const printEvent = (id: string) =>
+			({
+				locals: locals(userA),
+				params: { campaignId, deliveryNoteId: id },
+				url: new URL(`http://localhost/portal/${campaignId}/remitos/${id}/imprimir`)
+			}) as unknown as Parameters<typeof printLoad>[0];
+		const note = async (id: string) => (await getDeliveryNote(userA.client, campaignId, id)).data!;
+		expect((await printLoad(printEvent(noteId)))!.document.bondCount).toBe(2);
+
+		await rpcId(admin.client, 'bond_reassign', {
+			p_campaign_id: campaignId,
+			p_collector_id: beto!.id,
+			p_bond_ids: [bonds[1]],
+			p_notes: null,
+			p_request_id: `it-my-bonds-note-reassign-${RUN_ID}`
+		});
+		const afterReassign = await note(noteId);
+		expect(afterReassign.note.bondCount).toBe(2);
+		expect(afterReassign.bondIds.sort()).toEqual([bonds[0], bonds[1]].sort());
+		const visible = await listDeliveryNoteBonds(userA.client, noteId, afterReassign.note.issuedAt);
+		expect(visible.data).toHaveLength(1);
+		expect(await status(() => printLoad(printEvent(noteId)))).toBe(404);
+
+		// A return note lists the returned bond (now in stock, not the collector's): 404 as well.
+		const returnId = await rpcId(admin.client, 'bond_return', {
+			p_campaign_id: campaignId,
+			p_bond_ids: [bonds[0]],
+			p_notes: null,
+			p_request_id: `it-my-bonds-note-return-${RUN_ID}`
+		});
+		const ret = await note(returnId);
+		expect(ret.note.bondCount).toBe(1);
+		expect(ret.bondIds).toEqual([bonds[0]]);
+		expect(await status(() => printLoad(printEvent(returnId)))).toBe(404);
 	});
 
 	it('an admin holding bond.view_own only sees bonds assigned to their own collector', async () => {

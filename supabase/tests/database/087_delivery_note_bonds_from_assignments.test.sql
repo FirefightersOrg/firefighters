@@ -2,13 +2,21 @@
 -- A hand-assembled pata is delivered as the pata bond alone (its legs are rebuilt from bond_groups at read time),
 -- and a reassignment / return keeps the original note listing the bond.
 begin;
-select plan(10);
+select plan(13);
 
 insert into auth.users(id, email) values ('a8700000-0000-0000-0000-000000000001', 'san191@example.com');
 insert into public.profiles(id, auth_user_id, full_name, email, status)
 values ('b8700000-0000-0000-0000-000000000001', 'a8700000-0000-0000-0000-000000000001', 'SAN191', 'san191@example.com', 'active');
 insert into public.user_roles(user_id, role_id)
 select 'b8700000-0000-0000-0000-000000000001', id from public.roles where name = 'admin';
+insert into auth.users(id, email) values ('a8700000-0000-0000-0000-000000000002', 'san191-ana@example.com');
+insert into public.profiles(id, auth_user_id, full_name, email, status)
+values ('b8700000-0000-0000-0000-000000000002', 'a8700000-0000-0000-0000-000000000002', 'SAN191 Ana', 'san191-ana@example.com', 'active');
+insert into public.user_roles(user_id, role_id)
+select 'b8700000-0000-0000-0000-000000000002', id from public.roles where name = 'collector';
+create function pg_temp.act_ana() returns void language sql as $$
+  select set_config('request.jwt.claims', '{"sub":"a8700000-0000-0000-0000-000000000002","role":"authenticated"}', true) $$;
+grant execute on function pg_temp.act_ana() to authenticated;
 create function pg_temp.act() returns void language sql as $$
   select set_config('request.jwt.claims', '{"sub":"a8700000-0000-0000-0000-000000000001","role":"authenticated"}', true) $$;
 grant execute on function pg_temp.act() to authenticated;
@@ -22,7 +30,8 @@ grant execute on function pg_temp.id(text) to authenticated;
 insert into public.campaigns(id, name, simple_bond_value, installment_count, installment_value, barcode_mode)
 values (pg_temp.id('camp'), 'SAN191', 100, 1, 100, 'base_number');
 update public.campaigns set status = 'active', starts_at = date '2026-01-01', ends_at = date '2027-12-31' where id = pg_temp.id('camp');
-insert into public.collectors(id, display_name) values (pg_temp.id('ana'), 'Ana'), (pg_temp.id('beto'), 'Beto');
+insert into public.collectors(id, display_name, user_profile_id) values
+  (pg_temp.id('ana'), 'Ana', 'b8700000-0000-0000-0000-000000000002'), (pg_temp.id('beto'), 'Beto', null);
 insert into public.bonds(id, campaign_id, kind, origin, commercial_unit_count, total_value, commercial_status)
 values (pg_temp.id('pata'), pg_temp.id('camp'), 'pata', 'manual_grouping', 2, 200, 'available'),
   (pg_temp.id('leg1'), pg_temp.id('camp'), 'simple', 'printed', 1, 100, 'available'),
@@ -52,6 +61,17 @@ select is((select array_agg(bond_id order by bond_id) from public.bond_assignmen
   'after the reassignment the original note still lists the same bonds');
 select is((select array_agg(bond_id) from public.bond_assignments where delivery_note_id = pg_temp.id('n2')),
   array[pg_temp.id('pata')], 'the reassignment note lists the pata');
+
+-- Collector Ana (RLS): still sees her own old note's bonds, none of Beto's note, and assignments match notes.
+select pg_temp.act_ana();
+select is((select count(*)::int from public.bond_assignments where delivery_note_id = pg_temp.id('n1')), 2,
+  'collector Ana still sees the 2 rows of her own note after the reassignment');
+select is((select count(*)::int from public.bond_assignments where delivery_note_id = pg_temp.id('n2')), 0,
+  'collector Ana sees no row of the note issued to Beto');
+select is((select count(*)::int from public.bond_assignments where delivery_note_id is not null),
+  (select count(*)::int from public.bond_assignments a join public.delivery_notes n on n.id = a.delivery_note_id),
+  'every assignment with a note Ana sees belongs to a note she sees');
+select pg_temp.act();
 
 insert into ids(k, id) select 'n3', public.bond_return(pg_temp.id('camp'), array[pg_temp.id('pata')], null, 'san191-return');
 select is((select count(*)::int from public.bond_assignments where delivery_note_id = pg_temp.id('n3')
