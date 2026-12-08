@@ -281,7 +281,8 @@ describe('Mis bonos with two collectors (local Supabase)', () => {
 	it('a note with a bond reassigned or returned since counts all assignments but prints a 404 (SAN-153, SAN-191)', async () => {
 		const { data: ana } = await userA.client.from('collectors').select('id').single();
 		const { data: beto } = await userB.client.from('collectors').select('id').single();
-		const base = 6000 + Math.floor(Math.random() * 400) * 4;
+		// Fixed range, disjoint from the beforeAll one (100..8099) and the pata test (9100..9103).
+		const base = 8500;
 		const bonds: string[] = [];
 		for (const n of [base, base + 2, base + 4]) {
 			bonds.push(

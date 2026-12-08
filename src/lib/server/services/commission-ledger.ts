@@ -195,7 +195,7 @@ function parse<S extends z.ZodTypeAny>(schema: S, input: unknown, message: strin
 	return parsed.data;
 }
 
-/** Tier-3 manual commission adjustment: a difference row plus its ledger entry (`commission.adjust`). */
+/** Tier-3 manual commission adjustment: writes one ledger entry and returns its id (`commission.adjust`). */
 export async function adjustCommission(
 	client: SupabaseClient,
 	input: z.input<typeof commissionAdjustSchema>,

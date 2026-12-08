@@ -229,18 +229,18 @@ select throws_ok(
   '23001', null, 'a sale''s collector never changes'
 );
 select lives_ok(
-  $$update public.sales set status = 'corrected' where id = pg_temp.id('s2')$$,
-  'sale active -> corrected'
+  $$update public.sales set status = 'annulled' where id = pg_temp.id('s2')$$,
+  'sale active -> annulled'
 );
 select throws_ok(
   $$update public.sales set status = 'active' where id = pg_temp.id('s2')$$,
-  '23514', null, 'a corrected sale is final'
+  '23514', null, 'an annulled sale is final'
 );
 select lives_ok(
   $$insert into public.sales (campaign_id, bond_id, buyer_id, collector_id, payment_mode, total_amount, created_by)
     values (pg_temp.id('c'), pg_temp.id('b2'), pg_temp.id('buyer'), pg_temp.id('beto'), 'full_payment', 60000,
       'b6210000-0000-0000-0000-000000000001')$$,
-  'once corrected, the bond can have a new active sale'
+  'once annulled, the bond can have a new active sale'
 );
 select throws_ok(
   $$update public.payment_plans set status = 'paused' where id = pg_temp.id('p1')$$,
@@ -287,7 +287,7 @@ select throws_ok($$delete from public.payment_plans where id = pg_temp.id('p1')$
   '23001', null, 'payment plans are never deleted');
 select throws_ok($$delete from public.installments where id = pg_temp.id('i3')$$,
   '23001', null, 'installments are never deleted');
-select throws_ok($$truncate public.settlement_corrections, public.payment_installments, public.commission_adjustments, public.collector_ledger_entries, public.payments, public.settlements,
+select throws_ok($$truncate public.settlement_corrections, public.payment_installments,public.collector_ledger_entries, public.payments, public.settlements,
   public.installments, public.payment_plans, public.sales$$,
   '23001', null, 'sales tables cannot be truncated');
 

@@ -1,5 +1,5 @@
 begin;
-select plan(47);
+select plan(46);
 -- Simulate history written before the migration: the insert trigger is off, so the sparse rows
 -- below keep campaign_id NULL. Then run the migration's backfill statement (supabase test db cannot
 -- \ir files outside tests/). All changes roll back with this test.
@@ -19,7 +19,7 @@ grant select,insert on ids to authenticated;
 insert into ids select k,gen_random_uuid() from unnest(array[
   'campaign','collector','buyer','bond','bond_number','sale','settlement','payment',
   'draw','draw_roster','prize','commission_rule','import_session','delivery_note',
-  'collector_ledger_entry','commission_adjustment'
+  'collector_ledger_entry'
 ])k;
 insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode)
 values(pg_temp.id('campaign'),'History 051',100,1,100,'base_number');
@@ -48,9 +48,6 @@ values(pg_temp.id('delivery_note'),pg_temp.id('campaign'),pg_temp.id('collector'
 insert into public.collector_ledger_entries(id,campaign_id,collector_id,entry_type,direction,amount,created_by)
 values(pg_temp.id('collector_ledger_entry'),pg_temp.id('campaign'),pg_temp.id('collector'),
   'commission_generated','collector_credit',10,'b6510000-0000-0000-0000-000000000001');
-insert into public.commission_adjustments(id,campaign_id,collector_id,amount,direction,reason,created_by)
-values(pg_temp.id('commission_adjustment'),pg_temp.id('campaign'),pg_temp.id('collector'),
-  10,'in_favor_of_collector','History fixture','b6510000-0000-0000-0000-000000000001');
 insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
 values(pg_temp.id('draw'),pg_temp.id('campaign'),'final','History draw',
   (now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),'b6510000-0000-0000-0000-000000000001');
@@ -97,6 +94,8 @@ insert into public.audit_log(action,entity_type,entity_id,old_value,new_value,re
 ('sale.create','sale','not-a-uuid','{"campaign_id":"old-campaign"}',null,'051-old');
 select is((select campaign_id from public.audit_log where request_id='051-nested'),'snapshot-campaign','nested correction retained without live entity');
 select is((select campaign_id from public.audit_log where request_id='051-old'),'old-campaign','old snapshot retained without live entity');
+-- Legacy rows of the dropped commission_adjustments table resolve gracefully (no campaign).
+select is(public.audit_log_resolve_campaign('commission_adjustment',gen_random_uuid()::text,null,null),null::text,'legacy commission_adjustment entity resolves to no campaign');
 select throws_ok($$update public.audit_log set campaign_id='tampered' where request_id='051-nested'$$,
   '23001',null,'immutability re-enabled after backfill');
 select throws_ok($$delete from public.audit_log where request_id='051-nested'$$,

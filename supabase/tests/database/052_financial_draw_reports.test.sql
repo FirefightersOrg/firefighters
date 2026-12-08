@@ -79,8 +79,8 @@ values (pg_temp.id('d1'), pg_temp.id('c'), 'final', 'Final draw', '2020-05-01', 
        (pg_temp.id('od'), pg_temp.id('other'), 'monthly', 'Other draw', '2020-06-01', now(), 1, pg_temp.actor());
 insert into public.draw_rosters(id, draw_id, generated_by, created_by) values (pg_temp.id('r1'), pg_temp.id('d1'), pg_temp.actor(), pg_temp.actor());
 insert into public.draw_roster_entries(id, draw_roster_id, bond_id, bond_number_id, number_value, buyer_snapshot, collector_snapshot, eligible, ineligibility_reason, created_by)
-values (pg_temp.id('e1'), pg_temp.id('r1'), pg_temp.id('b2'), pg_temp.id('bn1'), 1, jsonb_build_object('id', pg_temp.id('buyer'), 'first_name', 'Eva', 'last_name', 'Paz'), jsonb_build_object('id', pg_temp.id('ca'), 'display_name', 'Ana'), true, null, pg_temp.actor()),
-       (pg_temp.id('e2'), pg_temp.id('r1'), pg_temp.id('b3'), pg_temp.id('bn2'), 2, '{"business_name":"Taller SRL"}', '{"display_name":"Beto"}', false, 'not_fully_paid', pg_temp.actor());
+values (pg_temp.id('e1'), pg_temp.id('r1'), pg_temp.id('b2'), pg_temp.id('bn1'), 1, jsonb_build_object('id', pg_temp.id('buyer')::text, 'first_name', 'Eva', 'last_name', 'Paz', 'business_name', null, 'document_number', null, 'tax_id', null), jsonb_build_object('id', pg_temp.id('ca')::text, 'display_name', 'Ana', 'user_profile_id', null), true, null, pg_temp.actor()),
+       (pg_temp.id('e2'), pg_temp.id('r1'), pg_temp.id('b3'), pg_temp.id('bn2'), 2, '{"id":null,"first_name":null,"last_name":null,"business_name":"Taller SRL","document_number":null,"tax_id":null}', '{"id":null,"display_name":"Beto","user_profile_id":null}', false, 'not_fully_paid', pg_temp.actor());
 update public.draws set status = 'roster_generated' where id = pg_temp.id('d1');
 update public.draw_rosters set status = 'frozen', frozen_at = now(), frozen_by = pg_temp.actor() where id = pg_temp.id('r1');
 update public.draws set status = 'roster_frozen' where id = pg_temp.id('d1');

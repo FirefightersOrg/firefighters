@@ -88,7 +88,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		session,
 		summary,
 		recent: recent.data
-			.filter((i) => i.removedAt === null)
+			.filter((i) => i.status !== 'removed')
 			.slice(-RECENT_SCANS)
 			.reverse()
 	};

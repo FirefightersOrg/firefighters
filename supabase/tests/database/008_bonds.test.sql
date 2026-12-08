@@ -1045,7 +1045,7 @@ select throws_ok(
   -- sales tables (SAN-58), and commission/ledger history (SAN-67).
   $$truncate public.bonds, public.bond_numbers, public.bond_groups, public.import_session_items,
     public.bond_assignments, public.installments,
-    public.payment_installments, public.commission_adjustments, public.collector_ledger_entries,
+    public.payment_installments, public.collector_ledger_entries,
     public.payments, public.settlements, public.settlement_corrections, public.payment_plans, public.sales,
     public.draw_roster_entries, public.winning_numbers, public.prize_awards, public.prize_delivery_reversals$$,
   '23001', null,

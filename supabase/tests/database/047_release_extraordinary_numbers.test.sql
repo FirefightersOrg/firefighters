@@ -63,7 +63,7 @@ insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind,sou
 select campaign_id,bond_id,0,'extraordinary',id from public.bond_numbers
 where campaign_id='c6470000-0000-0000-0000-000000000001' and number_kind='base';
 insert into public.draw_roster_entries(draw_roster_id,bond_id,bond_number_id,number_value,buyer_snapshot,collector_snapshot,eligible,created_by)
-select r.id,n.bond_id,n.id,n.number_value,'{}','{}',true,'b6470000-0000-0000-0000-000000000001'
+select r.id,n.bond_id,n.id,n.number_value,'{"id":null,"first_name":null,"last_name":null,"business_name":null,"document_number":null,"tax_id":null}','{"id":null,"display_name":null,"user_profile_id":null}',true,'b6470000-0000-0000-0000-000000000001'
 from public.draw_rosters r cross join public.bond_numbers n
 where r.draw_id in (pg_temp.did(1),pg_temp.did(2)) and r.status='generated' and n.number_kind='extraordinary';
 create temp table original_extra as select * from public.bond_numbers
