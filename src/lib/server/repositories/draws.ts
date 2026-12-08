@@ -140,7 +140,6 @@ const mapEntry = (row: Row): DrawRosterListEntry => {
 		ineligibilityReason: row.ineligibility_reason as string | null,
 		createdAt: row.created_at as string,
 		createdBy: row.created_by as string,
-		updatedAt: row.updated_at as string,
 		numberKind: (number.number_kind ?? 'base') as DrawRosterListEntry['numberKind'],
 		bondKind: (bond.kind ?? 'simple') as DrawRosterListEntry['bondKind'],
 		bondLabel: String(bond.internal_code ?? '—'),

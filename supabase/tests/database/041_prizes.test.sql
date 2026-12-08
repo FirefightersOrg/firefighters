@@ -41,8 +41,8 @@ select pg_temp.id(r),pg_temp.id(d),pg_temp.actor(),pg_temp.actor() from (values(
 insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,number_value,
   buyer_snapshot,collector_snapshot,eligible,ineligibility_reason,created_by)
 select pg_temp.id(e),pg_temp.id(r),pg_temp.id(b),pg_temp.id(n),num,
-  jsonb_build_object('id',pg_temp.id('buyer'),'first_name','Frozen buyer'),
-  jsonb_build_object('id',pg_temp.id('collector'),'display_name','Frozen collector'),
+  jsonb_build_object('id',pg_temp.id('buyer')::text,'first_name','Frozen buyer','last_name',null,'business_name',null,'document_number',null,'tax_id',null),
+  jsonb_build_object('id',pg_temp.id('collector')::text,'display_name','Frozen collector','user_profile_id',null),
   eligible,case when eligible then null else 'not_fully_paid' end,pg_temp.actor()
 from (values('e','r','b','n',1,true),('e2','r','b2','n2',2,false),
   ('e3','r3','b','n',1,true))v(e,r,b,n,num,eligible);
