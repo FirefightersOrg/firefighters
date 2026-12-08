@@ -99,7 +99,7 @@ select is(
    from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
      and p.proname <> 'set_updated_at'
-     and p.prosrc ~* '(\mupdated_at\s*:=|\mset\s+updated_at\s*=|,\s*updated_at\s*=)'),
+     and p.prosrc ~* '(\mupdated_at\s*:=|\mnew\.updated_at\s*=[^=]|\mset\s+updated_at\s*=|,\s*updated_at\s*=)'),
   '{}'::text[],
   'no function assigns updated_at by hand (set_updated_at owns it)');
 
