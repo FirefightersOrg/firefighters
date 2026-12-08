@@ -578,45 +578,11 @@ p_expected_updated_at, p_request_id, p_reason)` requires the rule's `updated_at`
   since. `p_valid_to` has no
   default (pass null for open-ended). `commission_rule_annul` takes no version.
 
-### commission_adjustments
-
-Manual commission adjustments.
-
-Suggested fields:
-
-- `id`
-- `campaign_id`
-- `collector_id`
-- `settlement_id`
-- `payment_id`
-- `amount`
-- `direction`
-- `reason`
-- `created_by`
-- `created_at`
-
-Rule:
-
-- Every adjustment must generate a current account entry and audit.
-- Implemented in SAN-67 (`20261216000000_commission_ledger.sql`): adjustments are immutable,
-  direct DML is revoked, and future SAN-68/69 audited functions will check
-  `commission.adjust` / `commission.settle` / `collector.ledger.adjust`. `amount` is positive
-  `numeric(12,2)` (not `NaN`), the required reason is trimmed, non-blank and at most 1,000
-  characters, and `direction` is `in_favor_of_collector` or `in_favor_of_firefighters`.
-  Optional settlement and payment references are checked to belong to the adjustment's campaign
-  and collector. Readers need `commission.view`, `commission.adjust`, or `commission.settle`.
-
-Types:
-
-- `cash_full_payment`
-- `installment_first`
-- `installment_middle`
-- `installment_last`
-- `custom`
-
 ### collector_ledger_entries
 
 Collector current account ledger.
+
+SAN-190: the legacy `commission_adjustments` table is dropped (`20270139000000_drop_commission_adjustments.sql`; it fails if the table has rows). A manual adjustment (`commission_adjust`) is only a ledger row (`adjustment_in_favor_of_*`) with `settlement_id`, `payment_id`, `reason` and `created_by`; `settlement_corrections` stays immutable through the generic `forbid_update_immutable`.
 
 Suggested fields:
 

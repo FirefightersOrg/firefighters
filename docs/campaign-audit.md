@@ -17,7 +17,7 @@ los snapshots ni sus claves.
   anidado en `previous_value.payment|sale|settlement`.
 - Si el snapshot es un diff sin campaña, se consulta la identidad de `bond`,
   `bond_number`, `commission_rule`, `import_session`, `delivery_note`, `sale`,
-  `payment`, `settlement`, `collector_ledger_entry`, `commission_adjustment` o
+  `payment`, `settlement`, `collector_ledger_entry` o
   `draw`. `draw_roster` y `prize` se resuelven mediante su sorteo.
   Estas identidades y sus vínculos de campaña no se eliminan ni se trasladan.
 - Los números de bono hoy se auditan mediante operaciones sobre bonos o padrones;
