@@ -202,3 +202,22 @@ export function formatRelative(
 	if (Math.abs(days) >= RELATIVE_LIMIT_DAYS) return formatDate(instant, options);
 	return relativeFormatter.format(days, 'day');
 }
+
+/**
+ * A stored document number or tax id for display (SAN-187). The database keeps ONE normalised
+ * value (upper case `[0-9A-Z]`); this is the only place that formats it: 7 or 8 digits are a DNI
+ * with thousands dots (`30.111.222`), 11 digits are a CUIT/CUIL as 2-8-1 (`30-11122233-4`), any
+ * other value (passport, LE/LC, free text) is returned as stored. Null and empty stay null, so it
+ * can sit in a row-to-DTO mapper. Exports use the stored value, not this.
+ */
+export function formatIdentification(value: string | null | undefined): string | null {
+	const stored = value?.trim();
+	if (!stored) return null;
+	if (/^\d{7,8}$/.test(stored)) return stored.replace(/\B(?=(\d{3})+$)/g, '.');
+	if (/^\d{11}$/.test(stored))
+		return `${stored.slice(0, 2)}-${stored.slice(2, 10)}-${stored.slice(10)}`;
+	return stored;
+}
+
+export const formatDocument = formatIdentification;
+export const formatTaxId = formatIdentification;

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buyerDisplayName, buyerIdentification, partySearchTerm } from './parties';
+import {
+	buyerDisplayName,
+	buyerIdentification,
+	isCuitCheckDigitWrong,
+	normalizeIdentification,
+	partySearchTerm
+} from './parties';
 
 describe('parties', () => {
 	it('names buyers by type', () => {
@@ -47,5 +53,49 @@ describe('parties', () => {
 		expect(partySearchTerm('   ')).toBeNull();
 		expect(partySearchTerm(undefined)).toBeNull();
 		expect(partySearchTerm('x'.repeat(150))).toHaveLength(100);
+	});
+});
+
+describe('normalizeIdentification', () => {
+	it.each([
+		['30.111.222', '30111222'],
+		['30111222', '30111222'],
+		[' 30 111 222 ', '30111222'],
+		['30-11122233-4', '30111222334'],
+		['aaa 123.456', 'AAA123456'],
+		['DNI 30.111.222', 'DNI30111222']
+	])('stores %j as %j', (input, expected) => {
+		expect(normalizeIdentification(input)).toBe(expected);
+	});
+
+	it.each([[null], [undefined], [''], ['  '], [' - . /']])('returns null for %j', (input) => {
+		expect(normalizeIdentification(input)).toBeNull();
+	});
+});
+
+describe('isCuitCheckDigitWrong', () => {
+	it('accepts a CUIT with a valid check digit, with or without dashes', () => {
+		expect(isCuitCheckDigitWrong('20-12345678-6')).toBe(false);
+		expect(isCuitCheckDigitWrong('20123456786')).toBe(false);
+		expect(isCuitCheckDigitWrong('30-71234567-1')).toBe(false);
+	});
+
+	it('flags a wrong check digit', () => {
+		expect(isCuitCheckDigitWrong('20-12345678-5')).toBe(true);
+		expect(isCuitCheckDigitWrong('30111222334')).toBe(true);
+	});
+
+	it('flags a remainder of 1, which has no valid digit', () => {
+		// 20-00000001-x: the weighted sum leaves remainder 1, so no digit is valid.
+		for (const digit of '0123456789') {
+			expect(isCuitCheckDigitWrong(`2000000001${digit}`)).toBe(true);
+		}
+	});
+
+	it('only checks values of 11 digits', () => {
+		expect(isCuitCheckDigitWrong('30111222')).toBe(false);
+		expect(isCuitCheckDigitWrong('AAA123456')).toBe(false);
+		expect(isCuitCheckDigitWrong('')).toBe(false);
+		expect(isCuitCheckDigitWrong(null)).toBe(false);
 	});
 });

@@ -107,3 +107,33 @@ export function partySearchTerm(value: string | null | undefined): string | null
 		.slice(0, 100);
 	return cleaned === '' ? null : cleaned;
 }
+
+/**
+ * The stored form of a document number or tax id (SAN-187): upper case, only `[0-9A-Z]` (dots,
+ * dashes and spaces removed), null when nothing is left. Mirrors the SQL function
+ * `public.normalize_identification`; a DNI or CUIT ends up as digits only, letters survive for
+ * passports and old LE/LC numbers.
+ */
+export function normalizeIdentification(value: string | null | undefined): string | null {
+	const stored = (value ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+	return stored === '' ? null : stored;
+}
+
+/**
+ * True when a value that normalises to 11 digits has a wrong CUIT/CUIL check digit (modulo 11,
+ * weights 5-4-3-2-7-6-5-4-3-2). Any other value is not checked and returns false. Only a warning
+ * ("El CUIT parece mal escrito"): the buyer can be saved anyway.
+ */
+export function isCuitCheckDigitWrong(value: string | null | undefined): boolean {
+	const stored = normalizeIdentification(value);
+	if (!stored || !/^\d{11}$/.test(stored)) return false;
+	const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+	const sum = weights.reduce((acc, weight, i) => acc + weight * Number(stored[i]), 0);
+	const remainder = sum % 11;
+	// Remainder 1 has no valid digit (AFIP assigns another prefix): always invalid.
+	if (remainder === 1) return true;
+	const expected = remainder === 0 ? 0 : 11 - remainder;
+	return expected !== Number(stored[10]);
+}
+
+export const CUIT_WARNING = 'El CUIT parece mal escrito. Revisarlo; se puede guardar igual.';

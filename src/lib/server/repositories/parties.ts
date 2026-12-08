@@ -3,12 +3,14 @@ import { BOND_LIST_COLUMNS, mapBondListRow, type BondListEntry, type BondListRow
 import {
 	BUYER_TYPES,
 	COLLECTOR_STATUSES,
+	normalizeIdentification,
 	partySearchTerm,
 	type Buyer,
 	type BuyerType,
 	type Collector,
 	type CollectorStatus
 } from '$lib/domain/parties';
+import { formatIdentification } from '$lib/format';
 import type { RepositoryResult } from './campaigns';
 
 /**
@@ -104,8 +106,8 @@ export function mapBuyerRow(row: BuyerRow): Buyer {
 		firstName: row.first_name,
 		lastName: row.last_name,
 		businessName: row.business_name,
-		documentNumber: row.document_number,
-		taxId: row.tax_id,
+		documentNumber: formatIdentification(row.document_number),
+		taxId: formatIdentification(row.tax_id),
 		phone: row.phone,
 		address: row.address,
 		usualCollectorId: row.usual_collector_id,
@@ -132,10 +134,20 @@ export interface PartyPage<T> {
 }
 
 /** Each word of the search must match one of the columns (case and accent sensitive ILIKE). */
-function wordFilters(search: string | null | undefined, columns: readonly string[]): string[] {
+function wordFilters(
+	search: string | null | undefined,
+	columns: readonly string[],
+	identificationColumns: readonly string[] = []
+): string[] {
 	const term = partySearchTerm(search);
 	if (!term) return [];
-	return term.split(' ').map((word) => columns.map((c) => `${c}.ilike.*${word}*`).join(','));
+	return term.split(' ').map((word) => {
+		const filters = columns.map((c) => `${c}.ilike.*${word}*`);
+		// Identifications are stored normalised ('30111222'), so '30.111.222' searches for '30111222'.
+		const normalized = normalizeIdentification(word);
+		if (normalized) filters.push(...identificationColumns.map((c) => `${c}.ilike.*${normalized}*`));
+		return filters.join(',');
+	});
 }
 
 /** Collectors by name (active first), optionally filtered by status and a search term. */
@@ -364,14 +376,11 @@ export async function listBuyers(
 	let query = supabase.from('buyers').select(BUYER_COLUMNS, { count: 'exact' });
 	if (options.type) query = query.eq('type', options.type);
 	if (options.usualCollectorId) query = query.eq('usual_collector_id', options.usualCollectorId);
-	for (const filter of wordFilters(options.search, [
-		'first_name',
-		'last_name',
-		'business_name',
-		'phone',
-		'document_number',
-		'tax_id'
-	])) {
+	for (const filter of wordFilters(
+		options.search,
+		['first_name', 'last_name', 'business_name', 'phone'],
+		['document_number', 'tax_id']
+	)) {
 		query = query.or(filter);
 	}
 	const { data, error, count } = await query
@@ -457,16 +466,7 @@ export async function countBondsByBuyer(
 	return { data: new Map(rows.map((row) => [row.buyer_id, Number(row.bond_count)])), error: null };
 }
 
-/**
- * Digits only, or null when there are none. Mirrors the generated `*_normalized` columns on
- * `buyers`, so '30.111.222', '30111222' and ' 30 111 222 ' are the same identification.
- */
-export function normalizeIdentification(value: string | null | undefined): string | null {
-	const digits = (value ?? '').replace(/\D/g, '');
-	return digits === '' ? null : digits;
-}
-
-/** Other buyers with the same document number or tax id, compared by digits only (possible duplicates to warn about). */
+/** Other buyers with the same document number or tax id, compared by their stored (normalised) value (possible duplicates to warn about). */
 export async function findBuyersByIdentification(
 	supabase: SupabaseClient,
 	identification: {
@@ -478,8 +478,8 @@ export async function findBuyersByIdentification(
 	const filters: string[] = [];
 	const documentNumber = normalizeIdentification(identification.documentNumber);
 	const taxId = normalizeIdentification(identification.taxId);
-	if (documentNumber) filters.push(`document_number_normalized.eq.${documentNumber}`);
-	if (taxId) filters.push(`tax_id_normalized.eq.${taxId}`);
+	if (documentNumber) filters.push(`document_number.eq.${documentNumber}`);
+	if (taxId) filters.push(`tax_id.eq.${taxId}`);
 	if (filters.length === 0) return { data: [], error: null };
 	let query = supabase.from('buyers').select(BUYER_COLUMNS).or(filters.join(','));
 	if (identification.excludeId) query = query.neq('id', identification.excludeId);
