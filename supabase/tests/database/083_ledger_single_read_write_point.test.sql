@@ -4,7 +4,7 @@
 -- the flag; pg_proc guards fail when a new function reads the ledger without the primitive or inserts around the helper.
 begin;
 set local time zone 'America/Argentina/Buenos_Aires';
-select plan(31);
+select plan(35);
 
 -- Users: 1 admin (actor), 2 collector linked to the collector below (portal reader).
 insert into auth.users(id, email)
@@ -63,17 +63,43 @@ select public.settlement_close(pg_temp.id('settlement'));
 -- A method change after the close (memo annulment + new memo + commission compensation), a manual adjustment that is
 -- annulled afterwards, a manual debit and a settled amount: balance entries, memos, memo annulments and an annulled entry.
 select public.payment_correct_method(pg_temp.id('cash1_payment'), 'transfer', 'was a transfer', 'san189-m1');
+-- The second cash payment changes method too: the cash_settled memo is now fully compensated (status 'compensated').
+select public.payment_correct_method(pg_temp.id('cash2_payment'), 'transfer', 'also a transfer', 'san189-m2');
+insert into ids values ('top', public.collector_ledger_adjust(pg_temp.id('campaign'), pg_temp.id('collector'), 100, 'collector_credit', 'Top-up', 'san189-top'));
+-- A balance entry that is fully compensated by a manual debit (status 'compensated').
+insert into ids values ('comp', public.collector_ledger_adjust(pg_temp.id('campaign'), pg_temp.id('collector'), 4, 'collector_credit', 'Compensated', 'san189-comp'));
+select public.collector_ledger_adjust(pg_temp.id('campaign'), pg_temp.id('collector'), 4, 'collector_debit', 'Offset', 'san189-comp2', pg_temp.id('comp'));
 insert into ids values ('adj', public.collector_ledger_adjust(pg_temp.id('campaign'), pg_temp.id('collector'), 7, 'collector_credit', 'Bonus', 'san189-adj'));
 insert into ids values ('wrong', public.collector_ledger_adjust(pg_temp.id('campaign'), pg_temp.id('collector'), 500, 'collector_credit', 'Wrong', 'san189-wrong'));
 select public.collector_ledger_annul_entry(pg_temp.id('wrong'), 'typo', 'san189-annul');
 select public.collector_ledger_adjust(pg_temp.id('campaign'), pg_temp.id('collector'), 2.50, 'collector_debit', 'Fine', 'san189-fine');
 select public.commission_settle(pg_temp.id('campaign'), pg_temp.id('collector'), 1, 'part payout', 'san189-settle');
 
+-- An open settlement with a pending payment (no ledger entry yet) for the settlement_totals cross-check.
+do $$
+declare b uuid; s uuid; pp uuid; i uuid;
+begin
+  insert into public.bonds(campaign_id, kind, origin, commercial_unit_count, total_value, commercial_status)
+  values (pg_temp.id('campaign'), 'simple', 'printed', 1, 100, 'available') returning id into b;
+  insert into public.sales(campaign_id, bond_id, buyer_id, collector_id, payment_mode, total_amount, created_by)
+  values (pg_temp.id('campaign'), b, pg_temp.id('buyer'), pg_temp.id('collector'), 'full_payment', 100,
+    'b8300000-0000-0000-0000-000000000001') returning id into s;
+  insert into public.payment_plans(sale_id, installment_count, total_amount) values (s, 1, 100) returning id into pp;
+  insert into public.installments(payment_plan_id, installment_number, due_date, amount)
+  values (pp, 1, current_date - 1, 100) returning id into i;
+  insert into ids values ('settlement2', public.settlement_open(pg_temp.id('campaign'), pg_temp.id('collector')));
+  perform public.settlement_add_payment(pg_temp.id('settlement2'), s, 100, 'cash',
+    jsonb_build_array(jsonb_build_object('installment_id', i, 'amount_applied', 100)));
+end $$;
+
 -- 1. The dataset exercises every kind of entry ------------------------------------------------------------------
 select ok((select count(*) from public.collector_ledger_entries where collector_id = pg_temp.id('collector') and not affects_balance and entry_type <> 'annulment') >= 3
-      and (select count(*) from public.collector_ledger_entries where collector_id = pg_temp.id('collector') and not affects_balance and entry_type = 'annulment') = 1
+      and (select count(*) from public.collector_ledger_entries where collector_id = pg_temp.id('collector') and not affects_balance and entry_type = 'annulment') = 2
       and (select count(*) from public.collector_ledger_entries where collector_id = pg_temp.id('collector') and status = 'annulled') = 1,
   'the dataset has memo entries, a memo annulment and an annulled entry');
+select ok((select count(*) from public.collector_ledger_entries where collector_id = pg_temp.id('collector') and status = 'compensated' and not affects_balance) = 1
+      and (select count(*) from public.collector_ledger_entries where collector_id = pg_temp.id('collector') and status = 'compensated' and affects_balance) >= 1,
+  'a reference entry and a balance entry are compensated (they keep counting, offset by their compensations)');
 select isnt((select sum(case when direction = 'collector_credit' then amount else -amount end) from public.collector_ledger_entries where collector_id = pg_temp.id('collector')),
   public.collector_ledger_balance(pg_temp.id('campaign'), pg_temp.id('collector')),
   'a naive sum of every entry is NOT the balance (so the readers have something to filter)');
@@ -97,6 +123,10 @@ select is((select credit_total::numeric - debit_total::numeric from public.repor
   (select balance from expected), 'report_collector_accounts credit_total - debit_total = the oracle');
 select is((select collector_credit_balance from public.settlement_totals(pg_temp.id('settlement'))),
   (select balance from expected), 'settlement_totals.collector_credit_balance (no pending payments) = the oracle');
+select is((select collector_credit_balance from public.settlement_totals(pg_temp.id('settlement2'))),
+  (select balance from expected) + (select commission_amount - commission_paid_amount from public.settlement_totals(pg_temp.id('settlement2'))),
+  'settlement_totals of an open settlement = the oracle + generated - paid');
+select ok((select commission_amount > 0 from public.settlement_totals(pg_temp.id('settlement2'))), 'the pending payment generates commission');
 select throws_ok(format('select public.commission_settle(%L, %L, %s, ''too much'')', pg_temp.id('campaign'), pg_temp.id('collector'), (select balance from expected) + 0.01),
   '22023', 'amount cannot exceed current collector balance', 'commission_settle compares against the same balance');
 select pg_temp.act(2);
@@ -174,16 +204,26 @@ select is((select coalesce(string_agg(p.proname, ', ' order by p.proname), '') f
                'commission_ledger_forbid_delete',               -- trigger: no deletes
                'ledger_compensation_target',                    -- the entry a compensation offsets
                'ledger_insert_entry',                           -- the write point
-               'settlement_corrections_guard_insert',           -- trigger of settlement corrections
-               'sale_apply_correction', 'payment_apply_correction', 'settlement_correct'
+               'settlement_corrections_guard_insert'            -- trigger of settlement corrections
              )), '',
   'every function that reads the ledger uses ledger_signed_amount, or is in the explicit exceptions list');
--- Nobody writes the filter by hand any more.
+-- Nobody writes the filter by hand any more: after removing the primitive's calls and the ordering key
+-- (`case when affects_balance then 0 else 1 end`), a function may not use affects_balance as a condition
+-- (not / and / or / where / when / if, `= x`, `is true`, `<> x`). Only the primitive and the insert guard do.
+create function pg_temp.hand_written(src text) returns boolean language sql immutable as $$
+  select regexp_replace(regexp_replace(src, 'ledger_signed_amount\s*\([^)]*\)', '', 'gi'),
+           'case\s+when\s+(\w+\.)?affects_balance\s+then\s+0\s+else\s+1\s+end', '', 'gi')
+    ~* '(\m(not|and|or|where|when|if|elsif)\s+(\w+\.)?\w*affects_balance\M)|(\maffects_balance\s*(=|<>|!=|is\M))|(=\s*(\w+\.)?affects_balance\M)'
+$$;
 select is((select coalesce(string_agg(p.proname, ', ' order by p.proname), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-           where n.nspname = 'public' and p.prokind = 'f'
-             and p.prosrc ~* '(\mnot|\mand|\mor|\mwhere)\s+(\w+\.)?(p_)?affects_balance\M'
+           where n.nspname = 'public' and p.prokind = 'f' and pg_temp.hand_written(p.prosrc)
              and p.proname not in ('ledger_signed_amount', 'collector_ledger_entries_guard_insert')), '',
-  'no function filters on affects_balance by hand (only the primitive and the insert guard)');
+  'no function uses affects_balance as a condition by hand (only the primitive and the insert guard)');
+-- And no function that sums the primitive also filters by hand (no exceptions).
+select is((select coalesce(string_agg(p.proname, ', ' order by p.proname), '') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.prokind = 'f' and p.prosrc ~* 'ledger_signed_amount'
+             and p.proname <> 'ledger_signed_amount' and pg_temp.hand_written(p.prosrc)), '',
+  'a function that uses the primitive never filters affects_balance by hand as well');
 select hasnt_function('public', 'portal_ledger_affects_balance_expr', 'the portal pg_attribute shim is gone');
 select is((select count(*)::int from pg_proc p where p.proname = 'portal_my_ledger_summary' and p.proargnames::text ~ 'other_movements'), 0,
   'the dead other_movements bucket is gone');

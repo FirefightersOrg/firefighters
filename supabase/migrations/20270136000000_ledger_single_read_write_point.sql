@@ -55,8 +55,7 @@ begin
   elsif p_entry_type = 'annulment' and p_original_entry_id is not null then
     select e.affects_balance into v_affects from public.collector_ledger_entries e where e.id = p_original_entry_id;
     if v_affects is null then
-      raise exception 'the compensated entry must belong to the same campaign and collector'
-        using errcode = 'check_violation';
+      raise exception 'original ledger entry not found' using errcode = 'check_violation';
     end if;
   else
     v_affects := true;

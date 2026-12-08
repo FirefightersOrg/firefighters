@@ -174,7 +174,7 @@ export function ledgerSheet(entries: readonly LedgerSheetEntry[]): LedgerSheet {
 			continue;
 		}
 		const key = `${entry.entryType}|${entry.direction}`;
-		totals.set(key, (totals.get(key) ?? 0) + cents(entry.amount));
+		totals.set(key, (totals.get(key) ?? 0) + Math.abs(ledgerSignedCents(entry)));
 	}
 	const rank = (type: string) =>
 		SHEET_ORDER.includes(type) ? SHEET_ORDER.indexOf(type) : SHEET_ORDER.length;
