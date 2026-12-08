@@ -13,6 +13,10 @@
 --      belongs to a single session is guaranteed by import_session_items_guard_write instead.
 --      A bond's session is `select distinct import_session_id from import_session_items where
 --      created_bond_id = <bond>`; the rollback walks `distinct created_bond_id` of the session's items.
+--      The protections of the dropped guard (a bond created by an import starts `available`; its
+--      session must be `validated`) are now implied: only import_session_confirm creates linked
+--      bonds (it inserts them `available`, inside a validated session) and the item guard only
+--      accepts a link while the session is `validated`.
 --   5. Every reader of removed_at / bonds.import_session_id is rewritten from its latest definition.
 
 -- ---------------------------------------------------------------------------
@@ -73,15 +77,16 @@ from public.import_sessions s
 where s.id = i.import_session_id;
 alter table public.import_session_items alter column campaign_id set not null;
 
-update public.import_session_items
-set status = 'removed', error_code = null, error_message = null
-where removed_at is not null;
-
+-- Old CHECKs go first: the backfill below would violate them.
 alter table public.import_session_items
   drop constraint import_session_items_status_check,
   drop constraint import_session_items_error_consistent,
   drop constraint import_session_items_bond_when_accepted,
   drop constraint import_session_items_created_bond_fkey;
+
+update public.import_session_items
+set status = 'removed', error_code = null, error_message = null
+where removed_at is not null;
 
 alter table public.import_session_items
   add constraint import_session_items_status_check
@@ -116,6 +121,13 @@ create index import_session_items_created_bond_idx
   on public.import_session_items (created_bond_id) where created_bond_id is not null;
 
 -- Sessions: rolled_back status, validated_by.
+-- Old CHECKs go first: the backfills below would violate them.
+alter table public.import_sessions
+  drop constraint import_sessions_status_check,
+  drop constraint import_sessions_validated_consistent,
+  drop constraint import_sessions_confirmation_consistent,
+  drop constraint import_sessions_rollback_consistent;
+
 update public.import_sessions set status = 'rolled_back' where rolled_back_at is not null;
 
 alter table public.import_sessions add column validated_by uuid
@@ -133,12 +145,6 @@ set validated_by = coalesce(
   s.created_by)
 where s.validated_at is not null;
 create index import_sessions_validated_by_idx on public.import_sessions (validated_by);
-
-alter table public.import_sessions
-  drop constraint import_sessions_status_check,
-  drop constraint import_sessions_validated_consistent,
-  drop constraint import_sessions_confirmation_consistent,
-  drop constraint import_sessions_rollback_consistent;
 
 alter table public.import_sessions
   add constraint import_sessions_status_check

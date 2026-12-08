@@ -298,7 +298,7 @@
 					{#if column.key === 'rowNumber'}
 						<span class="tabular-nums {removed ? 'text-muted' : ''}">{row.rowNumber}</span>
 					{:else if column.key === 'status'}
-						<StatusBadge kind="importItem" status={removed ? 'removed' : row.status} />
+						<StatusBadge kind="importItem" status={row.status} />
 					{:else if column.key === 'type'}
 						{row.itemType ? TYPE_LABELS[row.itemType] : '—'}
 					{:else if column.key === 'pata'}

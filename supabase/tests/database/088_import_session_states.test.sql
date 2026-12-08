@@ -1,7 +1,7 @@
 -- SAN-193: rolled_back and removed are real statuses, validated_by is recorded, and a bond's
 -- import is found through the items (distinct created_bond_id).
 begin;
-select plan(23);
+select plan(27);
 
 -- auth ids / profiles: ...01 admin, ...02 operator
 insert into auth.users (id, email)
@@ -172,6 +172,27 @@ select is(
   (select count(*)::int from public.import_session_items where (status = 'removed') <> (removed_at is not null)),
   0, 'removed_at matches the removed status on every item'
 );
+-- The CHECK pairs themselves (write guards paused so only the constraints answer).
+alter table public.import_sessions disable trigger import_sessions_guard_write;
+alter table public.import_session_items disable trigger import_session_items_guard_write;
+select throws_ok(
+  $$update public.import_sessions set validated_by = null where id = pg_temp.id('s1')$$,
+  '23514', null, 'validated_at set with validated_by null is rejected'
+);
+select throws_ok(
+  $$update public.import_sessions set rollback_reason = null where id = pg_temp.id('s1')$$,
+  '23514', null, 'rolled_back without a reason is rejected'
+);
+select throws_ok(
+  $$update public.import_session_items set removed_at = null where id = pg_temp.id('i-removed')$$,
+  '23514', null, 'removed without removed_at is rejected'
+);
+select throws_ok(
+  $$update public.import_session_items set error_code = 'missing_type' where id = pg_temp.id('i-removed')$$,
+  '23514', null, 'removed with an error_code still set is rejected'
+);
+alter table public.import_sessions enable trigger import_sessions_guard_write;
+alter table public.import_session_items enable trigger import_session_items_guard_write;
 select col_is_null('public', 'import_sessions', 'failed_by', 'failed_by stays optional (system failures)');
 
 select * from finish();

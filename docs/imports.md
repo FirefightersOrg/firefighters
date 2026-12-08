@@ -190,7 +190,7 @@ Schema: `20261123000000_campaign_barcode_pattern.sql`, `20261124000000_import_se
   same way instead of a raw 23505. Otherwise it creates every bond in one transaction, returns the
   summary with `confirmed: true`, `bonds_created` and `numbers_created`, and audits
   `import.confirm` (source, file name, counts and summary) plus one `bond.create` per bond (with
-  `import_session_id`), so the bond record shows how it was loaded.
+  `import_session_id` in the audit snapshot); the bond itself has no import column, so the audit entry and the link from the items (`created_bond_id`) are what show which import created it.
 - **Rollback (SAN-47).** `import_session_rollback(session_id, reason, request_id)` annuls the
   import's `available` bonds (found through `distinct created_bond_id` of its items) (`bond.annul`, admin only, reason required, campaign `draft` or
   `active`), which frees their numbers and codes, and then moves the session `confirmed -> rolled_back`
