@@ -133,6 +133,8 @@ Rules:
 - Financial status is calculated from installments and confirmed payments.
 - It must not replace the commercial status.
 - A bond can be `sold` and `overdue` at the same time.
+- «Overdue» installments are computed (pending and past due, SAN-194), not stored; the bond's `overdue` here is the
+  financial status of the bond.
 - Financial status precedence is: annulled sale/plan, uncollectible mark, fully paid non-annulled
   installments, overdue unpaid installment, no applied payment, up to date, then partial payments.
 - `uncollectible` is set only by hand (SAN-106): `sale_mark_uncollectible` (admin or treasurer,
@@ -156,13 +158,11 @@ settlement close. The collector has no edit, annulment or correction transition.
 
 ## Installment
 
-States:
+Stored states (SAN-194: only facts):
 
 ```txt
 pending
 paid
-paid_advance
-overdue
 annulled
 ```
 
@@ -170,17 +170,26 @@ Transitions:
 
 ```txt
 pending -> paid
-pending -> paid_advance
-pending -> overdue
-overdue -> paid
 paid -> annulled
-paid_advance -> annulled
+paid -> pending   (only through a payment correction: annulment or reassociation)
 ```
+
+Computed values (never stored; every reader uses the helpers `installment_is_overdue`,
+`installment_is_advance` and `installment_display_status` in SQL and `src/lib/domain/installment-state.ts`
+in TypeScript):
+
+- **Vencida (overdue):** `pending` and `due_date` before today in Buenos Aires. A due date equal to today is not overdue.
+- **Pagada por adelantado (paid in advance):** `paid` and the `payment_date` of its last confirmed applied
+  payment is before its `due_date`.
 
 Rules:
 
 - An installment paid by mistake is not deleted; the associated payment is annulled.
-- The overdue state can be calculated based on due date and confirmed payments.
+- Only `installment_recompute_status` writes `installments.status`. It sums the applications of CONFIRMED
+  payments: at least the installment amount is `paid`, otherwise `pending`; `annulled` stays. `settlement_close`
+  and `payment_apply_correction` call it, so a payment waiting in an open settlement changes nothing until the
+  close, and a partial payment leaves the installment `pending`.
+- A pgTAP guard fails when any other function updates `installments`.
 
 ## Payment
 
