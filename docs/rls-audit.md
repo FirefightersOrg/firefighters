@@ -81,7 +81,7 @@ The collector role reads rows through policies of the form `global permission OR
 
 ## Mi cuenta corriente (SAN-146)
 
-`portal_my_ledger_summary` and `portal_my_ledger` (SECURITY DEFINER, empty search_path, `authenticated` only) read the ledger of the caller's own collector, resolved from the session; they take no collector id, need `collector.ledger.view_own`, and return no reasons or notes. Reference entries (`affects_balance = false`, #130) are listed but never counted; the functions detect the column at run time. pgTAP `066_portal_my_ledger`.
+`portal_my_ledger_summary` and `portal_my_ledger` (SECURITY DEFINER, empty search_path, `authenticated` only) read the ledger of the caller's own collector, resolved from the session; they take no collector id, need `collector.ledger.view_own`, and return no reasons or notes. Reference entries (`affects_balance = false`, #130) are listed but never counted (static SQL over `ledger_signed_amount`, SAN-189; the run-time column detection was removed). `ledger_signed_amount` and `ledger_insert_entry` are internal: no API role can execute them. pgTAP `066_portal_my_ledger`, `083_ledger_single_read_write_point`.
 
 ### SAN-177: pending collector sales
 

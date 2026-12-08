@@ -123,11 +123,11 @@ describe('ledgerSheet', () => {
 		const sheet = ledgerSheet([
 			entry('commission_generated', 'collector_credit', 100),
 			entry('adjustment_in_favor_of_firefighters', 'collector_debit', 40, { status: 'annulled' }),
-			entry('cash_settled', 'collector_debit', 900, { affectsBalance: false }),
-			entry('transfer_received_by_firefighters', 'collector_debit', 300, {
+			entry('cash_settled', 'collector_credit', 900, { affectsBalance: false }),
+			entry('transfer_received_by_firefighters', 'collector_credit', 300, {
 				affectsBalance: false
 			}),
-			entry('cash_settled', 'collector_debit', 100, { affectsBalance: false }),
+			entry('cash_settled', 'collector_credit', 100, { affectsBalance: false }),
 			entry('commission_settled', 'collector_debit', 30, { status: 'compensated' })
 		]);
 		expect(sheet.rows).toEqual([
@@ -138,6 +138,28 @@ describe('ledgerSheet', () => {
 		expect(sheet.secondary).toEqual([
 			{ label: 'Efectivo rendido', value: '1000.00' },
 			{ label: 'Transferencias recibidas por Bomberos', value: '300.00' }
+		]);
+	});
+
+	it('nets a reference annulment by direction instead of adding it (SAN-189)', () => {
+		// A payment method change after the close: the old memo is offset by a debit `annulment`
+		// that does not affect the balance, and the new memo is recorded.
+		const sheet = ledgerSheet([
+			entry('commission_generated', 'collector_credit', 100),
+			entry('cash_settled', 'collector_credit', 1000, { affectsBalance: false }),
+			entry('annulment', 'collector_debit', 400, { affectsBalance: false }),
+			entry('transfer_received_by_firefighters', 'collector_credit', 400, {
+				affectsBalance: false
+			})
+		]);
+		expect(sheet.rows).toEqual([
+			{ label: 'Comisiones generadas', value: '100.00', kind: 'line' },
+			{ label: 'Saldo a favor del cobrador', value: '100.00', kind: 'lead' }
+		]);
+		expect(sheet.secondary).toEqual([
+			{ label: 'Anulaciones', value: '-400.00' },
+			{ label: 'Efectivo rendido', value: '1000.00' },
+			{ label: 'Transferencias recibidas por Bomberos', value: '400.00' }
 		]);
 	});
 

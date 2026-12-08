@@ -650,6 +650,10 @@ Rule:
   which every balance leaves out) and `original_entry_id` (the entry a compensation offsets: same
   campaign and collector, opposite direction, never more than what is left of it). See
   `docs/commissions.md`.
+- SAN-189 (`20270136000000_ledger_single_read_write_point.sql`): `ledger_signed_amount(...)` is the
+  single read primitive for balances and `ledger_insert_entry(...)` the single (internal) write
+  point that computes `affects_balance`. Removed: `portal_ledger_affects_balance_expr()` and the
+  `other_movements` column of `portal_my_ledger_summary`.
 
 ### draws
 

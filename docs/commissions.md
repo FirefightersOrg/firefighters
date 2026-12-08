@@ -217,6 +217,24 @@ Migration `20270113000000_ledger_memo_entries.sql` (Proposal A, approved in #50 
   `report_collector_accounts` (its `entry_count` still counts the reference rows, which are rows of
   the account). Within one instant the running balance lists balance entries first, so the
   reference rows of a close show the balance after it.
+- **One read point, one write point (SAN-189,
+  `20270136000000_ledger_single_read_write_point.sql`).** `public.ledger_signed_amount(status,
+direction, amount, affects_balance)` is the only definition of what counts in a balance (0 for an
+  annulled or reference entry, `+amount` for a credit, `-amount` for a debit); every SQL reader sums
+  it (`collector_ledger_balance`, `commission_settle`, `settlement_totals`, `report_collector_accounts`,
+  `collector_ledger_entries_with_balance`, `report_collector_ledger`, `portal_my_ledger*`,
+  `scripts/reconcile-backup.sql`), and TypeScript reads the values SQL computed, except
+  `ledgerSignedCents` in `src/lib/domain/ledger.ts` (its single mirror, used by `calculateLedgerBalance` and
+  `ledgerSheet`). New readers MUST sum the primitive. `public.ledger_insert_entry(campaign, collector,
+entry_type, direction, amount, created_by, [settlement, payment, corrects_sale, reason, original_entry,
+occurred_at])` is the only insert into `collector_ledger_entries`: internal (SECURITY DEFINER, no grant to
+  any API role), it computes `affects_balance` (false for `cash_settled` / `transfer_received_by_firefighters`;
+  for an `annulment` with an original entry, the original's flag; true otherwise) and nobody passes it.
+  The caller keeps the permission check, the collector advisory lock and the audit row. A reference
+  annulment must pass the memo it offsets (`ledger_compensation_target`). The CHECK and the guard
+  trigger stay as a safety net. pgTAP `083_ledger_single_read_write_point` compares every reader on one
+  dataset and walks `pg_proc`: a function that reads the ledger without the primitive, filters on
+  `affects_balance` by hand or inserts around the helper fails the test (explicit exceptions list).
 - **Method corrections on a closed settlement** (SAN-110) post an `annulment` reference entry that
   compensates the old method's reference entry and a new reference entry for the new method, so the
   reference entries of a settlement always add up to its `total_cash` / `total_transfer`.

@@ -51,9 +51,9 @@ does not belong to the campaign of the URL also answers 404.
   reason through `adjustment_reason`. Annulment reasons, staff identities and other internal notes stay hidden.
 - **Draft visibility (SAN-155):** a collection in `draft` reads "Enviado" and one pending in an open settlement
   reads "En rendición" (map in `src/lib/portal/labels.ts`). The amount columns keep "Pendiente de rendición".
-- **`affects_balance` compatibility (SAN-107, #130):** `portal_my_ledger_summary` and `portal_my_ledger` detect
-  the `affects_balance` column at run time (`portal_ledger_affects_balance_expr`). The column now exists; replacing
-  the legacy compatibility helper with a plain reference remains a technical follow-up.
+- **`affects_balance` (SAN-107, #130; SAN-189):** `portal_my_ledger_summary` and `portal_my_ledger` are static SQL
+  over `ledger_signed_amount`. The run-time shim `portal_ledger_affects_balance_expr` and the always-zero
+  `other_movements` bucket were removed (`20270136000000_ledger_single_read_write_point.sql`).
 - The corrected sale used for the "no longer active" denial goes through the audited buyer correction
   (`sale_correct_buyer`): there is no direct annul path for a sale, and `service_role` has no table grants
   on `sales`.
