@@ -280,9 +280,10 @@ describe('import staging (local Supabase)', () => {
 			'validated'
 		);
 		const { count } = await operator.client
-			.from('bonds')
+			.from('import_session_items')
 			.select('id', { count: 'exact', head: true })
-			.eq('import_session_id', staged.sessionId);
+			.eq('import_session_id', staged.sessionId)
+			.not('created_bond_id', 'is', null);
 		expect(count).toBe(0);
 		const after = (await listBondNumbersByCampaign(operator.client, campaignId)).data ?? [];
 		expect(after.map((n) => n.numberValue)).toEqual([100, 4971]);

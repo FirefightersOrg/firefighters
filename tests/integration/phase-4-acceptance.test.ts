@@ -233,10 +233,15 @@ async function items(sessionId: string) {
 	return data ?? [];
 }
 async function bonds(sessionId: string) {
-	const { data, error } = await serviceClient
-		.from('bonds')
-		.select('*')
-		.eq('import_session_id', sessionId);
+	// A session's bonds are the distinct bonds of its items (a pata's rows share one bond).
+	const { data: linked } = await serviceClient
+		.from('import_session_items')
+		.select('created_bond_id')
+		.eq('import_session_id', sessionId)
+		.not('created_bond_id', 'is', null);
+	const ids = [...new Set((linked ?? []).map((i) => i.created_bond_id as string))];
+	if (ids.length === 0) return [];
+	const { data, error } = await serviceClient.from('bonds').select('*').in('id', ids);
 	expect(error).toBeNull();
 	return data ?? [];
 }
@@ -395,7 +400,7 @@ describe('Phase 4 end-to-end acceptance (local Supabase)', () => {
 			const id = sessionIdOf(result.redirect);
 			const page = await preview(operator, id);
 			const db = await items(id);
-			const live = db.filter((x) => !x.removed_at);
+			const live = db.filter((x) => x.status !== 'removed');
 			expect(page.summary.liveItems).toBe(live.length);
 			expect(page.summary.simpleItems).toBe(live.filter((x) => x.item_type === 'simple').length);
 			expect(page.summary.pataGroups).toBe(
