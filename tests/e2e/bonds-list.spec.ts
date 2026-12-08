@@ -28,7 +28,9 @@ let collector: string;
 test.describe.serial('bonds list and bond search', () => {
 	test.beforeAll(async ({ browser }) => {
 		test.setTimeout(180_000);
-		const run = runId();
+		// Letters only: the rows are found by bond number (`hasText: 520`) and the search matches names
+		// too, so digits in the collector or buyer name could collide with a bond number.
+		const run = runId().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
 		collector = `Cobrador ${run}`;
 		admin = await browser.newContext({ baseURL, locale: 'es-AR' });
 		const page = await admin.newPage();
@@ -77,7 +79,8 @@ test.describe.serial('bonds list and bond search', () => {
 
 	test('the collector record links to the list of that collector’s bonds', async () => {
 		const page = await admin.newPage();
-		await open(page, `/campaigns/${campaignId}/collectors`);
+		// Collectors are global and paginated: search for this run's one instead of hoping it is on page 1.
+		await open(page, `/campaigns/${campaignId}/collectors?q=${encodeURIComponent(collector)}`);
 		await page.getByRole('link', { name: collector }).first().click();
 		await page.getByRole('link', { name: 'Ver todos sus bonos' }).click();
 		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/bonds\\?collector=${UUID}$`));
