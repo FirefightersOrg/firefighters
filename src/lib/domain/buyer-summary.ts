@@ -115,9 +115,7 @@ export function buyerSummary(input: BuyerSummaryInput): BuyerSummary {
 			active,
 			terms: `Lo compró el ${formatDate(sale.soldAt)}${mode}, por ${formatMoney(sale.totalAmount)}.`,
 			debt: !active
-				? sale.status === 'annulled'
-					? 'La venta fue anulada: no se cobra.'
-					: 'La venta fue reemplazada por una corrección: no se cobra.'
+				? 'La venta fue anulada: no se cobra.'
 				: sale.installments && rows.length > 0
 					? debtSentence(rows, uncollectible)
 					: null,

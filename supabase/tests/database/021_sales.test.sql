@@ -229,18 +229,18 @@ select throws_ok(
   '23001', null, 'a sale''s collector never changes'
 );
 select lives_ok(
-  $$update public.sales set status = 'corrected' where id = pg_temp.id('s2')$$,
-  'sale active -> corrected'
+  $$update public.sales set status = 'annulled' where id = pg_temp.id('s2')$$,
+  'sale active -> annulled'
 );
 select throws_ok(
   $$update public.sales set status = 'active' where id = pg_temp.id('s2')$$,
-  '23514', null, 'a corrected sale is final'
+  '23514', null, 'an annulled sale is final'
 );
 select lives_ok(
   $$insert into public.sales (campaign_id, bond_id, buyer_id, collector_id, payment_mode, total_amount, created_by)
     values (pg_temp.id('c'), pg_temp.id('b2'), pg_temp.id('buyer'), pg_temp.id('beto'), 'full_payment', 60000,
       'b6210000-0000-0000-0000-000000000001')$$,
-  'once corrected, the bond can have a new active sale'
+  'once annulled, the bond can have a new active sale'
 );
 select throws_ok(
   $$update public.payment_plans set status = 'paused' where id = pg_temp.id('p1')$$,

@@ -73,11 +73,7 @@ export function saleSummary(input: SaleSummaryInput): SaleSummary {
 		]);
 	if (!active)
 		sentences.push([
-			text(
-				input.status === 'annulled'
-					? 'La venta fue anulada: no se cobra.'
-					: 'La venta fue reemplazada por una corrección: no se cobra.'
-			)
+			text('La venta fue anulada: no se cobra.')
 		]);
 	else if (rows.length > 0) sentences.push([text(debtSentence(rows, input.uncollectible))]);
 

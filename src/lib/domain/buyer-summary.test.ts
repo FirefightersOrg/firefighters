@@ -170,11 +170,6 @@ describe('buyerSummary', () => {
 		]);
 		expect(annulled.sales[1].debt).toBe('La venta fue anulada: no se cobra.');
 		expect(annulled.debtCents).toBe(2_000_000);
-		const corrected = buyerSummary(input([sale({ status: 'corrected' })]));
-		expect(corrected.sales[0].debt).toBe(
-			'La venta fue reemplazada por una corrección: no se cobra.'
-		);
-		expect(text(corrected)).toBe('Ada Lovelace no compró bonos en esta campaña.');
 	});
 
 	it('counts apart a sale given up as uncollectible', () => {

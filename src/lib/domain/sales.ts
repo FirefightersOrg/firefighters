@@ -15,14 +15,16 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
 	installments: 'En cuotas'
 };
 
-/** `corrected`: replaced by a new active sale (Phase 10). At most one active sale per bond. */
-export const SALE_STATUSES = ['active', 'annulled', 'corrected', 'pending', 'rejected'] as const;
+/**
+ * At most one active sale per bond. A correction edits the sale in place and leaves it `active`.
+ * `annulled` is reserved for a future audited annulment: no flow writes it yet.
+ */
+export const SALE_STATUSES = ['active', 'annulled', 'pending', 'rejected'] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
 	active: 'Activa',
 	annulled: 'Anulada',
-	corrected: 'Corregida',
 	pending: 'Pendiente de confirmación',
 	rejected: 'Rechazada'
 };

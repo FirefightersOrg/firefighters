@@ -423,15 +423,20 @@ Constraints:
 
 Rules (SAN-58, `20261205000000_sales.sql`):
 
-- A bond has at most one `active` or `pending` sale (`sales.status`: `active`, `annulled`, `corrected`,
-  `pending`, `rejected`; SAN-177). Pending reserves custody while the bond stays delivered; a
+- A bond has at most one `active` or `pending` sale (`sales.status`: `active`, `annulled`,
+  `pending`, `rejected`; SAN-177, SAN-195). Pending reserves custody while the bond stays delivered; a
   sale's bond belongs to the sale's campaign. `payment_mode` is `full_payment` (a one-installment
   plan) or `installments`. A sale has at most one `active` payment plan (1 to 120 installments).
 - Staff sales start `active`; collector submissions start `pending` and may become `active` or
   `rejected` through an audited staff review. Plans start `active`, installments `pending`.
   After confirmation only the existing audited correction/status paths apply: sale
-  `active -> annulled | corrected`, plan `active -> annulled`, installments as in
+  `active -> annulled` (reserved: no flow annuls a sale yet), plan `active -> annulled`, installments as in
   `docs/state-machines.md` "Installment". Amounts, dates and parties never change.
+  Buyer and collector corrections edit the sale in place and leave it `active`; the change lives in
+  the audit. There is no `corrected` sale status (removed in SAN-195: nothing wrote it).
+- The uncollectible mark (`uncollectible_at/_by/_reason`) exists only on `active` sales
+  (`sales_uncollectible_active_check`, SAN-195). Corrections keep it. A future annulment must clear
+  it in the same audited operation, leaving the previous mark in the audit `old_value`.
 - Nothing is deleted. Writes go through audited functions (`sale.create`, SAN-59; `sale.correct`,
   Phase 10). Readers: `bond.view`, `sale.create`, `sale.correct`, and a collector's own login for
   its sales.
