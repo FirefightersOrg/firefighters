@@ -230,13 +230,13 @@ Fields:
 - `annulled_at`, `annulled_by` (profile), `annul_reason`: set together, only when `annulled` (CHECK `bonds_annulment_consistent`)
 - `annulled_from_status`: the status the bond was annulled from (`available` or `sold`). Set by the database when the bond is annulled (callers cannot set it), present only when `annulled` (same CHECK), immutable afterwards (`23001`). Decides whether the bond's numbers can be released (see `bond_numbers`)
 - `created_by` (profile, nullable for system/import actions), `created_at`, `updated_at` (set by the database)
-- `import_session_id` (SAN-44, nullable): the import session that created the bond (null for manual entry). Composite FK `(import_session_id, campaign_id)` to `import_sessions (id, campaign_id)`, so the session belongs to the bond's campaign. Set only on insert, and only while the session is `validated` (`55000` otherwise); immutable (`23001`, trigger `bonds_guard_write_import_session`). The rollback of an import (SAN-47) finds its bonds through it.
+- A bond has no import column (SAN-193 dropped `import_session_id`, its composite FK, unique key, index and the `bonds_guard_write_import_session` guard). The import that created a bond is found through `import_session_items.created_bond_id`; the rollback of an import (SAN-47) finds its bonds through the distinct `created_bond_id` of its items.
 
 Rules (constraints and the `bonds_guard_write` trigger, for every role):
 
 - A simple bond is always `printed` and has `commercial_unit_count = 1`. A pata has `commercial_unit_count = N >= 2` (its number of base numbers) and is `printed` or `manual_grouping`.
 - `total_value = campaigns.simple_bond_value * commercial_unit_count`, checked on insert (`23514`). The rules it depends on are frozen once the campaign has bonds.
-- Bonds are created only while the campaign is `draft` or `active` (`55000` otherwise), in `available` (manual entry of simple bonds and printed patas, and every bond created by an import), with `financial_status_snapshot = no_payments`. A bond with `import_session_id` cannot start in `created` (`23514`): `created` is reserved for future phases, not for imports.
+- Bonds are created only while the campaign is `draft` or `active` (`55000` otherwise), in `available` (manual entry of simple bonds and printed patas, and every bond created by an import), with `financial_status_snapshot = no_payments`. Imported bonds are never created in `created` (reserved for future phases): only `import_session_confirm` creates them, always `available`.
 - `commercial_status` changes follow `docs/state-machines.md` (Bond), including `available -> annulled` for a bond loaded by mistake (`23514` otherwise). `annulled_at` and `annulled_from_status` are set by the database.
 - `id`, `campaign_id`, `kind`, `origin`, `commercial_unit_count`, `total_value`, `created_at`, `created_by` never change (`23001`).
 - `annulled` and `closed` bonds are immutable except for `financial_status_snapshot` (`55000`).
@@ -994,22 +994,22 @@ Bond loads by barcode scan or file (CSV / Excel). Implemented in `20261124000000
 
 Fields:
 
-- `id`, `campaign_id` (FK `campaigns`, `on delete restrict`; unique `(id, campaign_id)` is the target of `bonds.import_session_id`)
+- `id`, `campaign_id` (FK `campaigns`, `on delete restrict`; unique `(id, campaign_id)` is the target of `import_session_items`' composite FK)
 - `source_type`: `barcode_scan`, `csv_file`, `excel_file` (`legacy_system_export` is post-MVP)
-- `status`: `draft` (default), `validated`, `confirmed`, `cancelled`, `failed`
+- `status`: `draft` (default), `validated`, `confirmed`, `rolled_back`, `cancelled`, `failed`
 - `file_name`: original file name; required for `csv_file` / `excel_file`, null for `barcode_scan` (not blank, trimmed, at most 255 characters)
 - `notes` (optional, not blank, at most 2000 characters)
 - `created_by` (profile, required), `created_at`, `updated_at` (set by the database)
-- `validated_at`; `confirmed_at`, `confirmed_by`; `cancelled_at`, `cancelled_by`, `cancel_reason` (optional); `failed_at`, `failed_by` (optional, null for system actions), `failure_reason` (required when failed); `rolled_back_at`, `rolled_back_by`, `rollback_reason` (functional rollback of a confirmed import). The `*_at` columns are set by the database on the transition; callers set the `*_by` and reason columns. CHECKs keep them consistent with `status`.
+- `validated_at`, `validated_by` (set together with `validated_at`, cleared when the session goes back to `draft`); `confirmed_at`, `confirmed_by` (kept when the session is rolled back); `cancelled_at`, `cancelled_by`, `cancel_reason` (optional); `failed_at`, `failed_by` (optional: only for failures caused by a person; null for system failures. No SQL function writes `failed` today, the status is reserved for trusted server code), `failure_reason` (required when failed); `rolled_back_at`, `rolled_back_by`, `rollback_reason` (functional rollback of a confirmed import; required exactly when `status = 'rolled_back'`). The `*_at` columns are set by the database on the transition; callers set the `*_by` and reason columns. CHECKs keep them consistent with `status`.
 
 Rules (constraints and the `import_sessions_guard_write` trigger, for every role):
 
 - Created only in `draft`, only while the campaign is `draft` or `active` (`55000`).
 - `id`, `campaign_id`, `source_type`, `file_name`, `created_by`, `created_at` never change (`23001`).
-- Transitions (`23514` otherwise): `draft -> validated`, `validated -> draft`, `validated -> confirmed`, `draft|validated -> cancelled`, `draft|validated -> failed`.
+- Transitions (`23514` otherwise): `draft -> validated`, `validated -> draft`, `validated -> confirmed`, `confirmed -> rolled_back`, `draft|validated -> cancelled`, `draft|validated -> failed`.
 - `-> validated` needs at least one live (not removed) item and none `pending` or `error`; `-> validated` and `-> confirmed` need the campaign `draft` or `active` (`55000`).
-- `-> confirmed` needs every live item linked to the bond it created (`created_bond_id`) and that bond must be the right one: a `simple` item maps one-to-one to a simple bond whose `barcode` is the item barcode; all rows of a `grupo_pata` map to one printed pata with one row per unit and the `grupo_pata` as its barcode; no bond of the session can be left without a live item. Every bond must still be `available` and have its complete set of base and associated numbers (one per unit), with each row's `base_number` (and its `barcode` for a pata row) present on the base number (`55000` otherwise). A validated session that already has bonds (inside the confirming transaction) cannot go back to draft, be cancelled or fail (`55000`).
-- `confirmed`, `cancelled` and `failed` are final (`55000`). A confirmed session only accepts the rollback marker, once, when none of its bonds is still live (all annulled).
+- `-> confirmed` needs every live item linked to the bond it created (`created_bond_id`) and that bond must be the right one: a `simple` item maps one-to-one to a simple bond whose `barcode` is the item barcode; all rows of a `grupo_pata` map to one printed pata with one row per unit and the `grupo_pata` as its barcode. Every bond must still be `available` and have its complete set of base and associated numbers (one per unit), with each row's `base_number` (and its `barcode` for a pata row) present on the base number (`55000` otherwise). A validated session that already has bonds (inside the confirming transaction) cannot go back to draft, be cancelled or fail (`55000`).
+- `rolled_back`, `cancelled` and `failed` are final (`55000`). A confirmed session only moves to `rolled_back` (with `rolled_back_by` and `rollback_reason`), once, when none of its bonds is still live (all annulled). Its bonds are the distinct `created_bond_id` of its items.
 - Never deleted: no API role has `DELETE`/`TRUNCATE`, and a trigger blocks the owner (`23001`).
 
 ### import_session_items
@@ -1022,9 +1022,10 @@ Fields:
 - `row_number` (integer >= 1, unique per session): file row or scan order
 - `raw_value` (required, at most 2000 characters), `parsed_value` (jsonb object, optional)
 - `barcode`, `item_type` (`simple`, `pata`), `group_key` (the `grupo_pata`; required for `pata`, null for `simple`), `base_number` (>= 0)
-- `status`: `pending` (default), `valid`, `warning`, `error`; `error_code` (`snake_case`) and `error_message`: required message for `error` / `warning`, none for `pending` / `valid`; `valid` / `warning` need `item_type` and `base_number`
-- `created_bond_id`: the bond created on confirmation (a pata: the same bond for all its rows). Composite FK `(created_bond_id, import_session_id)` to `bonds (id, import_session_id)`: always a bond of the same session. Set once (`23001` afterwards), only while the session is `validated`, only on a `valid`/`warning`, not removed item
-- `removed_at` (set by the database), `removed_by`, `remove_reason` (optional): soft removal of an erroneous row
+- `status`: `pending` (default), `valid`, `warning`, `error`, `removed`; `error_code` (`snake_case`) and `error_message`: required message for `error` / `warning`, none for `pending` / `valid` / `removed`; `valid` / `warning` need `item_type` and `base_number`
+- `created_bond_id`: the bond created on confirmation (a pata: the same bond for all its rows). Composite FK `(created_bond_id, campaign_id)` to `bonds (id, campaign_id)`: always a bond of the same campaign. The index on it is not unique (the rows of a pata share one bond); `import_session_items_guard_write` rejects linking a bond already linked from another session (`23505`). Set once (`23001` afterwards), only while the session is `validated`, only on a `valid`/`warning`, not removed item
+- `campaign_id`: the session's campaign (set by the guard, immutable); composite FK `(import_session_id, campaign_id)` to `import_sessions`
+- `removed_at` (set by the database), `removed_by`, `remove_reason` (optional): soft removal of an erroneous row. CHECK: `status = 'removed'` exactly when `removed_at` is set; a removed row has no `error_code`/`error_message`
 - `created_at`, `updated_at` (set by the database)
 
 Rules (constraints and the `import_session_items_guard_write` trigger):
@@ -1090,9 +1091,8 @@ Suggested fields:
 - `collector_ledger_entries(collector_id, campaign_id, occurred_at)`.
 - `draw_roster_entries(draw_roster_id, number_value)`.
 - `import_sessions(campaign_id, status)`.
-- `import_session_items(import_session_id, status)`; also `(import_session_id, group_key)`, `(import_session_id, barcode)` and `(created_bond_id, import_session_id)`.
+- `import_session_items(import_session_id, status)`; also `(import_session_id, group_key)`, `(import_session_id, barcode)` and `(created_bond_id)` where not null (not unique).
 - `bond_numbers(campaign_id, barcode)` unique where `barcode IS NOT NULL AND released_at IS NULL`.
-- `bonds(import_session_id)` where not null.
 - `bond_groups(pata_bond_id)`.
 - `bond_groups(member_bond_id)`.
 - `bond_groups(member_bond_id)` where `ungrouped_at IS NULL` (active memberships only).

@@ -58,12 +58,13 @@ export const IMPORT_SESSION_STATUSES = [
 	'draft',
 	'validated',
 	'confirmed',
+	'rolled_back',
 	'cancelled',
 	'failed'
 ] as const;
 export type ImportSessionStatus = (typeof IMPORT_SESSION_STATUSES)[number];
 
-export const IMPORT_ITEM_STATUSES = ['pending', 'valid', 'warning', 'error'] as const;
+export const IMPORT_ITEM_STATUSES = ['pending', 'valid', 'warning', 'error', 'removed'] as const;
 export type ImportItemStatus = (typeof IMPORT_ITEM_STATUSES)[number];
 
 /** Codes the database stages on rows (`import_session_revalidate` / `_check_groups`). */

@@ -102,7 +102,7 @@
 	const editItem = $derived(
 		data.canEdit
 			? (data.items.find(
-					(item) => item.removedAt === null && (editing === item.id || !!editFailure(item))
+					(item) => item.status !== 'removed' && (editing === item.id || !!editFailure(item))
 				) ?? null)
 			: null
 	);
@@ -157,10 +157,7 @@
 	]}
 >
 	{#snippet actions()}
-		<StatusBadge
-			kind="importSession"
-			status={session.rolledBackAt !== null ? 'rolled_back' : session.status}
-		/>
+		<StatusBadge kind="importSession" status={session.status} />
 	{/snippet}
 </PageHeader>
 
@@ -179,7 +176,7 @@
 			Esta importación se canceló{session.cancelReason ? `: ${session.cancelReason}` : ''}. No se
 			creó ningún bono.
 		</Alert>
-	{:else if session.rolledBackAt}
+	{:else if session.status === 'rolled_back' && session.rolledBackAt}
 		<Alert tone="warning">
 			Esta importación se revirtió el {formatDateTime(session.rolledBackAt)} y sus bonos se anularon.
 			Motivo: {session.rollbackReason}.
@@ -297,11 +294,11 @@
 		{:else}
 			<Table {columns} {rows} caption="Filas de la importación" density="compact" stack>
 				{#snippet cell({ row, column })}
-					{@const removed = row.removedAt !== null}
+					{@const removed = row.status === 'removed'}
 					{#if column.key === 'rowNumber'}
 						<span class="tabular-nums {removed ? 'text-muted' : ''}">{row.rowNumber}</span>
 					{:else if column.key === 'status'}
-						<StatusBadge kind="importItem" status={removed ? 'removed' : row.status} />
+						<StatusBadge kind="importItem" status={row.status} />
 					{:else if column.key === 'type'}
 						{row.itemType ? TYPE_LABELS[row.itemType] : '—'}
 					{:else if column.key === 'pata'}
