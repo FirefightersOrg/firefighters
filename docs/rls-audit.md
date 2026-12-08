@@ -71,7 +71,7 @@ The only direct writes, `profiles` and `user_roles`, are intentional and gated b
 
 ## Collector own scope (SAN-143)
 
-The collector role reads rows through policies of the form `global permission OR (*_own permission AND is_own_collector(collector_id))`: `bonds`, `bond_numbers`, `bond_groups`, `delivery_notes`, `bond_assignments`, `sales` (plans and installments follow the sale), `payments`, `settlements`, `collector_ledger_entries` and `commission_adjustments`. `buyers_select` stays closed; buyers reach the portal only through `portal_my_buyers`. pgTAP `060_collector_portal_scope` checks two collectors, an unlinked profile, an inactive collector and the unchanged roles; `058_rls_audit` fixes the permission matrix.
+The collector role reads rows through policies of the form `global permission OR (*_own permission AND is_own_collector(collector_id))`: `bonds`, `bond_numbers`, `bond_groups`, `delivery_notes`, `bond_assignments`, `sales` (plans and installments follow the sale), `payments`, `settlements`, and `collector_ledger_entries`. `buyers_select` stays closed; buyers reach the portal only through `portal_my_buyers`. pgTAP `060_collector_portal_scope` checks two collectors, an unlinked profile, an inactive collector and the unchanged roles; `058_rls_audit` fixes the permission matrix.
 
 **Legs of a manual pata (SAN-181, `20270135000000_collector_pata_members_select.sql`).** `bond_deliver` assigns only the pata, so `bonds_select` also lets a collector with `bond.view_own` read a bond that is an active leg (`ungrouped_at is null`) of a pata they currently hold, through `bond_is_own_pata_member(bond_id)` (SECURITY DEFINER, empty search_path, checks `bond.view_own`, returns only a boolean, `authenticated` only; the policy cannot query `bonds` again without recursing). The leg's numbers follow through `bond_numbers_select`. This is what the portal's printable delivery note needs to list the numbers of a manual pata. A leg ungrouped from the pata, the legs of another collector's pata and a login without `bond.view_own` stay hidden; portal lists and the bond detail still filter on `current_collector_id`, so a leg never appears as a bond of its own. pgTAP `082_collector_pata_members`; `060` counts the leg with its pata.
 
@@ -81,7 +81,7 @@ The collector role reads rows through policies of the form `global permission OR
 
 ## Mi cuenta corriente (SAN-146)
 
-`portal_my_ledger_summary` and `portal_my_ledger` (SECURITY DEFINER, empty search_path, `authenticated` only) read the ledger of the caller's own collector, resolved from the session; they take no collector id, need `collector.ledger.view_own`, and return no reasons or notes. Reference entries (`affects_balance = false`, #130) are listed but never counted; the functions detect the column at run time. pgTAP `066_portal_my_ledger`.
+`portal_my_ledger_summary` and `portal_my_ledger` (SECURITY DEFINER, empty search_path, `authenticated` only) read the ledger of the caller's own collector, resolved from the session; they take no collector id, need `collector.ledger.view_own`, and return no reasons or notes. Reference entries (`affects_balance = false`, #130) are listed but never counted (static SQL over `ledger_signed_amount`, SAN-189; the run-time column detection was removed). `ledger_signed_amount` and `ledger_insert_entry` are internal: no API role can execute them. pgTAP `066_portal_my_ledger`, `083_ledger_single_read_write_point`.
 
 ### SAN-177: pending collector sales
 

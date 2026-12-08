@@ -1,7 +1,7 @@
--- SAN-44: import_sessions, import_session_items, campaigns.barcode_pattern, bonds.import_session_id,
+-- SAN-44: import_sessions, import_session_items, campaigns.barcode_pattern, bonds.import_session_id (dropped by SAN-193),
 -- bond_numbers.barcode and the per-campaign barcode namespace; operator gets bond.scan.
 begin;
-select plan(159);
+select plan(163);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (created as the test owner)
@@ -86,10 +86,9 @@ create function pg_temp.bond(
 ) returns uuid language sql as $$
   insert into public.bonds
     (campaign_id, kind, origin, commercial_unit_count, total_value, barcode, commercial_status,
-     created_by, import_session_id)
+     created_by)
   values (pg_temp.id(p_campaign), case when p_units = 1 then 'simple' else 'pata' end, 'printed',
-    p_units, 60000 * p_units, p_barcode, 'available', 'b4400000-0000-0000-0000-000000000001',
-    p_session)
+    p_units, 60000 * p_units, p_barcode, 'available', 'b4400000-0000-0000-0000-000000000001')
   returning id;
 $$;
 
@@ -128,12 +127,12 @@ select has_table('public', 'import_sessions', 'import_sessions exists');
 select has_table('public', 'import_session_items', 'import_session_items exists');
 select columns_are('public', 'import_sessions', array[
   'id', 'campaign_id', 'source_type', 'status', 'file_name', 'notes', 'created_by', 'created_at',
-  'updated_at', 'validated_at', 'confirmed_at', 'confirmed_by', 'cancelled_at', 'cancelled_by',
+  'updated_at', 'validated_at', 'validated_by', 'confirmed_at', 'confirmed_by', 'cancelled_at', 'cancelled_by',
   'cancel_reason', 'failed_at', 'failed_by', 'failure_reason', 'rolled_back_at', 'rolled_back_by',
   'rollback_reason'
 ], 'import_sessions has exactly the expected columns');
 select columns_are('public', 'import_session_items', array[
-  'id', 'import_session_id', 'row_number', 'raw_value', 'parsed_value', 'barcode', 'item_type',
+  'id', 'import_session_id', 'campaign_id', 'row_number', 'raw_value', 'parsed_value', 'barcode', 'item_type',
   'group_key', 'base_number', 'status', 'error_code', 'error_message', 'created_bond_id',
   'removed_at', 'removed_by', 'remove_reason', 'created_at', 'updated_at'
 ], 'import_session_items has exactly the expected columns');
@@ -141,15 +140,16 @@ select col_not_null('public', 'import_sessions', 'created_by', 'import_sessions.
 select col_not_null('public', 'import_session_items', 'raw_value', 'import_session_items.raw_value is required');
 select col_default_is('public', 'import_sessions', 'status', 'draft'::text, 'sessions default to draft');
 select col_default_is('public', 'import_session_items', 'status', 'pending'::text, 'items default to pending');
-select has_column('public', 'bonds', 'import_session_id', 'bonds.import_session_id exists');
+select hasnt_column('public', 'bonds', 'import_session_id', 'bonds.import_session_id is gone (SAN-193)');
+select hasnt_function('public', 'bonds_guard_write_import_session', 'the bonds import-session guard is gone');
 select has_column('public', 'bond_numbers', 'barcode', 'bond_numbers.barcode exists');
 select has_column('public', 'campaigns', 'barcode_pattern', 'campaigns.barcode_pattern exists');
-select fk_ok('public', 'bonds', array['import_session_id', 'campaign_id'],
+select fk_ok('public', 'import_session_items', array['import_session_id', 'campaign_id'],
   'public', 'import_sessions', array['id', 'campaign_id'],
-  'a bond''s import session belongs to the bond''s campaign');
-select fk_ok('public', 'import_session_items', array['created_bond_id', 'import_session_id'],
-  'public', 'bonds', array['id', 'import_session_id'],
-  'an item''s created bond belongs to the item''s session');
+  'an item''s campaign is its session''s campaign');
+select fk_ok('public', 'import_session_items', array['created_bond_id', 'campaign_id'],
+  'public', 'bonds', array['id', 'campaign_id'],
+  'an item''s created bond belongs to the item''s campaign');
 select is(
   (select confdeltype from pg_constraint where conname = 'import_session_items_import_session_id_fkey'),
   'r'::"char", 'items reference their session ON DELETE RESTRICT (sessions are never deleted)'
@@ -157,7 +157,11 @@ select is(
 select has_index('public', 'import_sessions', 'import_sessions_campaign_status_idx', 'index (campaign_id, status)');
 select has_index('public', 'import_session_items', 'import_session_items_session_status_idx', 'index (import_session_id, status)');
 select has_index('public', 'bond_numbers', 'bond_numbers_campaign_barcode_key', 'unique live barcode per campaign among numbers');
-select has_index('public', 'bonds', 'bonds_import_session_idx', 'index on bonds.import_session_id');
+select has_index('public', 'import_session_items', 'import_session_items_created_bond_idx', 'index on created_bond_id');
+select is(
+  (select indisunique from pg_index where indexrelid = 'public.import_session_items_created_bond_idx'::regclass),
+  false, 'the created_bond_id index is not unique (the rows of a pata share one bond)'
+);
 select is(
   (select count(*)::int from pg_class
    where oid in ('public.import_sessions'::regclass, 'public.import_session_items'::regclass)
@@ -456,7 +460,7 @@ select throws_ok(
 -- Session transitions and items
 -- ---------------------------------------------------------------------------
 select throws_ok(
-  $$update public.import_sessions set status = 'validated' where id = pg_temp.id('s1')$$,
+  $$update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s1')$$,
   '55000', null, 'a session without items cannot be validated'
 );
 insert into ids select 'i1', pg_temp.item(pg_temp.id('s1'), 1);
@@ -466,19 +470,34 @@ select throws_ok(
   '23505', null, 'row numbers are unique per session'
 );
 select throws_ok(
-  $$update public.import_sessions set status = 'validated' where id = pg_temp.id('s1')$$,
+  $$update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s1')$$,
   '55000', null, 'a session with pending items cannot be validated'
 );
 update public.import_session_items
 set status = 'error', error_code = 'duplicate_number', error_message = 'Number 0002 is already used'
 where id = pg_temp.id('i2');
 select throws_ok(
-  $$update public.import_sessions set status = 'validated' where id = pg_temp.id('s1')$$,
+  $$update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s1')$$,
   '55000', null, 'a session with items in error cannot be validated'
 );
+select throws_ok(
+  $$update public.import_session_items set removed_by = 'b4400000-0000-0000-0000-000000000002'
+    where id = pg_temp.id('i2')$$,
+  '23514', null, 'removing an item without the removed status is rejected'
+);
+select throws_ok(
+  $$update public.import_session_items set status = 'removed', error_code = null, error_message = null
+    where id = pg_temp.id('i2')$$,
+  '23514', null, 'the removed status needs removed_at/removed_by'
+);
 update public.import_session_items
-set removed_by = 'b4400000-0000-0000-0000-000000000002', remove_reason = 'Wrong row'
+set status = 'removed', error_code = null, error_message = null,
+  removed_by = 'b4400000-0000-0000-0000-000000000002', remove_reason = 'Wrong row'
 where id = pg_temp.id('i2');
+select is(
+  (select status from public.import_session_items where id = pg_temp.id('i2')),
+  'removed', 'removing an item sets the removed status'
+);
 select isnt(
   (select removed_at from public.import_session_items where id = pg_temp.id('i2')),
   null, 'removing an item sets removed_at'
@@ -490,7 +509,7 @@ select throws_ok(
 insert into ids select 'i3', pg_temp.item(pg_temp.id('s1'), 3, 'warning', 'pata', 'P1');
 insert into ids select 'i4', pg_temp.item(pg_temp.id('s1'), 4, 'valid', 'pata', 'P1');
 select lives_ok(
-  $$update public.import_sessions set status = 'validated' where id = pg_temp.id('s1')$$,
+  $$update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s1')$$,
   'valid and warning items (errors removed) validate the session'
 );
 select isnt(
@@ -509,7 +528,7 @@ select is(
   (select (status, validated_at) from public.import_sessions where id = pg_temp.id('s1')),
   row('draft'::text, null::timestamptz), 'adding an item returns a validated session to draft'
 );
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s1');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s1');
 update public.import_session_items set raw_value = 'raw 5 fixed' where import_session_id = pg_temp.id('s1') and row_number = 5;
 select is(
   (select status from public.import_sessions where id = pg_temp.id('s1')),
@@ -521,30 +540,23 @@ select throws_ok(
   '23514', 'invalid import session status transition: draft -> confirmed',
   'a draft session cannot be confirmed'
 );
-select throws_ok(
-  $$select pg_temp.bond('c-draft', 1, null, pg_temp.id('s1'))$$,
-  '55000', 'bonds can only be created for a validated import session (status: draft)',
-  'bonds are attached only to a validated session'
-);
-update public.import_session_items set removed_by = 'b4400000-0000-0000-0000-000000000002'
+update public.import_session_items
+set status = 'removed', error_code = null, error_message = null,
+  removed_by = 'b4400000-0000-0000-0000-000000000002'
 where import_session_id = pg_temp.id('s1') and row_number = 5;
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s1');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s1');
 
 -- Confirmation: bonds created with the session, items linked, then confirmed.
 insert into ids select 'b-s1-simple', pg_temp.bond('c-draft', 1, 'IT-1', pg_temp.id('s1'));
 insert into ids select 'b-s1-pata', pg_temp.bond('c-draft', 2, 'P1', pg_temp.id('s1'));
+insert into ids select 'b-other-campaign', pg_temp.bond('c-active');
 select throws_ok(
-  $$select pg_temp.bond('c-active', 1, null, pg_temp.id('s1'))$$,
-  '23503', null, 'a bond cannot belong to a session of another campaign'
+  $$update public.import_session_items set created_bond_id = pg_temp.id('b-other-campaign') where id = pg_temp.id('i1')$$,
+  '23503', null, 'an item cannot point to a bond of another campaign'
 );
 select is(
   (select status from public.import_sessions where id = pg_temp.id('s1')),
   'validated', 'creating the session''s bonds keeps it validated'
-);
-insert into ids select 'b-outside', pg_temp.bond('c-draft');
-select throws_ok(
-  $$update public.import_session_items set created_bond_id = pg_temp.id('b-outside') where id = pg_temp.id('i1')$$,
-  '23503', null, 'an item cannot point to a bond outside its session'
 );
 update public.import_session_items set created_bond_id = pg_temp.id('b-s1-simple') where id = pg_temp.id('i1');
 update public.import_session_items set created_bond_id = pg_temp.id('b-s1-pata') where id in (pg_temp.id('i3'), pg_temp.id('i4'));
@@ -560,15 +572,6 @@ insert into ids select 'n-s1-pata-base-3', pg_temp.base(pg_temp.id('b-s1-pata'),
 insert into ids select 'n-s1-pata-assoc-3', pg_temp.assoc(pg_temp.id('b-s1-pata'), 3);
 insert into ids select 'n-s1-pata-base-4', pg_temp.base(pg_temp.id('b-s1-pata'), 4, 'IT-4');
 insert into ids select 'n-s1-pata-assoc-4', pg_temp.assoc(pg_temp.id('b-s1-pata'), 4);
-select throws_ok(
-  $$insert into public.bonds
-      (campaign_id, kind, origin, commercial_unit_count, total_value, barcode, commercial_status,
-       created_by, import_session_id)
-    values (pg_temp.id('c-draft'), 'simple', 'printed', 1, 60000, 'CREATED-IMPORT', 'created',
-      'b4400000-0000-0000-0000-000000000001', pg_temp.id('s1'))$$,
-  '23514', 'bonds created by an import must start as available (got created)',
-  'a bond linked to an import session cannot start in created'
-);
 select throws_ok(
   $$update public.import_session_items set raw_value = 'late edit' where id = pg_temp.id('i1')$$,
   '55000', null, 'an item linked to a bond cannot be edited'
@@ -595,11 +598,6 @@ select isnt(
   (select confirmed_at from public.import_sessions where id = pg_temp.id('s1')),
   null, 'confirmed_at is set by the database'
 );
-select throws_ok(
-  $$select pg_temp.bond('c-draft', 1, null, pg_temp.id('s1'))$$,
-  '55000', null, 'no more bonds for a confirmed session'
-);
-
 -- Confirmed is final (except the rollback marker).
 select throws_ok(
   $$update public.import_session_items set raw_value = 'x' where id = pg_temp.id('i2')$$,
@@ -621,33 +619,34 @@ select throws_ok(
   '55000', null, 'a confirmed session cannot be cancelled'
 );
 select throws_ok(
-  $$update public.import_sessions set rolled_back_by = 'b4400000-0000-0000-0000-000000000001',
+  $$update public.import_sessions set status = 'rolled_back', rolled_back_by = 'b4400000-0000-0000-0000-000000000001',
       rollback_reason = 'Imported the wrong file' where id = pg_temp.id('s1')$$,
   '55000', null, 'the rollback marker requires every bond of the session to be annulled'
-);
-select throws_ok(
-  $$update public.bonds set import_session_id = null where id = pg_temp.id('b-s1-simple')$$,
-  '23001', 'bonds.import_session_id cannot be changed', 'bonds.import_session_id is immutable'
 );
 select pg_temp.annul(pg_temp.id('b-s1-simple'));
 select pg_temp.annul(pg_temp.id('b-s1-pata'));
 select throws_ok(
-  $$update public.import_sessions set rolled_back_by = 'b4400000-0000-0000-0000-000000000001',
+  $$update public.import_sessions set status = 'rolled_back', rollback_reason = 'no author'
+    where id = pg_temp.id('s1')$$,
+  '23514', null, 'rolled_back needs rolled_back_by'
+);
+select throws_ok(
+  $$update public.import_sessions set status = 'rolled_back', rolled_back_by = 'b4400000-0000-0000-0000-000000000001',
       rollback_reason = '  ' where id = pg_temp.id('s1')$$,
   '23514', null, 'the rollback needs a reason'
 );
 select lives_ok(
-  $$update public.import_sessions set rolled_back_by = 'b4400000-0000-0000-0000-000000000001',
+  $$update public.import_sessions set status = 'rolled_back', rolled_back_by = 'b4400000-0000-0000-0000-000000000001',
       rollback_reason = 'Imported the wrong file' where id = pg_temp.id('s1')$$,
   'a confirmed session whose bonds are annulled is marked as rolled back'
 );
 select is(
   (select (status, rolled_back_at is not null) from public.import_sessions where id = pg_temp.id('s1')),
-  row('confirmed'::text, true), 'it stays confirmed with rolled_back_at set by the database'
+  row('rolled_back'::text, true), 'it is rolled_back with rolled_back_at set by the database'
 );
 select throws_ok(
   $$update public.import_sessions set rollback_reason = 'again' where id = pg_temp.id('s1')$$,
-  '55000', null, 'the rollback marker is set once'
+  '55000', null, 'rolled_back is final'
 );
 
 -- ---------------------------------------------------------------------------
@@ -658,7 +657,7 @@ select throws_ok(
 insert into ids select 's6', pg_temp.session('c-draft');
 insert into ids select 'i6-1', pg_temp.item(pg_temp.id('s6'), 501);
 insert into ids select 'i6-2', pg_temp.item(pg_temp.id('s6'), 502);
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s6');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s6');
 insert into ids select 'b6', pg_temp.bond('c-draft', 1, 'IT-501', pg_temp.id('s6'));
 update public.import_session_items set created_bond_id = pg_temp.id('b6')
 where id in (pg_temp.id('i6-1'), pg_temp.id('i6-2'));
@@ -675,7 +674,7 @@ select throws_ok(
 insert into ids select 's7', pg_temp.session('c-draft');
 insert into ids select 'i7-1', pg_temp.item(pg_temp.id('s7'), 503, 'valid', 'pata', 'P7');
 insert into ids select 'i7-2', pg_temp.item(pg_temp.id('s7'), 504, 'valid', 'pata', 'P7');
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s7');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s7');
 insert into ids select 'b7', pg_temp.bond('c-draft', 2, 'P7', pg_temp.id('s7'));
 update public.import_session_items set created_bond_id = pg_temp.id('b7')
 where id in (pg_temp.id('i7-1'), pg_temp.id('i7-2'));
@@ -686,27 +685,34 @@ select throws_ok(
   'a pata without numbers cannot be confirmed'
 );
 
--- A bond attached to the session but not linked to any live item blocks the confirmation.
-insert into ids select 's8', pg_temp.session('c-draft');
-insert into ids select 'i8-1', pg_temp.item(pg_temp.id('s8'), 505);
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s8');
-insert into ids select 'b8', pg_temp.bond('c-draft', 1, 'IT-505', pg_temp.id('s8'));
-insert into ids select 'b8-orphan', pg_temp.bond('c-draft', 1, 'ORPHAN-8', pg_temp.id('s8'));
-update public.import_session_items set created_bond_id = pg_temp.id('b8') where id = pg_temp.id('i8-1');
-insert into ids select 'n8-base', pg_temp.base(pg_temp.id('b8'), 505);
-insert into ids select 'n8-assoc', pg_temp.assoc(pg_temp.id('b8'), 505);
+-- A bond belongs to one session: the rows of a pata share their bond, but another session cannot
+-- link it (the index on created_bond_id cannot be unique).
+insert into ids select 's14', pg_temp.session('c-draft');
+insert into ids select 'i14-1', pg_temp.item(pg_temp.id('s14'), 520);
 select throws_ok(
-  $$update public.import_sessions set status = 'confirmed',
-      confirmed_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s8')$$,
-  '55000', 'import session ' || pg_temp.id('s8') || ' has 1 bond(s) not linked to a live item',
-  'a bond of the session without a live item blocks the confirmation'
+  $$update public.import_sessions set status = 'validated' where id = pg_temp.id('s14')$$,
+  '23514', null, 'validating a session needs validated_by'
+);
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000002'
+where id = pg_temp.id('s14');
+select is(
+  (select validated_by from public.import_sessions where id = pg_temp.id('s14')),
+  'b4400000-0000-0000-0000-000000000002'::uuid, 'validated_by is recorded with validated_at'
+);
+select throws_ok(
+  $$update public.import_session_items set created_bond_id = pg_temp.id('b6') where id = pg_temp.id('i14-1')$$,
+  '23505', null, 'a bond cannot be linked from the items of two sessions'
+);
+select is(
+  (select campaign_id from public.import_session_items where id = pg_temp.id('i14-1')),
+  pg_temp.id('c-draft'), 'an item takes its session''s campaign'
 );
 
 -- Two grupos_pata cannot share one pata bond.
 insert into ids select 's9', pg_temp.session('c-draft');
 insert into ids select 'i9-1', pg_temp.item(pg_temp.id('s9'), 506, 'valid', 'pata', 'P9A');
 insert into ids select 'i9-2', pg_temp.item(pg_temp.id('s9'), 507, 'valid', 'pata', 'P9B');
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s9');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s9');
 insert into ids select 'b9', pg_temp.bond('c-draft', 2, 'P9', pg_temp.id('s9'));
 update public.import_session_items set created_bond_id = pg_temp.id('b9')
 where id in (pg_temp.id('i9-1'), pg_temp.id('i9-2'));
@@ -721,7 +727,7 @@ select throws_ok(
 insert into ids select 's10', pg_temp.session('c-draft');
 insert into ids select 'i10-1', pg_temp.item(pg_temp.id('s10'), 508, 'valid', 'pata', 'P10');
 insert into ids select 'i10-2', pg_temp.item(pg_temp.id('s10'), 509, 'valid', 'pata', 'P10');
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s10');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s10');
 insert into ids select 'b10', pg_temp.bond('c-draft', 3, 'P10', pg_temp.id('s10'));
 update public.import_session_items set created_bond_id = pg_temp.id('b10')
 where id in (pg_temp.id('i10-1'), pg_temp.id('i10-2'));
@@ -736,7 +742,7 @@ select throws_ok(
 insert into ids select 's11', pg_temp.session('c-draft');
 insert into ids select 'i11-1', pg_temp.item(pg_temp.id('s11'), 511, 'valid', 'pata', 'P11');
 insert into ids select 'i11-2', pg_temp.item(pg_temp.id('s11'), 512, 'valid', 'pata', 'P11');
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s11');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s11');
 insert into ids select 'b11', pg_temp.bond('c-draft', 2, 'P11', pg_temp.id('s11'));
 update public.import_session_items set created_bond_id = pg_temp.id('b11')
 where id in (pg_temp.id('i11-1'), pg_temp.id('i11-2'));
@@ -756,7 +762,7 @@ insert into ids select 's12', pg_temp.session('c-draft');
 insert into ids select 'i12-1', pg_temp.item(pg_temp.id('s12'), 513, 'valid', 'pata', 'P12');
 insert into ids select 'i12-2', pg_temp.item(pg_temp.id('s12'), 514, 'valid', 'pata', 'P12');
 update public.import_session_items set base_number = 513, barcode = 'IT-513' where id = pg_temp.id('i12-2');
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s12');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s12');
 insert into ids select 'b12', pg_temp.bond('c-draft', 2, 'P12', pg_temp.id('s12'));
 update public.import_session_items set created_bond_id = pg_temp.id('b12')
 where id in (pg_temp.id('i12-1'), pg_temp.id('i12-2'));
@@ -777,7 +783,7 @@ insert into ids select 's13', pg_temp.session('c-draft');
 insert into ids select 'i13-1', pg_temp.item(pg_temp.id('s13'), 515, 'valid', 'pata', 'P13');
 insert into ids select 'i13-2', pg_temp.item(pg_temp.id('s13'), 516, 'valid', 'pata', 'P13');
 update public.import_session_items set barcode = null where id = pg_temp.id('i13-1');
-update public.import_sessions set status = 'validated' where id = pg_temp.id('s13');
+update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s13');
 insert into ids select 'b13', pg_temp.bond('c-draft', 2, 'P13', pg_temp.id('s13'));
 update public.import_session_items set created_bond_id = pg_temp.id('b13')
 where id in (pg_temp.id('i13-1'), pg_temp.id('i13-2'));
@@ -847,7 +853,7 @@ insert into ids select 's5', pg_temp.session('c-active');
 select pg_temp.item(pg_temp.id('s5'), 1);
 update public.campaigns set status = 'closing' where id = pg_temp.id('c-active');
 select throws_ok(
-  $$update public.import_sessions set status = 'validated' where id = pg_temp.id('s5')$$,
+  $$update public.import_sessions set status = 'validated', validated_by = 'b4400000-0000-0000-0000-000000000001' where id = pg_temp.id('s5')$$,
   '55000', null, 'a session of a closing campaign cannot be validated'
 );
 select lives_ok(

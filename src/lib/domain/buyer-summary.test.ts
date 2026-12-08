@@ -16,7 +16,7 @@ const installment = (
 	number: number,
 	dueDate: string,
 	applied = '0.00',
-	status: 'pending' | 'paid' | 'overdue' | 'annulled' = 'pending'
+	status: 'pending' | 'paid' | 'annulled' = 'pending'
 ) => ({ number, dueDate, amount: '10000.00', applied, status });
 const sale = (extra: Partial<BuyerSaleInput> = {}): BuyerSaleInput => ({
 	saleId: 's1',
@@ -170,11 +170,15 @@ describe('buyerSummary', () => {
 		]);
 		expect(annulled.sales[1].debt).toBe('La venta fue anulada: no se cobra.');
 		expect(annulled.debtCents).toBe(2_000_000);
-		const corrected = buyerSummary(input([sale({ status: 'corrected' })]));
-		expect(corrected.sales[0].debt).toBe(
-			'La venta fue reemplazada por una corrección: no se cobra.'
+	});
+
+	it('says a pending or rejected sale is not collected, without calling it annulled', () => {
+		const pending = buyerSummary(input([sale({ status: 'pending' })]));
+		expect(pending.sales[0].debt).toBe(
+			'La venta está pendiente de confirmación: todavía no se cobra.'
 		);
-		expect(text(corrected)).toBe('Ada Lovelace no compró bonos en esta campaña.');
+		const rejected = buyerSummary(input([sale({ status: 'rejected' })]));
+		expect(rejected.sales[0].debt).toBe('La venta fue rechazada: no se cobra.');
 	});
 
 	it('counts apart a sale given up as uncollectible', () => {

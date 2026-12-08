@@ -5,6 +5,7 @@
 	import CollectSheet, { type CollectTarget } from '$lib/components/portal/CollectSheet.svelte';
 	import PortalPagination from '$lib/components/portal/PortalPagination.svelte';
 	import { centsToDecimalString, parseMoneyInput } from '$lib/domain/money';
+	import { isDisplayStatusOverdue } from '$lib/domain/installment-state';
 	import { bondLabel } from '$lib/portal/labels';
 	import { formatDate, formatMoney } from '$lib/format';
 	import type { PageProps } from './$types';
@@ -29,12 +30,12 @@
 			{
 				id: 'overdue',
 				title: 'Vencidas',
-				items: data.due.filter((item) => item.status === 'overdue')
+				items: data.due.filter((item) => isDisplayStatusOverdue(item.status))
 			},
 			{
 				id: 'upcoming',
 				title: 'Vencen esta semana',
-				items: data.due.filter((item) => item.status !== 'overdue')
+				items: data.due.filter((item) => !isDisplayStatusOverdue(item.status))
 			}
 		].filter((group) => group.items.length > 0)
 	);

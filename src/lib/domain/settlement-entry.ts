@@ -1,3 +1,4 @@
+import { isInstallmentOverdue } from './installment-state';
 import { parseMoneyInput, parseMoneyToCents } from './money';
 import { NO_ACCESS_BUYER } from './parties';
 
@@ -39,7 +40,10 @@ const cents = (value: string | number | null | undefined) =>
 	parseMoneyToCents(String(value ?? '')) ?? 0;
 
 /** The candidates as sales, in the order their first installment came. */
-export function groupCandidatesBySale(candidates: readonly PaymentCandidate[]): CandidateSale[] {
+export function groupCandidatesBySale(
+	candidates: readonly PaymentCandidate[],
+	today: string
+): CandidateSale[] {
 	const sales = new Map<string, CandidateSale>();
 	for (const candidate of candidates) {
 		let sale = sales.get(candidate.saleId);
@@ -56,7 +60,8 @@ export function groupCandidatesBySale(candidates: readonly PaymentCandidate[]): 
 		}
 		sale.installments.push(candidate);
 		sale.debtCents += cents(candidate.amount);
-		if (candidate.status === 'overdue') sale.overdueCents += cents(candidate.amount);
+		if (isInstallmentOverdue('pending', candidate.dueDate, today))
+			sale.overdueCents += cents(candidate.amount);
 	}
 	for (const sale of sales.values()) sale.installments.sort((a, b) => a.number - b.number);
 	return [...sales.values()];

@@ -69,10 +69,8 @@ begin
 end $$;
 update public.installments i set status = 'paid' from public.payment_plans pp
 where pp.id = i.payment_plan_id and pp.sale_id = pg_temp.id('spaid') and i.installment_number = 1;
--- sedge: due 60 / 30 days ago, today and in 30 days. #1 explicitly overdue; #2 paid then annulled;
+-- sedge: due 60 / 30 days ago, today and in 30 days. #1 pending and past due; #2 paid then annulled;
 -- #3 is due today (Buenos Aires), which is not overdue yet.
-update public.installments i set status = 'overdue' from public.payment_plans pp
-where pp.id = i.payment_plan_id and pp.sale_id = pg_temp.id('sedge') and i.installment_number = 1;
 update public.installments i set status = 'paid' from public.payment_plans pp
 where pp.id = i.payment_plan_id and pp.sale_id = pg_temp.id('sedge') and i.installment_number = 2;
 update public.installments i set status = 'annulled' from public.payment_plans pp

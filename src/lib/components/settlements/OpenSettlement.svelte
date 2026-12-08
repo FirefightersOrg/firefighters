@@ -92,7 +92,9 @@
 	import type { MoneySheetRow, RowAction } from '$lib/components/ui';
 	import { unprocessedSubmittedMessage } from '$lib/copy';
 	import { centsToDecimalString, formatMoneyInput, parseMoneyToCents } from '$lib/domain/money';
+	import { installmentDisplayStatus } from '$lib/domain/installment-state';
 	import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '$lib/domain/payments';
+	import type { InstallmentStatus } from '$lib/domain/sales';
 	import {
 		bondQueryNumber,
 		cashToHandOverCents,
@@ -124,7 +126,7 @@
 	}: OpenSettlementProps = $props();
 
 	const collector = $derived(settlement.collectorName);
-	const sales = $derived(groupCandidatesBySale(candidates));
+	const sales = $derived(groupCandidatesBySale(candidates, today));
 	const methodOptions = [
 		{ value: 'cash', label: PAYMENT_METHOD_LABELS.cash },
 		{ value: 'transfer', label: PAYMENT_METHOD_LABELS.transfer }
@@ -436,7 +438,14 @@
 											/>
 											<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 												<span class="text-body">Cuota {item.number}</span>
-												<StatusBadge kind="installment" status={item.status as never} />
+												<StatusBadge
+													kind="installment"
+													status={installmentDisplayStatus({
+														status: item.status as InstallmentStatus,
+														dueDate: item.dueDate,
+														today
+													})}
+												/>
 												<span class="text-body-sm text-muted"
 													>vence el {formatDate(item.dueDate)}</span
 												>

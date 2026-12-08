@@ -90,6 +90,7 @@ States:
 draft
 validated
 confirmed
+rolled_back
 cancelled
 failed
 ```
@@ -100,6 +101,7 @@ Transitions:
 draft -> validated
 validated -> draft
 validated -> confirmed
+confirmed -> rolled_back
 draft -> cancelled
 validated -> cancelled
 draft -> failed
@@ -110,8 +112,10 @@ Rules:
 
 - A session is created in `draft`, only for a `draft` or `active` campaign.
 - Validating requires at least one live item and no item `pending` or in `error` (erroneous rows are fixed or soft-removed first). Adding or editing items of a `validated` session returns it to `draft`.
-- Confirming requires a `draft`/`active` campaign and every live item linked to the bond it created: a `simple` item maps one-to-one to a simple bond, all rows of a `grupo_pata` map to one printed pata with one row per unit, and no bond of the session is left unlinked. Every bond must be `available` with a complete set of base and associated numbers (one per unit) and the base number (and pata barcode) announced by each row. Bonds are created (as `available`) only in the confirming transaction; an import bond cannot start in `created`.
-- `confirmed`, `cancelled` and `failed` are final. A confirmed import is never deleted: its functional rollback annuls its bonds (SAN-47) and then records `rolled_back_at`, `rolled_back_by` and a reason on the still-confirmed session.
+- Confirming requires a `draft`/`active` campaign and every live item linked to the bond it created: a `simple` item maps one-to-one to a simple bond, all rows of a `grupo_pata` map to one printed pata with one row per unit. Every bond must be `available` with a complete set of base and associated numbers (one per unit) and the base number (and pata barcode) announced by each row. Bonds are created (as `available`) only in the confirming transaction; an import bond is never created in `created`.
+- `rolled_back`, `cancelled` and `failed` are final. A confirmed import is never deleted: its functional rollback annuls its bonds (SAN-47, found through the distinct `created_bond_id` of its items) and moves the session `confirmed -> rolled_back`, recording `rolled_back_at`, `rolled_back_by` and a reason. `confirmed_at` is kept.
+- Validating records `validated_by`. `failed_by` is optional: only for failures caused by a person; system failures leave it null.
+- Import items have their own `removed` status (soft removal), so a row is live when its status is not `removed`.
 - Cancelling records who cancelled (reason optional); failing records the failure reason.
 
 ## Bond financial status
@@ -133,11 +137,17 @@ Rules:
 - Financial status is calculated from installments and confirmed payments.
 - It must not replace the commercial status.
 - A bond can be `sold` and `overdue` at the same time.
+- «Overdue» installments are computed (pending and past due, SAN-194), not stored; the bond's `overdue` here is the
+  financial status of the bond.
 - Financial status precedence is: annulled sale/plan, uncollectible mark, fully paid non-annulled
   installments, overdue unpaid installment, no applied payment, up to date, then partial payments.
 - `uncollectible` is set only by hand (SAN-106): `sale_mark_uncollectible` (admin or treasurer,
   mandatory reason, audited as `sale.mark_uncollectible`) marks an active sale once and for good.
   Payments recorded afterwards keep the sale `uncollectible`.
+- The mark only exists on `active` sales (CHECK `sales_uncollectible_active_check`, SAN-195).
+  Buyer and collector corrections leave the sale `active` and keep the mark. A future sale
+  annulment must clear the mark in the same audited operation (previous mark in the audit
+  `old_value`); it does not require a prior revert.
 
 ## Sale
 
@@ -154,15 +164,18 @@ enter confirmed debt, commissions, ledger or draw eligibility. Attaching the ini
 confirms the sale in the same transaction (with `sale.create`); payment confirmation still requires
 settlement close. The collector has no edit, annulment or correction transition.
 
+Sale states are `pending`, `rejected`, `active` and `annulled`. `annulled` is reserved for a future
+audited sale annulment: the guard trigger allows `active -> annulled`, but no function writes it
+today. There is no `corrected` sale status (removed in SAN-195): buyer and collector corrections
+edit the sale in place, leave it `active` and are recorded in the audit.
+
 ## Installment
 
-States:
+Stored states (SAN-194: only facts):
 
 ```txt
 pending
 paid
-paid_advance
-overdue
 annulled
 ```
 
@@ -170,17 +183,26 @@ Transitions:
 
 ```txt
 pending -> paid
-pending -> paid_advance
-pending -> overdue
-overdue -> paid
 paid -> annulled
-paid_advance -> annulled
+paid -> pending   (only through a payment correction: annulment or reassociation)
 ```
+
+Computed values (never stored; every reader uses the helpers `installment_is_overdue`,
+`installment_is_advance` and `installment_display_status` in SQL and `src/lib/domain/installment-state.ts`
+in TypeScript):
+
+- **Vencida (overdue):** `pending` and `due_date` before today in Buenos Aires. A due date equal to today is not overdue.
+- **Pagada por adelantado (paid in advance):** `paid` and the `payment_date` of its last confirmed applied
+  payment is before its `due_date`.
 
 Rules:
 
 - An installment paid by mistake is not deleted; the associated payment is annulled.
-- The overdue state can be calculated based on due date and confirmed payments.
+- Only `installment_recompute_status` writes `installments.status`. It sums the applications of CONFIRMED
+  payments: at least the installment amount is `paid`, otherwise `pending`; `annulled` stays. `settlement_close`
+  and `payment_apply_correction` call it, so a payment waiting in an open settlement changes nothing until the
+  close, and a partial payment leaves the installment `pending`.
+- A pgTAP guard fails when any other function updates `installments`.
 
 ## Payment
 

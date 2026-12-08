@@ -1,6 +1,6 @@
 -- SAN-58: sales, payment_plans and installments tables, guards, privileges and RLS.
 begin;
-select plan(63);
+select plan(62);
 
 -- auth ids / profiles: ...01 admin, ...02 operator, ...03 treasurer, ...04 read-only,
 -- ...05 a collector's own login (collector role), ...06 no role at all.
@@ -185,12 +185,8 @@ select throws_ok(
 -- Transitions and immutability
 -- ---------------------------------------------------------------------------
 select lives_ok(
-  $$update public.installments set status = 'overdue' where id = pg_temp.id('i1')$$,
-  'installment pending -> overdue'
-);
-select lives_ok(
   $$update public.installments set status = 'paid' where id = pg_temp.id('i1')$$,
-  'installment overdue -> paid'
+  'installment pending -> paid'
 );
 select lives_ok(
   $$update public.installments set status = 'annulled' where id = pg_temp.id('i1')$$,
@@ -200,13 +196,13 @@ select throws_ok(
   $$update public.installments set status = 'pending' where id = pg_temp.id('i1')$$,
   '23514', null, 'an annulled installment is final'
 );
-select lives_ok(
+select throws_ok(
   $$update public.installments set status = 'paid_advance' where id = pg_temp.id('i2')$$,
-  'installment pending -> paid_advance'
+  '23514', null, 'paid_advance is not a stored status any more (SAN-194: computed)'
 );
 select throws_ok(
   $$update public.installments set status = 'overdue' where id = pg_temp.id('i2')$$,
-  '23514', null, 'paid_advance cannot become overdue'
+  '23514', null, 'overdue is not a stored status any more (SAN-194: computed)'
 );
 select throws_ok(
   $$update public.installments set amount = 1 where id = pg_temp.id('i3')$$,
@@ -229,18 +225,18 @@ select throws_ok(
   '23001', null, 'a sale''s collector never changes'
 );
 select lives_ok(
-  $$update public.sales set status = 'corrected' where id = pg_temp.id('s2')$$,
-  'sale active -> corrected'
+  $$update public.sales set status = 'annulled' where id = pg_temp.id('s2')$$,
+  'sale active -> annulled'
 );
 select throws_ok(
   $$update public.sales set status = 'active' where id = pg_temp.id('s2')$$,
-  '23514', null, 'a corrected sale is final'
+  '23514', null, 'an annulled sale is final'
 );
 select lives_ok(
   $$insert into public.sales (campaign_id, bond_id, buyer_id, collector_id, payment_mode, total_amount, created_by)
     values (pg_temp.id('c'), pg_temp.id('b2'), pg_temp.id('buyer'), pg_temp.id('beto'), 'full_payment', 60000,
       'b6210000-0000-0000-0000-000000000001')$$,
-  'once corrected, the bond can have a new active sale'
+  'once annulled, the bond can have a new active sale'
 );
 select throws_ok(
   $$update public.payment_plans set status = 'paused' where id = pg_temp.id('p1')$$,
@@ -287,7 +283,7 @@ select throws_ok($$delete from public.payment_plans where id = pg_temp.id('p1')$
   '23001', null, 'payment plans are never deleted');
 select throws_ok($$delete from public.installments where id = pg_temp.id('i3')$$,
   '23001', null, 'installments are never deleted');
-select throws_ok($$truncate public.settlement_corrections, public.payment_installments, public.commission_adjustments, public.collector_ledger_entries, public.payments, public.settlements,
+select throws_ok($$truncate public.settlement_corrections, public.payment_installments,public.collector_ledger_entries, public.payments, public.settlements,
   public.installments, public.payment_plans, public.sales$$,
   '23001', null, 'sales tables cannot be truncated');
 

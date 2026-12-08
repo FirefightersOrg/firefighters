@@ -61,7 +61,7 @@ describe('calculateFinancialStatus', () => {
 		expect(
 			calculateFinancialStatus({
 				...base,
-				installments: [{ ...base.installments[0], status: 'paid_advance', dueDate: '2026-06-11' }]
+				installments: [{ ...base.installments[0], status: 'paid', dueDate: '2026-06-11' }]
 			})
 		).toBe('fully_paid'));
 	it('ignores annulled installments', () =>

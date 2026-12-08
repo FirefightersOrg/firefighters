@@ -32,7 +32,6 @@ const summary = {
 	commission_adjusted: '0',
 	commission_settled: '0',
 	commission_annulments: '0',
-	other_movements: '0',
 	entry_count: 60
 };
 

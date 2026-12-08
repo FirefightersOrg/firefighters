@@ -52,7 +52,7 @@ insert into public.collector_ledger_entries(campaign_id, collector_id, entry_typ
 -- 1. Collector A ----------------------------------------------------------------------------------------
 select pg_temp.act(1);
 set local role authenticated;
-select is((select commission_generated + commission_adjusted - commission_settled + commission_annulments + other_movements
+select is((select commission_generated + commission_adjusted - commission_settled + commission_annulments
            from public.portal_my_ledger_summary(pg_temp.id('camp'))),
           (select balance from public.portal_my_ledger_summary(pg_temp.id('camp'))), 'A: the summary lines add up to the balance');
 select is((select balance from public.portal_my_ledger_summary(pg_temp.id('camp'))), 50.00, 'A: balance excludes the annulled entry');
@@ -86,7 +86,7 @@ select pg_temp.act(2);
 select is((select balance from public.portal_my_ledger_summary(pg_temp.id('camp'))), 959.00, 'B: its own balance (the annulment counts)');
 select is((select commission_generated from public.portal_my_ledger_summary(pg_temp.id('camp'))), 999.00, 'B: commissions generated ignore the annulment');
 select is((select commission_annulments from public.portal_my_ledger_summary(pg_temp.id('camp'))), -40.00, 'B: the annulment is its own signed line');
-select is((select commission_generated + commission_adjusted - commission_settled + commission_annulments + other_movements
+select is((select commission_generated + commission_adjusted - commission_settled + commission_annulments
            from public.portal_my_ledger_summary(pg_temp.id('camp'))),
           (select balance from public.portal_my_ledger_summary(pg_temp.id('camp'))), 'B: the summary lines add up to the balance');
 select is((select count(*)::int from public.portal_my_ledger(pg_temp.id('camp'))), 2, 'B: two entries, none of A');

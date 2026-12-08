@@ -39,7 +39,6 @@ const entry = (
 	ineligibility_reason: null,
 	created_at: '2026-11-20T03:00:00+00:00',
 	created_by: 'user-1',
-	updated_at: '2026-11-20T03:00:00+00:00',
 	bond_numbers: { number_kind: 'base' },
 	bonds: { kind: 'simple', internal_code: 'B-1' }
 });

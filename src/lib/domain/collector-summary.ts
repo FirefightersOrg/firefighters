@@ -1,5 +1,6 @@
 import { formatMoney } from '$lib/format';
 import type { BondCommercialStatus } from './bonds';
+import { isInstallmentOverdue } from './installment-state';
 import { centsToDecimalString, parseMoneyToCents } from './money';
 
 /**
@@ -107,7 +108,7 @@ export function collectorSummary(input: CollectorSummaryInput): CollectorSummary
 	const collectable = debts.filter((debt) => !debt.uncollectible && debt.cents > 0);
 	const debtCents = collectable.reduce((sum, debt) => sum + debt.cents, 0);
 	const overdueCents = collectable
-		.filter((debt) => debt.status === 'overdue' || debt.dueDate < input.today)
+		.filter((debt) => isInstallmentOverdue('pending', debt.dueDate, input.today))
 		.reduce((sum, debt) => sum + debt.cents, 0);
 	const uncollectibleCents = debts
 		.filter((debt) => debt.uncollectible)

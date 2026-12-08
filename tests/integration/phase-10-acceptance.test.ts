@@ -454,7 +454,7 @@ describe('Phase 10: audited corrections and closed settlement immutability', () 
 					.eq('id', sales['cash-annul'].installmentId)
 					.single()
 			).data?.status
-		).toBe('overdue');
+		).toBe('pending'); // SAN-194: overdue is computed, not stored
 		expect(
 			(
 				await service
@@ -499,7 +499,7 @@ describe('Phase 10: audited corrections and closed settlement immutability', () 
 					.eq('id', sales['transfer-annul'].installmentId)
 					.single()
 			).data?.status
-		).toBe('overdue');
+		).toBe('pending'); // SAN-194: overdue is computed, not stored
 		expect(
 			(await users.admin.client.from('settlements').select('*').eq('id', settlementId).single())
 				.data

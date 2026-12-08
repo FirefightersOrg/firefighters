@@ -15,6 +15,7 @@
 	import InstallmentsTable from '$lib/components/portal/InstallmentsTable.svelte';
 	import CollectSheet, { type CollectTarget } from '$lib/components/portal/CollectSheet.svelte';
 	import { PAYMENT_MODE_LABELS } from '$lib/domain/sales';
+	import { isDisplayStatusCollectable } from '$lib/domain/installment-state';
 	import { bondLabel, submissionStatusLabel, submissionStatusTone } from '$lib/portal/labels';
 	import { parseMoneyInput, centsToDecimalString } from '$lib/domain/money';
 	import { formatDate, formatMoney } from '$lib/format';
@@ -92,7 +93,7 @@
 />
 
 {#snippet registerAction(installment: Installment)}
-	{#if ['pending', 'overdue'].includes(installment.status) && Number(availableFor(installment)) > 0}
+	{#if isDisplayStatusCollectable(installment.status) && Number(availableFor(installment)) > 0}
 		<Button variant="primary" onclick={() => (collecting = targetOf(installment))}
 			>Cobrar<span class="sr-only"> la cuota {installment.number}</span></Button
 		>

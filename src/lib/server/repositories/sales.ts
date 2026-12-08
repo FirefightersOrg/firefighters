@@ -77,7 +77,7 @@ export async function getActiveSaleForBond(
 	if (error) return { data: null, error };
 	const sale = data?.[0];
 	if (!sale) return { data: null, error: null };
-	// A corrected sale may keep annulled plans: only the active one is the sale's plan.
+	// A sale may keep annulled plans: only the active one is the sale's plan.
 	const plan = sale.payment_plans.find((candidate) => candidate.status === 'active');
 	if (!plan) return { data: null, error: new Error('Active sale has no active payment plan') };
 	return {
@@ -309,7 +309,7 @@ export async function listSales(
 			{ count: 'exact' }
 		)
 		.eq('campaign_id', campaignId)
-		.in('status', ['active', 'annulled', 'corrected']);
+		.in('status', ['active', 'annulled']);
 	if (options.collectorId) query = query.eq('collector_id', options.collectorId);
 	if (options.buyerId) query = query.eq('buyer_id', options.buyerId);
 	if (options.paymentMode) query = query.eq('payment_mode', options.paymentMode);
@@ -534,7 +534,7 @@ function mapRecordInstallment(row: CollectorInstallmentRow): RecordInstallment {
 	};
 }
 
-/** Pending and overdue installments of ACTIVE sales and plans, filtered in the database. */
+/** Pending installments (overdue ones included: «vencida» is computed) of ACTIVE sales and plans. */
 async function listOpenInstallments(
 	supabase: SupabaseClient,
 	campaignId: string,
@@ -550,7 +550,7 @@ async function listOpenInstallments(
 		.eq('payment_plans.status', 'active')
 		.eq('payment_plans.sales.status', 'active')
 		.eq('payment_plans.sales.campaign_id', campaignId)
-		.in('status', ['pending', 'overdue']);
+		.eq('status', 'pending');
 	if (filter.buyerId) query = query.eq('payment_plans.sales.buyer_id', filter.buyerId);
 	if (filter.collectorId) query = query.eq('payment_plans.sales.collector_id', filter.collectorId);
 	const { data, error, count } = await query

@@ -50,17 +50,14 @@ insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,
   buyer_snapshot,collector_snapshot,eligible,ineligibility_reason,created_by)
 values
 (pg_temp.id('entry1'),pg_temp.id('roster'),pg_temp.id('bond1'),pg_temp.id('number1'),7,
- '{"id":"00000000-0000-0000-0000-000000000001","business_name":"Frozen Business"}',
- '{"id":"00000000-0000-0000-0000-000000000002","display_name":"Frozen Collector"}',
+ jsonb_build_object('id',pg_temp.id('buyer')::text,'first_name',null,'last_name',null,'business_name','Frozen Business','document_number',null,'tax_id',null),
+ jsonb_build_object('id',pg_temp.id('collector')::text,'display_name','Frozen Collector','user_profile_id',null),
  true,null,'b6430000-0000-0000-0000-000000000001'),
 (pg_temp.id('entry2'),pg_temp.id('roster'),pg_temp.id('bond2'),pg_temp.id('number2'),8,
- '{"id":"00000000-0000-0000-0000-000000000001","first_name":"Frozen","last_name":"Buyer"}',
- '{"id":"00000000-0000-0000-0000-000000000002","display_name":"Frozen Collector"}',
+ jsonb_build_object('id',pg_temp.id('buyer')::text,'first_name','Frozen','last_name','Buyer','business_name',null,'document_number',null,'tax_id',null),
+ jsonb_build_object('id',pg_temp.id('collector')::text,'display_name','Frozen Collector','user_profile_id',null),
  false,'not_fully_paid','b6430000-0000-0000-0000-000000000001');
--- Awards require the snapshot ids to reference the real frozen parties.
-update public.draw_roster_entries set
-  buyer_snapshot=jsonb_set(buyer_snapshot,'{id}',to_jsonb(pg_temp.id('buyer')::text)),
-  collector_snapshot=jsonb_set(collector_snapshot,'{id}',to_jsonb(pg_temp.id('collector')::text));
+-- Entries are append-only: the snapshot ids already reference the real frozen parties (awards need that).
 update public.draws set status='roster_generated' where id=pg_temp.id('draw');
 update public.draw_rosters set status='frozen',frozen_at=now(),
   frozen_by='b6430000-0000-0000-0000-000000000001' where id=pg_temp.id('roster');

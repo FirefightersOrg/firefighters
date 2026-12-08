@@ -21,6 +21,7 @@ export const IMPORT_SESSION_STATUS_LABELS: Record<ImportSessionStatus, string> =
 	draft: 'Borrador',
 	validated: 'Validada',
 	confirmed: 'Confirmada',
+	rolled_back: 'Revertida',
 	cancelled: 'Cancelada',
 	failed: 'Fallida'
 };
@@ -29,7 +30,8 @@ export const IMPORT_ITEM_STATUS_LABELS: Record<ImportItemStatus, string> = {
 	pending: 'Pendiente',
 	valid: 'Válido',
 	warning: 'Con observaciones',
-	error: 'Con error'
+	error: 'Con error',
+	removed: 'Quitado'
 };
 
 /** Statuses the preview table can be filtered by (`?status=`). */

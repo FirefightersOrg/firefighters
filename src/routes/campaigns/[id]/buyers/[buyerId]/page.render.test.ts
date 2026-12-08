@@ -233,13 +233,12 @@ describe('buyer record: bonds and installments', () => {
 		expect(body).not.toContain('Registrar pago');
 	});
 
-	it('marks a sale that is paid, given up, annulled or corrected', () => {
+	it('marks a sale that is paid, given up or annulled', () => {
 		const body = page({
 			sales: [
 				sale('s1', 190, { sale: { totalAmount: '10000.00' } }),
 				sale('s2', 24, { financialStatus: 'uncollectible' }),
-				sale('s3', 30, { sale: { status: 'annulled' } }),
-				sale('s4', 31, { sale: { status: 'corrected' } })
+				sale('s3', 30, { sale: { status: 'annulled' } })
 			],
 			saleInstallments: {
 				s1: [installment(1, '2026-10-10', '10000.00', 'paid')],
@@ -256,7 +255,6 @@ describe('buyer record: bonds and installments', () => {
 		expect(rows[1]).toContain('Se dio por incobrable: quedaron $ 20.000 sin cobrar.');
 		expect(rows[2]).toContain('Venta anulada');
 		expect(rows[2]).toContain('La venta fue anulada: no se cobra.');
-		expect(rows[3]).toContain('Venta corregida');
 		// Two bonds are the buyer's; what was given up is not left to collect.
 		expect(body).toMatch(/Bonos comprados\s*<span[^>]*>2<\/span>/);
 		expect(sentence(body)).toBe(

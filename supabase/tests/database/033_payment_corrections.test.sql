@@ -1,6 +1,6 @@
 begin;
 set local time zone 'America/Argentina/Buenos_Aires';
-select plan(100);
+select plan(101);
 insert into auth.users(id,email) values
  ('a6710000-0000-0000-0000-000000000001','admin671@example.com'),
  ('a6710000-0000-0000-0000-000000000002','denied671@example.com');
@@ -107,7 +107,7 @@ select is((select status from public.payments where id=pg_temp.id('cash_payment'
 select results_eq($$select direction,amount from public.collector_ledger_entries where payment_id=pg_temp.id('cash_payment') order by direction$$,
  $$values ('collector_credit'::text,10::numeric),('collector_debit',10::numeric)$$,'cash annul exact ledger');
 select is(pg_temp.balance(),40::numeric,'cash annul balance unchanged');
-select is((select status from public.installments where id=pg_temp.id('cash_installment')),'overdue','cash installment reverts overdue');
+select is((select status from public.installments where id=pg_temp.id('cash_installment')),'pending','cash installment reverts to pending');
 select is((select financial_status_snapshot from public.bonds where id=pg_temp.id('cash_bond')),'no_payments','cash bond recomputed with existing snapshot function');
 select is((select to_jsonb(s) from public.settlements s where id=pg_temp.id('settlement')),(select value from snapshots where k='closed'),'cash annul preserves full closed row');
 
@@ -115,7 +115,7 @@ select lives_ok($$select public.payment_annul(pg_temp.id('transfer_payment'),'tr
 select results_eq($$select direction,amount from public.collector_ledger_entries where payment_id=pg_temp.id('transfer_payment')$$,
  $$values ('collector_debit'::text,10::numeric)$$,'transfer annul exact debit');
 select is(pg_temp.balance(),30::numeric,'transfer annul reduces balance');
-select is((select status from public.installments where id=pg_temp.id('transfer_installment')),'overdue','transfer installment reverted');
+select is((select status from public.installments where id=pg_temp.id('transfer_installment')),'pending','transfer installment reverted');
 select is((select to_jsonb(s) from public.settlements s where id=pg_temp.id('settlement')),(select value from snapshots where k='closed'),'transfer annul preserves full closed row');
 select throws_ok($$select public.payment_annul(pg_temp.id('transfer_payment'),'again')$$,'55000',null,'repeat annul blocked');
 
@@ -153,7 +153,7 @@ select ok((select status='confirmed' and payment_method='transfer' and sale_id=p
 select results_eq($$select direction,amount from public.collector_ledger_entries where payment_id in (pg_temp.id('old_payment'),pg_temp.id('new_payment')) order by direction$$,
  $$values ('collector_credit'::text,20::numeric),('collector_debit',10::numeric)$$,'reassociation exact ledger');
 select is(pg_temp.balance(),40::numeric,'reassociation balance includes commission difference');
-select is((select status from public.installments where id=pg_temp.id('old_installment')),'overdue','old installment reverted');
+select is((select status from public.installments where id=pg_temp.id('old_installment')),'pending','old installment reverted');
 select is((select status from public.installments where id=pg_temp.id('new_installment')),'paid','new installment paid');
 select is((select financial_status_snapshot from public.bonds where id=pg_temp.id('old_bond')),'no_payments','old bond recomputed with existing snapshot function');
 select is((select financial_status_snapshot from public.bonds where id=pg_temp.id('new_bond')),'fully_paid','new bond recomputed');
@@ -209,7 +209,7 @@ insert into ids values('split_transfer',public.settlement_add_payment(pg_temp.id
 select public.settlement_close(pg_temp.id('open'));
 insert into snapshots select 'split_closed',to_jsonb(s) from public.settlements s where id=pg_temp.id('open');
 select lives_ok($$select public.payment_annul(pg_temp.id('split_cash'),'partial annul','partial-annul')$$,'partial cash annul succeeds');
-select is((select status from public.installments where id=pg_temp.id('partial_installment')),'overdue','remaining coverage under amount reverts paid');
+select is((select status from public.installments where id=pg_temp.id('partial_installment')),'pending','remaining coverage under amount reverts paid');
 select is((select sum(pi.amount_applied) from public.payment_installments pi join public.payments p on p.id=pi.payment_id
  where pi.installment_id=pg_temp.id('partial_installment') and p.status='confirmed'),60::numeric,'remaining confirmed coverage preserved');
 select results_eq($$select direction,amount from public.collector_ledger_entries where payment_id=pg_temp.id('split_cash') order by direction$$,
@@ -237,7 +237,7 @@ select is(pg_temp.balance(),46::numeric,'zero commission annul leaves balance un
 select lives_ok($$select public.payment_annul(pg_temp.id('method_replacement'),'annul replacement')$$,'replacement may be annulled');
 select is((select status from public.payments where id=pg_temp.id('method_payment')),'adjusted','replacement annul preserves original history');
 select is((select status from public.payments where id=pg_temp.id('method_replacement')),'annulled','replacement annulled');
-select is((select status from public.installments where id=pg_temp.id('method_installment')),'overdue','adjusted original not confirmed coverage');
+select is((select status from public.installments where id=pg_temp.id('method_installment')),'pending','adjusted original not confirmed coverage');
 select is((select to_jsonb(s) from public.settlements s where id=pg_temp.id('settlement')),(select value from snapshots where k='closed'),'all corrections preserve original settlement');
 select ok((select count(*)=2 from public.payment_installments where payment_id in (pg_temp.id('method_payment'),pg_temp.id('method_replacement'))),'all application history retained');
 select is(pg_temp.balance(),36::numeric,'annulled replacement reverses its commission');
@@ -245,8 +245,9 @@ select is(pg_temp.balance(),36::numeric,'annulled replacement reverses its commi
 -- New association can pay an advance installment and can itself be corrected again.
 insert into ids values('advance_replacement',public.payment_reassociate_transfer(pg_temp.id('new_payment'),pg_temp.id('advance_sale'),
  jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('advance_installment'),'amount_applied',100)),'advance destination','advance-reassociation'));
-select is((select status from public.installments where id=pg_temp.id('advance_installment')),'paid_advance','new future installment paid in advance');
-select is((select status from public.installments where id=pg_temp.id('new_installment')),'overdue','second reassociation reverts previous destination');
+select is((select status from public.installments where id=pg_temp.id('advance_installment')),'paid','new future installment paid in advance');
+select is((select public.installment_display_status(i.status,i.due_date,public.installment_last_payment_date(i.id)) from public.installments i where i.id=pg_temp.id('advance_installment')),'paid_advance','and it is computed as paid in advance (payment date before the due date)');
+select is((select status from public.installments where id=pg_temp.id('new_installment')),'pending','second reassociation reverts previous destination');
 select results_eq($$select direction,amount from public.collector_ledger_entries where reason='advance destination' order by direction$$,
  $$values ('collector_credit'::text,10::numeric),('collector_debit',20::numeric)$$,'second reassociation applies distinct rules exactly');
 select is(pg_temp.balance(),26::numeric,'second reassociation balance');

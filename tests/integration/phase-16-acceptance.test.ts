@@ -884,8 +884,7 @@ describe('4. a submitted collection goes through the settlement until confirmed'
 			portal.summary.commissionGenerated +
 			portal.summary.commissionAdjusted -
 			portal.summary.commissionSettled +
-			portal.summary.commissionAnnulments +
-			portal.summary.otherMovements;
+			portal.summary.commissionAnnulments;
 		expect(lines).toBeCloseTo(portal.summary.balance, 2);
 		// B has no confirmed collection: its balance is its own.
 		const portalB = (await L.cuenta(ev(collectorB, 'cuenta'))).ledger;

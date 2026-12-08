@@ -133,7 +133,7 @@ compensation to the corrected sale) and `settlement-corrections` carries `commis
 `cash_retained_delta`. Since SAN-107/108, `collector-ledger` also carries `affects_balance` (false for
 the `cash_settled` / `transfer_received_by_firefighters` reference entries and their annulments, which
 never count in a balance) and `original_entry_id` (the entry a compensation offsets). A restored
-balance must add only `affects_balance = true` rows (`scripts/reconcile-backup.sql`, section 4).
+balance must be the sum of `public.ledger_signed_amount(...)` (annulled and reference rows add 0; `scripts/reconcile-backup.sql`, section 4). The script needs `ledger_signed_amount`, so it requires a database at migration 20270136 or later.
 
 Rules: `report.export` is required (only the administrator holds it today) together with the view
 permission of the exported data; RLS still applies. Exports are read-only, paginated in 1000-row

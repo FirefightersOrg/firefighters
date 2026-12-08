@@ -1,6 +1,7 @@
 import { formatDate, formatMoney } from '$lib/format';
 import type { BondCommercialStatus } from './bonds';
 import { centsToDecimalString, parseMoneyToCents } from './money';
+import { isInstallmentOverdue } from './installment-state';
 import type { InstallmentStatus } from './sales';
 
 /**
@@ -73,12 +74,12 @@ export function installmentRows(
 	return installments
 		.filter((item) => item.status !== 'annulled')
 		.map((item) => {
-			const paid = item.status === 'paid' || item.status === 'paid_advance';
+			const paid = item.status === 'paid';
 			const owedCents = paid ? 0 : Math.max(0, cents(item.amount) - cents(item.applied));
 			return {
 				...item,
 				owedCents,
-				overdue: owedCents > 0 && (item.status === 'overdue' || item.dueDate < today)
+				overdue: owedCents > 0 && isInstallmentOverdue('pending', item.dueDate, today)
 			};
 		})
 		.sort((a, b) => a.number - b.number);

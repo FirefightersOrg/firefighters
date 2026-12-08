@@ -15,44 +15,50 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
 	installments: 'En cuotas'
 };
 
-/** `corrected`: replaced by a new active sale (Phase 10). At most one active sale per bond. */
-export const SALE_STATUSES = ['active', 'annulled', 'corrected', 'pending', 'rejected'] as const;
+/**
+ * At most one active sale per bond. A correction edits the sale in place and leaves it `active`.
+ * `annulled` is reserved for a future audited annulment: no flow writes it yet.
+ */
+export const SALE_STATUSES = ['active', 'annulled', 'pending', 'rejected'] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
 	active: 'Activa',
 	annulled: 'Anulada',
-	corrected: 'Corregida',
 	pending: 'Pendiente de confirmación',
 	rejected: 'Rechazada'
 };
 
+/** What is said of a sale that is not active: it is not collected, and why depends on its status. */
+export function inactiveSaleSentence(status: SaleStatus): string {
+	if (status === 'pending') return 'La venta está pendiente de confirmación: todavía no se cobra.';
+	if (status === 'rejected') return 'La venta fue rechazada: no se cobra.';
+	return 'La venta fue anulada: no se cobra.';
+}
+
 export const PAYMENT_PLAN_STATUSES = ['active', 'annulled'] as const;
 export type PaymentPlanStatus = (typeof PAYMENT_PLAN_STATUSES)[number];
 
-export const INSTALLMENT_STATUSES = [
-	'pending',
-	'paid',
-	'paid_advance',
-	'overdue',
-	'annulled'
-] as const;
+/**
+ * What an installment STORES (SAN-194): facts only. «Vencida» and «pagada por adelantado» are computed when
+ * read (`installment-state.ts`).
+ */
+export const INSTALLMENT_STATUSES = ['pending', 'paid', 'annulled'] as const;
 export type InstallmentStatus = (typeof INSTALLMENT_STATUSES)[number];
 
 export const INSTALLMENT_STATUS_LABELS: Record<InstallmentStatus, string> = {
 	pending: 'Pendiente',
 	paid: 'Pagada',
-	paid_advance: 'Pagada por adelantado',
-	overdue: 'Vencida',
 	annulled: 'Anulada'
 };
 
-/** Allowed installment transitions; the database guard (`installments_guard_update`) matches. */
+/**
+ * Allowed installment transitions; the database guard (`installments_guard_update`) matches. A payment
+ * correction (annulment, reassociation) also sends `paid` back to `pending`, through the recompute helper only.
+ */
 export const INSTALLMENT_TRANSITIONS: Record<InstallmentStatus, readonly InstallmentStatus[]> = {
-	pending: ['paid', 'paid_advance', 'overdue'],
-	overdue: ['paid'],
+	pending: ['paid'],
 	paid: ['annulled'],
-	paid_advance: ['annulled'],
 	annulled: []
 };
 

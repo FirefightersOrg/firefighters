@@ -39,7 +39,7 @@ values(pg_temp.id('r'),pg_temp.id('d'),pg_temp.actor(),pg_temp.actor());
 insert into public.draw_roster_entries(id,draw_roster_id,bond_id,bond_number_id,number_value,
 buyer_snapshot,collector_snapshot,eligible,ineligibility_reason,created_by)
 select pg_temp.id(e),pg_temp.id('r'),pg_temp.id(b),pg_temp.id(n),num,
-jsonb_build_object('id',pg_temp.id('buyer')),jsonb_build_object('id',pg_temp.id('collector')),
+jsonb_build_object('id',pg_temp.id('buyer')::text,'first_name',null,'last_name',null,'business_name',null,'document_number',null,'tax_id',null),jsonb_build_object('id',pg_temp.id('collector')::text,'display_name',null,'user_profile_id',null),
 eligible,case when eligible then null else 'not_fully_paid' end,pg_temp.actor()
 from (values('e','b','n',1,true),('e2','b2','n2',2,false))v(e,b,n,num,eligible);
 update public.draws set status='roster_generated' where id in (pg_temp.id('d'),pg_temp.id('closed'));
