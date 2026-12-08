@@ -1,6 +1,6 @@
 -- SAN-58: sales, payment_plans and installments tables, guards, privileges and RLS.
 begin;
-select plan(63);
+select plan(62);
 
 -- auth ids / profiles: ...01 admin, ...02 operator, ...03 treasurer, ...04 read-only,
 -- ...05 a collector's own login (collector role), ...06 no role at all.
@@ -185,12 +185,8 @@ select throws_ok(
 -- Transitions and immutability
 -- ---------------------------------------------------------------------------
 select lives_ok(
-  $$update public.installments set status = 'overdue' where id = pg_temp.id('i1')$$,
-  'installment pending -> overdue'
-);
-select lives_ok(
   $$update public.installments set status = 'paid' where id = pg_temp.id('i1')$$,
-  'installment overdue -> paid'
+  'installment pending -> paid'
 );
 select lives_ok(
   $$update public.installments set status = 'annulled' where id = pg_temp.id('i1')$$,
@@ -200,13 +196,13 @@ select throws_ok(
   $$update public.installments set status = 'pending' where id = pg_temp.id('i1')$$,
   '23514', null, 'an annulled installment is final'
 );
-select lives_ok(
+select throws_ok(
   $$update public.installments set status = 'paid_advance' where id = pg_temp.id('i2')$$,
-  'installment pending -> paid_advance'
+  '23514', null, 'paid_advance is not a stored status any more (SAN-194: computed)'
 );
 select throws_ok(
   $$update public.installments set status = 'overdue' where id = pg_temp.id('i2')$$,
-  '23514', null, 'paid_advance cannot become overdue'
+  '23514', null, 'overdue is not a stored status any more (SAN-194: computed)'
 );
 select throws_ok(
   $$update public.installments set amount = 1 where id = pg_temp.id('i3')$$,
