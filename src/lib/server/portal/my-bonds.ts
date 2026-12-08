@@ -187,8 +187,8 @@ export async function getMyBond(
 			>(),
 		supabase
 			.from('delivery_notes')
-			.select('id, note_number, reason, status, issued_at, delivery_note_items!inner(bond_id)')
-			.eq('delivery_note_items.bond_id', bondId)
+			.select('id, note_number, reason, status, issued_at, bond_assignments!inner(bond_id)')
+			.eq('bond_assignments.bond_id', bondId)
 			.eq('collector_id', collectorId)
 			.order('issued_at', { ascending: false })
 			.order('id', { ascending: true })

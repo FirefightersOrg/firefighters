@@ -259,7 +259,7 @@ describe('Phase 6: delivery and printable delivery note', () => {
 			)
 		);
 		expect(
-			(await service.from('delivery_note_items').select('bond_id').eq('delivery_note_id', noteId))
+			(await service.from('bond_assignments').select('bond_id').eq('delivery_note_id', noteId))
 				.data
 		).toHaveLength(3);
 		expect((await auditFor(requestId)).map((a) => a.action).sort()).toEqual([

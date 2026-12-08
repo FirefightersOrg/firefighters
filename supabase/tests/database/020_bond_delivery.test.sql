@@ -1,6 +1,6 @@
 -- SAN-53 / SAN-54: delivery, reassignment, return and loss of bonds.
 begin;
-select plan(68);
+select plan(69);
 
 -- auth ids / profiles: ...01 admin, ...02 operator, ...03 treasurer, ...04 read-only
 insert into auth.users (id, email)
@@ -70,7 +70,8 @@ insert into ids select 'other', id from b;
 -- ---------------------------------------------------------------------------
 select has_table('public', 'bond_assignments', 'bond_assignments exists');
 select has_table('public', 'delivery_notes', 'delivery_notes exists');
-select has_table('public', 'delivery_note_items', 'delivery_note_items exists');
+select hasnt_table('public', 'delivery_note_items', 'delivery_note_items is gone (SAN-191)');
+select has_index('public', 'bond_assignments', 'bond_assignments_note_bond_key', 'a bond appears once per delivery note');
 select throws_ok(
   $$insert into public.bond_assignments (campaign_id, bond_id, collector_id, assignment_type, status, created_by, delivery_note_id)
     values (pg_temp.id('c'), pg_temp.id('b1'), pg_temp.id('ana'), 'loan', 'active', 'b6200000-0000-0000-0000-000000000001', null)$$,
@@ -119,7 +120,7 @@ select is(
      and commercial_status = 'delivered_to_collector' and current_collector_id = pg_temp.id('ana')),
   3, 'the three bonds are delivered to Ana'
 );
-select is((select count(*)::int from public.delivery_note_items where delivery_note_id = pg_temp.id('n1')),
+select is((select count(*)::int from public.bond_assignments where delivery_note_id = pg_temp.id('n1')),
   3, 'the note lists the three bonds');
 select is(
   (select count(*)::int from public.bond_assignments where delivery_note_id = pg_temp.id('n1')
