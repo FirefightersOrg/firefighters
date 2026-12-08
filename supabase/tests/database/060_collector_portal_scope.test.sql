@@ -129,7 +129,7 @@ select ok(not exists (select 1 from public.role_permissions rp join public.roles
 select pg_temp.act(1);
 set local role authenticated;
 select is(pg_temp.seen(), 'bonds=4 numbers=2 groups=1 notes=1 assign=1 sales=1 pay=1 sets=1 ledger=2 buyers=0',
-  'collector A sees only its own rows (bonds incl. pata and its leg (SAN-181), numbers, group via pata, delivery, sale, payment, settlement, ledger, adjustment) and no buyers');
+  'collector A sees only its own rows (bonds incl. pata and its leg (SAN-181), numbers, group via pata, delivery, sale, payment, settlement, ledger) and no buyers');
 select is((select array_agg(id order by id) from public.bonds where campaign_id = pg_temp.id('camp')),
   (select array_agg(id order by id) from ids where k in ('bond_a', 'bond_a2', 'pata_a', 'member_a')) , 'collector A sees exactly its bonds and the leg of its pata (SAN-181)');
 select is((select count(*)::int from public.bonds where id in (pg_temp.id('bond_b'), pg_temp.id('bond_free'), pg_temp.id('bond_a3'))), 0,

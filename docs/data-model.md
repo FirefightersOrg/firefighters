@@ -573,19 +573,11 @@ p_expected_updated_at, p_request_id, p_reason)` requires the rule's `updated_at`
   since. `p_valid_to` has no
   default (pass null for open-ended). `commission_rule_annul` takes no version.
 
-### commission_adjustments (dropped in SAN-190)
-
-The legacy table that duplicated every manual commission adjustment was dropped
-(`20270139000000_drop_commission_adjustments.sql`; the migration fails if it still has rows). A manual
-adjustment is now only a `collector_ledger_entries` row (`adjustment_in_favor_of_collector` /
-`adjustment_in_favor_of_firefighters`) written by `commission_adjust` through `ledger_insert_entry`,
-with `settlement_id`, `payment_id`, `reason` and `created_by` on the ledger row, plus its audit row.
-The trigger function that kept `settlement_corrections` immutable is now the generic
-`forbid_update_immutable`.
-
 ### collector_ledger_entries
 
 Collector current account ledger.
+
+SAN-190: the legacy `commission_adjustments` table is dropped (`20270139000000_drop_commission_adjustments.sql`; it fails if the table has rows). A manual adjustment (`commission_adjust`) is only a ledger row (`adjustment_in_favor_of_*`) with `settlement_id`, `payment_id`, `reason` and `created_by`; `settlement_corrections` stays immutable through the generic `forbid_update_immutable`.
 
 Suggested fields:
 
