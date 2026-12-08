@@ -624,6 +624,15 @@ describe('Phase 8: payments and assisted settlement closing (backend)', () => {
 		// SAN-194: only facts are stored; being paid in advance is computed from the payment date.
 		expect(await statuses(advance)).toContain('paid');
 		expect(await statuses(overdue)).toContain('paid');
+		// ...and the computed value is still there: both sales were paid before an installment's due date.
+		const { data: buckets } = await users.admin.client.rpc('report_installments', {
+			p_campaign_id: campaignId
+		});
+		expect(
+			(buckets as { bucket: string; installment_count: number }[]).find(
+				(b) => b.bucket === 'advance'
+			)?.installment_count
+		).toBeGreaterThanOrEqual(2);
 		expect(await statuses(fullyPaid)).toEqual(['paid']);
 		expect(await statuses(split)).toEqual(['paid']);
 		const snapshots = async (bondId: string) =>

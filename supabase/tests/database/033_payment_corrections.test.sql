@@ -1,6 +1,6 @@
 begin;
 set local time zone 'America/Argentina/Buenos_Aires';
-select plan(100);
+select plan(101);
 insert into auth.users(id,email) values
  ('a6710000-0000-0000-0000-000000000001','admin671@example.com'),
  ('a6710000-0000-0000-0000-000000000002','denied671@example.com');
@@ -246,6 +246,7 @@ select is(pg_temp.balance(),36::numeric,'annulled replacement reverses its commi
 insert into ids values('advance_replacement',public.payment_reassociate_transfer(pg_temp.id('new_payment'),pg_temp.id('advance_sale'),
  jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('advance_installment'),'amount_applied',100)),'advance destination','advance-reassociation'));
 select is((select status from public.installments where id=pg_temp.id('advance_installment')),'paid','new future installment paid in advance');
+select is((select public.installment_display_status(i.status,i.due_date,public.installment_last_payment_date(i.id)) from public.installments i where i.id=pg_temp.id('advance_installment')),'paid_advance','and it is computed as paid in advance (payment date before the due date)');
 select is((select status from public.installments where id=pg_temp.id('new_installment')),'pending','second reassociation reverts previous destination');
 select results_eq($$select direction,amount from public.collector_ledger_entries where reason='advance destination' order by direction$$,
  $$values ('collector_credit'::text,10::numeric),('collector_debit',20::numeric)$$,'second reassociation applies distinct rules exactly');

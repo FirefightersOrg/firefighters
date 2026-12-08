@@ -6,7 +6,7 @@
 -- when another function writes installments.status. Payments: draft <=> no settlement (a rejected draft is annulled).
 begin;
 set local time zone 'America/Argentina/Buenos_Aires';
-select plan(41);
+select plan(45);
 
 insert into auth.users(id, email)
 select ('a8900000-0000-0000-0000-00000000000' || n)::uuid, 'san194-' || n || '@example.com' from generate_series(1, 2) n;
@@ -59,6 +59,9 @@ select pg_temp.mk('d', array[20]);
 select pg_temp.mk('e', array[-5, 5]);
 select pg_temp.mk('f', array[-3]);
 select pg_temp.mk('g', array[-2]);
+-- H: partial payment before the due date, FINAL payment after it (not advance). I: both payments before the due date (advance).
+select pg_temp.mk('h', array[-5]);
+select pg_temp.mk('i', array[10]);
 
 create function pg_temp.pay(p_key text, p_set text, p_sale text, p_amount numeric, p_method text, p_on int, p_apps jsonb) returns void language plpgsql as $$
 declare v_apps jsonb;
@@ -75,6 +78,8 @@ select pg_temp.pay('pb', 's1', 'b', 100, 'cash', -5, '{"b_i1": 100}');
 select pg_temp.pay('pd', 's1', 'd', 100, 'cash', -3, '{"d_i1": 100}');
 select pg_temp.pay('pe', 's1', 'e', 200, 'transfer', -1, '{"e_i1": 100, "e_i2": 100}');
 select pg_temp.pay('pg', 's1', 'g', 100, 'cash', -2, '{"g_i1": 100}');
+select pg_temp.pay('ph1', 's1', 'h', 40, 'cash', -20, '{"h_i1": 40}');
+select pg_temp.pay('pi1', 's1', 'i', 40, 'cash', -1, '{"i_i1": 40}');
 
 create function pg_temp.st(k text) returns text language sql stable as $$ select status from public.installments where id = pg_temp.id(k) $$;
 select is(pg_temp.st('a_i1'), 'pending', 'a payment waiting in an open settlement does not change the status');
@@ -94,6 +99,8 @@ select is(pg_temp.st('d_i1'), 'paid', 'a method correction keeps the installment
 insert into ids values ('s2', public.settlement_open(pg_temp.id('campaign'), pg_temp.id('collector')));
 select pg_temp.pay('pa2', 's2', 'a', 150, 'cash', 0, '{"a_i2": 50, "a_i3": 100}');
 select pg_temp.pay('pf', 's2', 'f', 60, 'cash', 0, '{"f_i1": 60}');
+select pg_temp.pay('ph2', 's2', 'h', 60, 'cash', 0, '{"h_i1": 60}');
+select pg_temp.pay('pi2', 's2', 'i', 60, 'cash', -2, '{"i_i1": 60}');
 select public.settlement_close(pg_temp.id('s2'));
 select is((pg_temp.st('a_i2'), pg_temp.st('a_i3'), pg_temp.st('f_i1'))::text, '(paid,paid,pending)', 'a second payment completes the partial installment; a short payment stays pending');
 insert into ids values ('s3', public.settlement_open(pg_temp.id('campaign'), pg_temp.id('collector')));
@@ -107,9 +114,9 @@ create function pg_temp.expected(p_id uuid) returns text language sql stable as 
       where pi.installment_id = i.id and p.status = 'confirmed'), 0) >= i.amount then 'paid' else 'pending' end
   from public.installments i where i.id = p_id $$;
 select is((select count(*)::int from public.installments where status <> pg_temp.expected(id)), 0, 'stored status equals the recomputed one in every installment');
-select is((select count(*)::int from public.installments), 10, 'the dataset has 10 installments');
+select is((select count(*)::int from public.installments), 12, 'the dataset has 12 installments');
 select is((select string_agg(status || ':' || n, ',' order by status) from (select status, count(*) n from public.installments group by 1) t),
-  'annulled:1,paid:4,pending:5', 'stored statuses are only pending, paid and annulled (4 paid, 5 pending, 1 annulled)');
+  'annulled:1,paid:6,pending:5', 'stored statuses are only pending, paid and annulled (6 paid, 5 pending, 1 annulled)');
 -- The helper is idempotent on every installment and repairs a desynchronised one.
 select is((select count(*)::int from public.installments where public.installment_recompute_status(id) <> status), 0, 'recomputing changes nothing when the stored status is right');
 set constraints all immediate;
@@ -121,6 +128,12 @@ select is(public.installment_recompute_status(pg_temp.id('g_i1')), 'annulled', '
 select throws_ok($$select public.installment_recompute_status('00000000-0000-0000-0000-000000000000')$$, 'P0002', null, 'an unknown installment fails');
 
 -- 2. The stored values and the computed ones.
+select ok((select pg_get_constraintdef(oid) from pg_constraint where conname = 'installments_status_check') !~ 'overdue', 'the CHECK does not list overdue');
+select ok((select pg_get_constraintdef(oid) from pg_constraint where conname = 'installments_status_check') !~ 'paid_advance', 'the CHECK does not list paid_advance');
+select is(public.installment_is_advance('paid', pg_temp.today() - 5, public.installment_last_payment_date(pg_temp.id('h_i1'))), false,
+  'a partial payment before the due date followed by the final payment after it is NOT advance (the last payment counts)');
+select is(public.installment_is_advance('paid', pg_temp.today() + 10, public.installment_last_payment_date(pg_temp.id('i_i1'))), true,
+  'every payment before the due date: advance');
 select throws_ok($$update public.installments set status = 'overdue' where id = pg_temp.id('f_i1')$$, '23514', null, 'overdue is not storable');
 select throws_ok($$update public.installments set status = 'paid_advance' where id = pg_temp.id('d_i1')$$, '23514', null, 'paid_advance is not storable');
 select is(public.installment_is_overdue('pending', pg_temp.today() - 1), true, 'pending and due yesterday is overdue');
@@ -132,13 +145,13 @@ select is(public.installment_is_advance('paid', pg_temp.today(), pg_temp.today()
 select is(public.installment_is_advance('pending', pg_temp.today() + 1, pg_temp.today()), false, 'a pending installment is not advance');
 select is(public.installment_is_advance('paid', pg_temp.today() + 1, null), false, 'without a confirmed payment date it is not advance');
 select is((select string_agg(public.installment_display_status(i.status, i.due_date, public.installment_last_payment_date(i.id)), ',' order by k.k)
-  from ids k join public.installments i on i.id = k.id where k.k ~ '^[a-g]_i[0-9]$'),
-  'paid,paid,paid_advance,pending,overdue,paid_advance,overdue,pending,overdue,annulled'::text,
+  from ids k join public.installments i on i.id = k.id where k.k ~ '^[a-i]_i[0-9]$'),
+  'paid,paid,paid_advance,pending,overdue,paid_advance,overdue,pending,overdue,annulled,paid,paid_advance'::text,
   'display statuses of the dataset (a1, a2 paid late; a3 and d paid in advance; c, e1 and f overdue; b and e2 pending; g annulled)');
 
 -- 3. Readers agree with the helpers: report_installments buckets and the portal.
 select is((select string_agg(bucket || ':' || installment_count, ',' order by bucket) from public.report_installments(pg_temp.id('campaign'))),
-  'advance:2,overdue:3,paid:2,pending:2', 'report_installments: 2 advance, 3 overdue, 2 paid, 2 pending (annulled leaves)');
+  'advance:3,overdue:3,paid:3,pending:2', 'report_installments: 3 advance, 3 overdue, 3 paid, 2 pending (annulled leaves)');
 set local role authenticated;
 select pg_temp.act(2);
 select is((select overdue_count from public.portal_my_sales(pg_temp.id('campaign')) limit 1) is not null, true, 'the collector reads its sales');

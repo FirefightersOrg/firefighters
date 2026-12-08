@@ -614,7 +614,7 @@ begin
   join public.collectors c on c.id = s.collector_id
   cross join lateral (
     select case
-      when public.installment_is_advance(i.status, i.due_date, public.installment_last_payment_date(i.id)) then 'advance'
+      when public.installment_is_advance(i.status, i.due_date, case when i.status = 'paid' then public.installment_last_payment_date(i.id) end) then 'advance'
       when i.status = 'paid' then 'paid'
       when public.installment_is_overdue(i.status, i.due_date) then 'overdue'
       else 'pending'
