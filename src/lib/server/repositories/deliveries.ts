@@ -32,7 +32,7 @@ interface NoteRow {
 	notes: string | null;
 	collectors: { display_name: string } | null;
 	profiles: { full_name: string } | null;
-	delivery_note_items: { count: number }[];
+	bond_assignments: { count: number }[];
 }
 
 interface AssignmentRow {
@@ -53,7 +53,7 @@ interface AssignmentRow {
 }
 
 const NOTE_SELECT =
-	'id, campaign_id, note_number, collector_id, status, reason, issued_at, created_by, notes, collectors(display_name), profiles!delivery_notes_created_by_fkey(full_name), delivery_note_items(count)';
+	'id, campaign_id, note_number, collector_id, status, reason, issued_at, created_by, notes, collectors(display_name), profiles!delivery_notes_created_by_fkey(full_name), bond_assignments(count)';
 const ASSIGNMENT_SELECT =
 	'id, bond_id, collector_id, assignment_type, status, assigned_at, returned_at, created_by, notes, delivery_note_id, responsible_party, lost_on, collectors(display_name), delivery_notes(note_number)';
 
@@ -76,7 +76,7 @@ export function mapNoteRow(row: NoteRow): DeliveryNote {
 		createdBy: row.created_by,
 		createdByName: row.profiles?.full_name ?? null,
 		notes: row.notes,
-		bondCount: row.delivery_note_items?.[0]?.count ?? 0
+		bondCount: row.bond_assignments?.[0]?.count ?? 0
 	};
 }
 
@@ -157,7 +157,7 @@ export async function getDeliveryNote(
 	if (error) return { data: null, error };
 	if (!data) return { data: null, error: null };
 	const items = await supabase
-		.from('delivery_note_items')
+		.from('bond_assignments')
 		.select('bond_id')
 		.eq('delivery_note_id', noteId)
 		.overrideTypes<{ bond_id: string }[], { merge: false }>();
@@ -264,9 +264,9 @@ export async function listDeliveryNoteBonds(
 	issuedAt: string
 ): Promise<RepositoryResult<DeliveryNoteBond[]>> {
 	const { data, error } = await supabase
-		.from('delivery_note_items')
+		.from('bond_assignments')
 		.select(
-			'bond:bonds!delivery_note_items_bond_fkey(' +
+			'bond:bonds!bond_assignments_bond_fkey(' +
 				'id, kind, commercial_unit_count, barcode, ' +
 				'numbers:bond_numbers(id, number_value, number_kind, source_base_number_id, barcode), ' +
 				'groups:bond_groups!bond_groups_pata_bond_id_fkey(grouped_at, ungrouped_at, ' +
