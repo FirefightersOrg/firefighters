@@ -21,18 +21,22 @@ language sql
 immutable
 set search_path = ''
 as $$
-  select nullif(regexp_replace(upper(coalesce(p_value, '')), '[^0-9A-Z]', '', 'g'), '');
+  -- Non-ASCII characters go first (so upper() cannot expand them, e.g. ß), then only [0-9A-Z] is kept.
+  -- A value with no digit is a placeholder ("S/N", "N/A", "SD"), not a document: NULL, so it never
+  -- triggers a duplicate warning. DNI, CUIT, passports, LE and LC always contain digits.
+  select case when v ~ '[0-9]' then v end
+  from (select upper(regexp_replace(coalesce(p_value, ''), '[^0-9A-Za-z]', '', 'g')) as v) n;
 $$;
 
 revoke all on function public.normalize_identification(text) from public, anon, authenticated, service_role;
 comment on function public.normalize_identification(text) is
-  'Upper case, only [0-9A-Z]; NULL when empty. Mirrors normalizeIdentification in src/lib/domain/parties.ts.';
+  'Upper case, only [0-9A-Z] (ASCII); NULL when it has no digit. Mirrors normalizeIdentification in src/lib/domain/parties.ts.';
 
 -- ---------------------------------------------------------------------------
 -- Report the rows that change meaning, then convert them
 -- ---------------------------------------------------------------------------
 -- A value changes meaning when the old digits-only rule and the new rule disagree (letters the old
--- rule dropped now count), when it has no [0-9A-Z] at all (it becomes NULL), or when the new rule
+-- rule dropped now count), when it has no digit (a placeholder such as "S/N": it becomes NULL), or when the new rule
 -- makes buyers share a value they did not share before (a new duplicate; still only a warning).
 -- The report goes to the migration output as NOTICEs.
 do $$
@@ -49,11 +53,12 @@ begin
       ('document_number', b.document_number, b.document_number_normalized),
       ('tax_id', b.tax_id, b.tax_id_normalized)) f(field, typed, old_digits)
     where f.typed is not null
-      and public.normalize_identification(f.typed) is distinct from f.old_digits
+      and (public.normalize_identification(f.typed) is null
+        or public.normalize_identification(f.typed) is distinct from f.old_digits)
   loop
     if r.new_value is null then
       v_emptied := v_emptied + 1;
-      raise notice 'SAN-187 buyer % %: "%" has no letters or digits and becomes NULL', r.id, r.field, r.typed;
+      raise notice 'SAN-187 buyer % %: "%" has no digit (placeholder) and becomes NULL', r.id, r.field, r.typed;
     else
       v_letters := v_letters + 1;
       raise notice 'SAN-187 buyer % %: "%" (old digits: %) is now "%"', r.id, r.field, r.typed,
@@ -68,12 +73,12 @@ begin
       ('tax_id', b.tax_id, b.tax_id_normalized)) f(field, typed, old_digits)
     where public.normalize_identification(f.typed) is not null
     group by f.field, public.normalize_identification(f.typed)
-    having count(*) > 1 and count(distinct coalesce(f.old_digits, '')) > 1
+    having count(*) > 1 and count(distinct coalesce(f.old_digits, 'typed:' || f.typed)) > 1
   loop
     v_groups := v_groups + 1;
     raise notice 'SAN-187 % "%" is now shared by % buyers (new duplicate)', r.field, r.new_value, r.buyers;
   end loop;
-  raise notice 'SAN-187 report: % value(s) changed meaning because of letters, % become NULL, % new duplicate group(s)',
+  raise notice 'SAN-187 report: % value(s) changed meaning because of letters, % become NULL (no digit), % new duplicate group(s)',
     v_letters, v_emptied, v_groups;
 end;
 $$;
@@ -82,11 +87,11 @@ $$;
 -- does not go through buyer_update, so it writes no per-row entries).
 insert into public.audit_log (action, entity_type, entity_id, old_value, new_value)
 select 'buyer.identification_normalize', 'buyer', null,
-  jsonb_agg(jsonb_build_object('id', c.id, 'document_number', c.document_number, 'tax_id', c.tax_id)
-    order by c.id),
-  jsonb_agg(jsonb_build_object('id', c.id,
+  jsonb_build_object('buyers', jsonb_agg(jsonb_build_object('id', c.id, 'document_number', c.document_number,
+    'tax_id', c.tax_id) order by c.id)),
+  jsonb_build_object('buyers', jsonb_agg(jsonb_build_object('id', c.id,
     'document_number', public.normalize_identification(c.document_number),
-    'tax_id', public.normalize_identification(c.tax_id)) order by c.id)
+    'tax_id', public.normalize_identification(c.tax_id)) order by c.id))
 from public.buyers c
 where public.normalize_identification(c.document_number) is distinct from c.document_number
    or public.normalize_identification(c.tax_id) is distinct from c.tax_id

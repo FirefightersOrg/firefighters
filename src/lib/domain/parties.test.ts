@@ -63,12 +63,26 @@ describe('normalizeIdentification', () => {
 		[' 30 111 222 ', '30111222'],
 		['30-11122233-4', '30111222334'],
 		['aaa 123.456', 'AAA123456'],
-		['DNI 30.111.222', 'DNI30111222']
+		['DNI 30.111.222', 'DNI30111222'],
+		['AB123456', 'AB123456'],
+		['José 12', 'JOS12'],
+		['ß1', '1']
 	])('stores %j as %j', (input, expected) => {
 		expect(normalizeIdentification(input)).toBe(expected);
 	});
 
-	it.each([[null], [undefined], [''], ['  '], [' - . /']])('returns null for %j', (input) => {
+	it.each([
+		[null],
+		[undefined],
+		[''],
+		['  '],
+		[' - . /'],
+		['S/N'],
+		['s/n'],
+		['N/A'],
+		['SD'],
+		['-']
+	])('returns null for %j', (input) => {
 		expect(normalizeIdentification(input)).toBeNull();
 	});
 });

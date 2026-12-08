@@ -39,7 +39,7 @@ describe('findBuyersByIdentification', () => {
 	it('does not query when there is nothing to compare', async () => {
 		const { client, from } = mockClient();
 		const result = await findBuyersByIdentification(client, {
-			documentNumber: ' - . ',
+			documentNumber: 'S/N',
 			taxId: null
 		});
 		expect(result).toEqual({ data: [], error: null });

@@ -109,20 +109,21 @@ export function partySearchTerm(value: string | null | undefined): string | null
 }
 
 /**
- * The stored form of a document number or tax id (SAN-187): upper case, only `[0-9A-Z]` (dots,
- * dashes and spaces removed), null when nothing is left. Mirrors the SQL function
- * `public.normalize_identification`; a DNI or CUIT ends up as digits only, letters survive for
- * passports and old LE/LC numbers.
+ * The stored form of a document number or tax id (SAN-187): ASCII letters and digits only, upper
+ * case (dots, dashes, spaces and accents are dropped), and null when nothing is left or when the
+ * value has no digit: "S/N", "N/A" or "SD" are placeholders, not documents (DNI, CUIT, passports,
+ * LE and LC always contain digits), and storing them would raise false duplicate warnings. Mirrors
+ * the SQL function `public.normalize_identification`.
  */
 export function normalizeIdentification(value: string | null | undefined): string | null {
-	const stored = (value ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
-	return stored === '' ? null : stored;
+	const stored = (value ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+	return /\d/.test(stored) ? stored : null;
 }
 
 /**
  * True when a value that normalises to 11 digits has a wrong CUIT/CUIL check digit (modulo 11,
  * weights 5-4-3-2-7-6-5-4-3-2). Any other value is not checked and returns false. Only a warning
- * ("El CUIT parece mal escrito"): the buyer can be saved anyway.
+ * ("El dígito verificador del CUIT no coincide"): the buyer can be saved anyway.
  */
 export function isCuitCheckDigitWrong(value: string | null | undefined): boolean {
 	const stored = normalizeIdentification(value);
@@ -136,4 +137,5 @@ export function isCuitCheckDigitWrong(value: string | null | undefined): boolean
 	return expected !== Number(stored[10]);
 }
 
-export const CUIT_WARNING = 'El CUIT parece mal escrito. Revisarlo; se puede guardar igual.';
+export const CUIT_WARNING =
+	'El dígito verificador del CUIT no coincide. Revisar el número; se puede guardar igual.';

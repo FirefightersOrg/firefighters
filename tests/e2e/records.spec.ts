@@ -255,7 +255,7 @@ test.describe.serial('collector record, current account and buyer record', () =>
 	test('a CUIT with a wrong check digit warns without blocking', async ({ page }) => {
 		await open(page, `/campaigns/${campaignId}/buyers/new`);
 		await page.locator('select[name="type"]').selectOption('business');
-		const warning = page.getByText('El CUIT parece mal escrito');
+		const warning = page.getByText('El dígito verificador del CUIT no coincide');
 		await page.locator('#taxId').fill('20-12345678-5');
 		await expect(warning).toBeVisible();
 		await page.locator('#taxId').fill('20-12345678-6');

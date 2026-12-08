@@ -1,6 +1,6 @@
 -- SAN-187: one normalised value per buyer identification field (no generated columns).
 begin;
-select plan(27);
+select plan(32);
 
 -- Schema
 select hasnt_column('public', 'buyers', 'document_number_normalized', 'the generated document column is gone');
@@ -16,6 +16,11 @@ select is(public.normalize_identification(' 30 111 222 '), '30111222', 'spaces a
 select is(public.normalize_identification('30-11122233-4'), '30111222334', 'dashes are removed');
 select is(public.normalize_identification('aa-123.456'), 'AA123456', 'letters are kept, upper case');
 select is(public.normalize_identification(' - . '), null, 'nothing left is NULL');
+select is(public.normalize_identification('S/N'), null, 'S/N has no digit: NULL');
+select is(public.normalize_identification('n/a'), null, 'n/a has no digit: NULL');
+select is(public.normalize_identification('AB123456'), 'AB123456', 'a passport with digits is kept');
+select is(public.normalize_identification('José 12'), 'JOS12', 'non-ASCII characters are dropped');
+select is(public.normalize_identification('ß1'), '1', 'ß does not expand to SS');
 select is(public.normalize_identification(null), null, 'NULL stays NULL');
 select ok(not has_function_privilege('authenticated', 'public.normalize_identification(text)', 'execute'),
   'authenticated cannot call normalize_identification');
