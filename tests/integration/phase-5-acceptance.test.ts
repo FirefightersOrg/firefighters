@@ -279,7 +279,7 @@ describe('Phase 5: collectors and buyers', () => {
 			first_name: `Ada ${RUN_ID}`,
 			last_name: `Individual ${RUN_ID}`,
 			business_name: null,
-			document_number: `DNI-${RUN_ID}`,
+			document_number: `DNI-${RUN_ID}`.replace(/[^0-9A-Z]/gi, '').toUpperCase(),
 			tax_id: null
 		});
 		expect(persisted?.find((b) => b.id === businessBuyerId)).toMatchObject({
@@ -288,7 +288,7 @@ describe('Phase 5: collectors and buyers', () => {
 			last_name: null,
 			business_name: `Business ${RUN_ID}`,
 			document_number: null,
-			tax_id: `CUIT-${RUN_ID}`
+			tax_id: `CUIT-${RUN_ID}`.replace(/[^0-9A-Z]/gi, '').toUpperCase()
 		});
 
 		const collectors = (await collectorsLoad(

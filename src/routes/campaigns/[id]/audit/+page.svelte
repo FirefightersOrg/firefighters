@@ -220,7 +220,9 @@
 				</div>
 				<div>
 					<dt>Entidad</dt>
-					<dd class="font-mono">{data.detail.entityType}: {data.detail.entityId}</dd>
+					<dd class="font-mono">
+						{data.detail.entityType}{data.detail.entityId ? `: ${data.detail.entityId}` : ''}
+					</dd>
 				</div>
 				<div>
 					<dt>Usuario</dt>

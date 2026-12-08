@@ -6,7 +6,7 @@ import {
 	permissionsUnavailable,
 	requirePermissionIn
 } from '$lib/server/auth/permissions';
-import { buyerDisplayName } from '$lib/domain/parties';
+import { buyerDisplayName, normalizeIdentification } from '$lib/domain/parties';
 import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import {
 	AUDIT_ENTRIES_LIMIT,
@@ -251,8 +251,9 @@ export const actions: Actions = {
 		const parsed = validateBuyer(valuesToValidate);
 		if ('failure' in parsed) return parsed.failure;
 		const idChanged =
-			parsed.data.documentNumber !== current.data.documentNumber ||
-			parsed.data.taxId !== current.data.taxId;
+			normalizeIdentification(parsed.data.documentNumber) !==
+				normalizeIdentification(current.data.documentNumber) ||
+			normalizeIdentification(parsed.data.taxId) !== normalizeIdentification(current.data.taxId);
 		if (idChanged) {
 			const duplicates = await findBuyersByIdentification(locals.supabase, {
 				...parsed.data,

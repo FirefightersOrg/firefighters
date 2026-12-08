@@ -1,6 +1,6 @@
 -- SAN-177: own pending sales, reservation, confirmation/rejection and draft payment attachment.
 begin;
-select plan(95);
+select plan(98);
 insert into auth.users(id,email) select ('a6810000-0000-0000-0000-00000000000'||n)::uuid,'san177-'||n||'@example.com' from generate_series(1,6)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
  select ('b6810000-0000-0000-0000-00000000000'||n)::uuid,('a6810000-0000-0000-0000-00000000000'||n)::uuid,'SAN177 '||n,'san177-'||n||'@example.com','active' from generate_series(1,6)n;
@@ -18,7 +18,7 @@ insert into public.campaigns(id,name,simple_bond_value,installment_count,install
 update public.campaigns set status='active',starts_at=(pg_temp.today()-100)::timestamp at time zone 'America/Argentina/Buenos_Aires',ends_at=pg_temp.today()+300 where id=pg_temp.id('camp');
 insert into public.collectors(id,display_name,user_profile_id) values
  (pg_temp.id('ca'),'SAN177 A','b6810000-0000-0000-0000-000000000001'),(pg_temp.id('cb'),'SAN177 B','b6810000-0000-0000-0000-000000000002');
-insert into public.buyers(id,type,first_name,phone,document_number) values(pg_temp.id('buyer'),'individual','Foreign buyer','1234','30.000.111');
+insert into public.buyers(id,type,first_name,phone,document_number) values(pg_temp.id('buyer'),'individual','Foreign buyer','1234','30000111');
 insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status)
  select id,pg_temp.id('camp'),'simple','printed',1,200,'available' from ids where k in ('b1','b2','b3','b4','bb','undelivered');
 insert into public.bond_numbers(campaign_id,bond_id,number_kind,number_value)
@@ -51,9 +51,12 @@ select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.i
 select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-no-name',p_new_buyer=>'{"phone":"1"}')$$,'22023',null,'new buyer requires name');
 select ok(public.portal_buyer_duplicate_warning('12 34',''),'phone duplicate warns without exposing buyer');
 select ok(public.portal_buyer_duplicate_warning('9999','30.000.111'),'document duplicate warns');
-select ok(public.portal_buyer_duplicate_warning('9999','30 000 111'),'document warning reuses SAN-103 normalized identification');
+select ok(public.portal_buyer_duplicate_warning('9999','30 000 111'),'document warning compares the normalised stored document');
+select ok(not public.portal_buyer_duplicate_warning('9999','30 000 112'),'a different document does not warn');
+select ok(not public.portal_buyer_duplicate_warning('9999',' . '),'a document without letters or digits does not warn');
 select ok(not public.portal_buyer_duplicate_warning('98765','unique'),'distinct buyer has no warning');
-insert into ids(k,id) values('s1',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'installments',pg_temp.today()+365,pg_temp.today(),'081-submit','{"name":"New buyer","phone":"1234","address":"Home","document":"DUP"}',true,'cash'));
+insert into ids(k,id) values('s1',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'installments',pg_temp.today()+365,pg_temp.today(),'081-submit','{"name":"New buyer","phone":"1234","address":"Home","document":"d.u p-1"}',true,'cash'));
+select ok(public.portal_buyer_duplicate_warning('0000','DUP-1'),'a collector''s new buyer is stored normalised (DUP1)');
 select is(public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'installments',p_request_id=>'081-submit'),pg_temp.id('s1'),'double click is idempotent even with new buyer');
 select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-double',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'55000',null,'second request cannot sell reserved bond');
 select is((select sale_status from public.portal_my_sale(pg_temp.id('s1'))),'pending','own pending sale visible');
