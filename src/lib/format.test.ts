@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	formatDocument,
+	formatIdentification,
+	formatTaxId,
 	EMPTY_VALUE,
 	formatDate,
 	formatDateTime,
@@ -280,5 +283,25 @@ describe('formatRelative', () => {
 		expect(formatRelative(undefined, now)).toBe(EMPTY_VALUE);
 		expect(formatRelative('x', now)).toBe(EMPTY_VALUE);
 		expect(formatRelative('x', now, { fallback: '' })).toBe('');
+	});
+});
+
+describe('formatIdentification', () => {
+	it.each([
+		['30111222', '30.111.222'],
+		['4123456', '4.123.456'],
+		['30111222334', '30-11122233-4'],
+		['AAA123456', 'AAA123456'],
+		['123456789', '123456789'],
+		['1234', '1234']
+	])('formats %j as %j', (stored, expected) => {
+		expect(formatDocument(stored)).toBe(expected);
+		expect(formatTaxId(stored)).toBe(expected);
+	});
+
+	it('keeps null and empty as null', () => {
+		expect(formatIdentification(null)).toBeNull();
+		expect(formatIdentification(undefined)).toBeNull();
+		expect(formatIdentification('')).toBeNull();
 	});
 });

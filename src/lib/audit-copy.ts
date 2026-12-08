@@ -67,7 +67,8 @@ const VERBS: Record<string, string> = {
 	mark_uncollectible: 'Venta marcada como incobrable',
 	revert_uncollectible: 'Marca de incobrable revertida',
 	open: 'Rendición abierta',
-	update_open: 'Rendición actualizada'
+	update_open: 'Rendición actualizada',
+	identification_normalize: 'Documentos y CUIT normalizados'
 };
 export const auditAction = (code: string) =>
 	VERBS[code.split('.').slice(1).join('.')] ?? 'Cambio registrado';
@@ -87,6 +88,7 @@ export const AUDIT_ACTION_CODES = [
 	'bond.scan',
 	'bond.ungroup',
 	'buyer.create',
+	'buyer.identification_normalize',
 	'buyer.update',
 	'campaign.close',
 	'campaign.create',

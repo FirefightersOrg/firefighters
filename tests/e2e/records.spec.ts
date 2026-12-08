@@ -241,6 +241,31 @@ test.describe.serial('collector record, current account and buyer record', () =>
 		await expect(page.getByRole('link', { name: 'Llamar al 2364 44-1234' })).toBeVisible();
 	});
 
+	test('the document is saved without dots and shown formatted', async ({ page }) => {
+		await open(page, buyerRecord());
+		await page.locator('summary', { hasText: 'Editar los datos del comprador' }).click();
+		await page.locator('#documentNumber').fill('30 111.222');
+		await page.getByRole('button', { name: 'Guardar cambios' }).click();
+		await expect(page.getByText('Comprador actualizado.')).toBeVisible();
+		await expect(page.locator('dd', { hasText: '30.111.222' })).toBeVisible();
+		const stored = await serviceClient().from('buyers').select('document_number').eq('id', buyerId);
+		expect(stored.data).toEqual([{ document_number: '30111222' }]);
+	});
+
+	test('a CUIT with a wrong check digit warns without blocking', async ({ page }) => {
+		await open(page, `/campaigns/${campaignId}/buyers/new`);
+		await page.locator('select[name="type"]').selectOption('business');
+		const warning = page.getByText('El dígito verificador del CUIT no coincide');
+		await page.locator('#taxId').fill('20-12345678-5');
+		await expect(warning).toBeVisible();
+		await page.locator('#taxId').fill('20-12345678-6');
+		await expect(warning).toBeHidden();
+		await page.locator('#taxId').fill('20-12345678-5');
+		await page.locator('#businessName').fill(`Empresa ${runId()}`);
+		await page.getByRole('button', { name: 'Crear comprador' }).click();
+		await expect(page).toHaveURL(/\/buyers\/[0-9a-f-]{36}$/);
+	});
+
 	test('the collector’s data is edited from its collapsed form', async ({ page }) => {
 		await open(page, record());
 		await page.locator('summary', { hasText: 'Editar los datos del cobrador' }).click();

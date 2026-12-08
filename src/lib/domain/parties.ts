@@ -107,3 +107,45 @@ export function partySearchTerm(value: string | null | undefined): string | null
 		.slice(0, 100);
 	return cleaned === '' ? null : cleaned;
 }
+
+/**
+ * The stored form of a document number or tax id (SAN-187): ASCII letters and digits only, upper
+ * case (dots, dashes, spaces and accents are dropped), and null when nothing is left or when the
+ * value has no digit: "S/N", "N/A" or "SD" are placeholders, not documents (DNI, CUIT, passports,
+ * LE and LC always contain digits), and storing them would raise false duplicate warnings. Mirrors
+ * the SQL function `public.normalize_identification`.
+ */
+export function normalizeIdentification(value: string | null | undefined): string | null {
+	const stored = (value ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+	return /\d/.test(stored) ? stored : null;
+}
+
+/**
+ * A search fragment in the stored alphabet (ASCII letters and digits, upper case). Unlike
+ * {@link normalizeIdentification} it does not need a digit: "AAB" must find the passport
+ * "AAB123456". Only for searching; stored values and exact duplicate comparison use the storage rule.
+ */
+export function normalizeIdentificationFragment(value: string | null | undefined): string | null {
+	const fragment = (value ?? '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+	return fragment === '' ? null : fragment;
+}
+
+/**
+ * True when a value that normalises to 11 digits has a wrong CUIT/CUIL check digit (modulo 11,
+ * weights 5-4-3-2-7-6-5-4-3-2). Any other value is not checked and returns false. Only a warning
+ * ("El dígito verificador del CUIT no coincide"): the buyer can be saved anyway.
+ */
+export function isCuitCheckDigitWrong(value: string | null | undefined): boolean {
+	const stored = normalizeIdentification(value);
+	if (!stored || !/^\d{11}$/.test(stored)) return false;
+	const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+	const sum = weights.reduce((acc, weight, i) => acc + weight * Number(stored[i]), 0);
+	const remainder = sum % 11;
+	// Remainder 1 has no valid digit (AFIP assigns another prefix): always invalid.
+	if (remainder === 1) return true;
+	const expected = remainder === 0 ? 0 : 11 - remainder;
+	return expected !== Number(stored[10]);
+}
+
+export const CUIT_WARNING =
+	'El dígito verificador del CUIT no coincide. Revisar el número; se puede guardar igual.';

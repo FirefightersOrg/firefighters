@@ -10,7 +10,13 @@
 		Textarea,
 		TextInput
 	} from '$lib/components/ui';
-	import { BUYER_TYPE_LABELS, PARTY_LIMITS, type Buyer } from '$lib/domain/parties';
+	import {
+		BUYER_TYPE_LABELS,
+		CUIT_WARNING,
+		isCuitCheckDigitWrong,
+		PARTY_LIMITS,
+		type Buyer
+	} from '$lib/domain/parties';
 
 	let {
 		buyer = null,
@@ -63,6 +69,9 @@
 		const candidate = form?.values?.[name];
 		return typeof candidate === 'string' ? candidate : fallback;
 	};
+	const initialTaxId = () => value('taxId', buyer?.taxId ?? '');
+	let taxId = $state(initialTaxId());
+	const cuitWarning = $derived(isCuitCheckDigitWrong(taxId));
 	const errors = $derived(form?.errors ?? {});
 	const collectorValue = () => {
 		const selected = value('usualCollectorId', buyer?.usualCollectorId ?? '');
@@ -77,7 +86,7 @@
 	]);
 </script>
 
-<form method="POST" action={buyer ? '?/update' : '?/default'} class="flex flex-col gap-5">
+<form method="POST" action={buyer ? '?/update' : undefined} class="flex flex-col gap-5">
 	<FormResult
 		result={form?.message ? { success: !!form.success, message: form.message, errors } : null}
 		fields={FIELDS}
@@ -115,7 +124,7 @@
 		<Field
 			label="Número de documento"
 			id="documentNumber"
-			hint="DNI u otro documento, tal como figura."
+			hint="DNI u otro documento. Se guarda sin puntos ni guiones."
 			error={errors.documentNumber?.[0]}
 			optional
 		>
@@ -142,9 +151,12 @@
 				mono
 				autocomplete="off"
 				maxlength={PARTY_LIMITS.taxId}
-				value={value('taxId', buyer?.taxId ?? '')}
+				bind:value={taxId}
 			/>
 		</Field>
+		{#if cuitWarning}
+			<Alert tone="warning">{CUIT_WARNING}</Alert>
+		{/if}
 	{/if}
 	<div class="grid gap-5 sm:grid-cols-2">
 		<Field label="Teléfono" id="phone" error={errors.phone?.[0]} optional>

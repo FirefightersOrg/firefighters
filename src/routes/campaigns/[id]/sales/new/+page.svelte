@@ -19,7 +19,12 @@
 	} from '$lib/components/ui';
 	import { institutionName } from '$lib/institution';
 	import { PAYMENT_MODE_LABELS, buildInstallmentSchedule } from '$lib/domain/sales';
-	import { buyerDisplayName, buyerIdentification } from '$lib/domain/parties';
+	import {
+		buyerDisplayName,
+		buyerIdentification,
+		CUIT_WARNING,
+		isCuitCheckDigitWrong
+	} from '$lib/domain/parties';
 	import { formatDate, formatPaddedNumber } from '$lib/format';
 	import type { PageProps } from './$types';
 
@@ -79,6 +84,7 @@
 	// svelte-ignore state_referenced_locally
 	let buyerQuery = $state(data.buyerSearch);
 	let created = $state<{ id: string; name: string } | null>(null);
+	let newBuyerTaxId = $state('');
 	// svelte-ignore state_referenced_locally
 	let buyerResult = $state<{
 		message?: string;
@@ -365,7 +371,12 @@
 							<Field label="DNI" id="buyer-documentNumber" optional
 								><TextInput name="documentNumber" /></Field
 							>
-							<Field label="CUIT" id="buyer-taxId" optional><TextInput name="taxId" /></Field>
+							<Field label="CUIT" id="buyer-taxId" optional
+								><TextInput name="taxId" bind:value={newBuyerTaxId} /></Field
+							>
+							{#if isCuitCheckDigitWrong(newBuyerTaxId)}
+								<div class="sm:col-span-2"><Alert tone="warning">{CUIT_WARNING}</Alert></div>
+							{/if}
 							<Field label="Teléfono" id="buyer-phone" optional
 								><TextInput name="phone" type="tel" /></Field
 							>
