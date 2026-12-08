@@ -71,10 +71,7 @@ export function saleSummary(input: SaleSummaryInput): SaleSummary {
 			{ text: input.collectorName, ref: 'collector' },
 			text('.')
 		]);
-	if (!active)
-		sentences.push([
-			text('La venta fue anulada: no se cobra.')
-		]);
+	if (!active) sentences.push([text('La venta fue anulada: no se cobra.')]);
 	else if (rows.length > 0) sentences.push([text(debtSentence(rows, input.uncollectible))]);
 
 	return {
