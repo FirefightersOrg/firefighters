@@ -501,7 +501,9 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 				soldCount: 2,
 				soldValue: '600.00'
 			});
-			expect(data.installments.totals.paid).toEqual({ count: 2, amount: '200.00' });
+			// SAN-194: the cash payment is dated 20 days before the due date (advance); the transfer is paid on the due date.
+			expect(data.installments.totals.paid).toEqual({ count: 1, amount: '100.00' });
+			expect(data.installments.totals.advance).toEqual({ count: 1, amount: '100.00' });
 			expect(data.monthly.totals).toMatchObject({
 				paymentsCount: MONTHLY_EXPECTED.count,
 				paymentsTotal: MONTHLY_EXPECTED.total,
@@ -670,13 +672,18 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 				settlementsReport: cents(fin.settlements.totals.totalAmount),
 				dashboardCash: cents(dash.financial.cash.total),
 				dashboardRevenue: cents(dash.operational.revenue.collected),
-				installmentsPaid: cents(op.installments.totals.paid.amount),
+				installmentsPaid:
+					cents(op.installments.totals.paid.amount) + cents(op.installments.totals.advance.amount),
 				paymentsCsv: sumCents(col(paymentsCsv, 'Total')),
 				paymentsXlsx: sumCents(col(paymentsXlsx, 'Total')),
 				settlementsCsv: sumCents(col(settlementsCsv, 'Total')),
 				installmentsCsv: sumCents(
 					installmentsCsv.rows
-						.filter((r) => r[installmentsCsv.header.indexOf('Bucket')] === 'Pagadas')
+						.filter((r) =>
+							['Pagadas', 'Pagadas por adelantado'].includes(
+								r[installmentsCsv.header.indexOf('Bucket')] as string
+							)
+						)
 						.map((r) => r[installmentsCsv.header.indexOf('Amount')]!)
 				)
 			};

@@ -10,20 +10,24 @@
 -- -> add the new CHECK and the index. Every function below starts from its latest definition (SAN-189 versions of
 -- settlement_close and payment_apply_correction, which write the ledger through ledger_insert_entry).
 
--- 1. Drop the old CHECK and index, then backfill with the transition guard off (the matrix has no overdue/paid_advance).
-alter table public.installments drop constraint installments_status_check;
-drop index public.installments_open_due_idx;
+-- 1. Drop the old CHECK and index, backfill with the transition guard off (the matrix has no overdue/paid_advance), add
+-- the new CHECK and index. One DO block: the whole step is atomic, whatever the migration runner does per statement.
+do $$
+begin
+  alter table public.installments drop constraint installments_status_check;
+  drop index public.installments_open_due_idx;
 
-alter table public.installments disable trigger installments_guard_update;
-update public.installments set status = 'pending' where status = 'overdue';
-update public.installments set status = 'paid' where status = 'paid_advance';
--- Fire the deferred constraint triggers the updates queued: ALTER TABLE refuses to run with pending trigger events.
-set constraints all immediate;
-alter table public.installments enable trigger installments_guard_update;
+  alter table public.installments disable trigger installments_guard_update;
+  update public.installments set status = 'pending' where status = 'overdue';
+  update public.installments set status = 'paid' where status = 'paid_advance';
+  -- Fire the deferred constraint triggers the updates queued: ALTER TABLE refuses to run with pending trigger events.
+  set constraints all immediate;
+  alter table public.installments enable trigger installments_guard_update;
 
-alter table public.installments add constraint installments_status_check
-  check (status in ('pending', 'paid', 'annulled'));
-create index installments_open_due_idx on public.installments (due_date) where status = 'pending';
+  alter table public.installments add constraint installments_status_check
+    check (status in ('pending', 'paid', 'annulled'));
+  create index installments_open_due_idx on public.installments (due_date) where status = 'pending';
+end $$;
 
 -- 2. Read helpers (stable: they depend on today in Buenos Aires and on payments).
 create function public.installment_is_overdue(p_status text, p_due_date date)
