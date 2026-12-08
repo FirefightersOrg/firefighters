@@ -72,9 +72,9 @@ order by created_at;
 
 These stay open after Phase 5; none is a regression of this phase.
 
-- **SAN-103: duplicate detection compares identity numbers as exact text.** `30.111.222` and
-  `30111222`, or a CUIT with and without hyphens, are not reported as duplicates. This suite
-  creates buyers with `createAnyway: 'on'`, so it does not exercise the duplicate warning.
+- **SAN-103 / SAN-187: identity numbers are stored normalised.** `30.111.222` and `30111222`, or a
+  CUIT with and without hyphens, are the same stored value and are reported as duplicates. This
+  suite creates buyers with `createAnyway: 'on'`, so it does not exercise the duplicate warning.
 - **SAN-93 (merged in #44):** the operator now holds `collector.view`; treasurer and read-only
   still see neither party (no `collector.view` / `buyer.view` for them by decision).
 - **The `own` scope exists only in RLS.** A collector linked through `user_profile_id` reads its

@@ -8,7 +8,11 @@ import {
 	actions as buyerActions,
 	load as buyerLoad
 } from '../../src/routes/campaigns/[id]/buyers/[buyerId]/+page.server';
-import { countBondsByBuyer, listBuyerBonds } from '../../src/lib/server/repositories/parties';
+import {
+	countBondsByBuyer,
+	getBuyer,
+	listBuyerBonds
+} from '../../src/lib/server/repositories/parties';
 import { loadPermissions } from './permissions';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import type { UserProfile } from '../../src/app';
@@ -257,6 +261,43 @@ describe('buyers (local Supabase)', () => {
 		expect(duplicate.status).toBe(409);
 		expect(first).toBeTruthy();
 		await expect(buyersLoad(event(readOnly, '/buyers'))).resolves.toHaveProperty('buyers');
+	});
+
+	it('stores one normalised value and returns the DNI and CUIT formatted', async () => {
+		const dni = `${NUM}5`.slice(0, 8).padStart(8, '3');
+		const dotted = `${dni.slice(0, 2)}.${dni.slice(2, 5)}.${dni.slice(5)}`;
+		const cuit = `20${dni}6`;
+		const dniId = await create(
+			operator,
+			individual({ documentNumber: ` ${dotted} `, firstName: `Norm-${RUN}` })
+		);
+		const cuitId = await create(
+			operator,
+			business({ taxId: `${cuit.slice(0, 2)}-${cuit.slice(2, 10)}-${cuit.slice(10)}` })
+		);
+		const passportId = await create(
+			operator,
+			individual({ documentNumber: `aa-${RUN.replace(/\W/g, '')}`, firstName: `Pass-${RUN}` })
+		);
+		const { data: rows } = await service
+			.from('buyers')
+			.select('id, document_number, tax_id')
+			.in('id', [dniId, cuitId, passportId]);
+		const byId = new Map((rows ?? []).map((r) => [r.id, r]));
+		expect(byId.get(dniId)?.document_number).toBe(dni);
+		expect(byId.get(cuitId)?.tax_id).toBe(cuit);
+		expect(byId.get(passportId)?.document_number).toBe(`AA${RUN.replace(/\W/g, '').toUpperCase()}`);
+		const { data: dto } = await getBuyer(operator.client, dniId);
+		expect(dto?.documentNumber).toBe(dotted);
+		const { data: cuitDto } = await getBuyer(operator.client, cuitId);
+		expect(cuitDto?.taxId).toBe(`${cuit.slice(0, 2)}-${cuit.slice(2, 10)}-${cuit.slice(10)}`);
+		// The search finds it by the formatted text too.
+		const found = (await buyersLoad(
+			event(operator, `/buyers?q=${encodeURIComponent(dotted)}`)
+		)) as {
+			buyers: { id: string }[];
+		};
+		expect(found.buyers.map((b) => b.id)).toContain(dniId);
 	});
 
 	it('warns about a duplicate whose document number is formatted differently', async () => {
