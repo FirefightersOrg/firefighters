@@ -169,9 +169,7 @@
 				<BondNumber number={sale.bond} associated={item ? associated(item) || null : null} />
 			</span>
 			{#if !sale.active}
-				<Badge tone="neutral"
-					>{item?.sale.status === 'annulled' ? 'Venta anulada' : 'Venta corregida'}</Badge
-				>
+				<Badge tone="neutral">Venta anulada</Badge>
 			{:else if sale.uncollectible}
 				<StatusBadge kind="bondFinancial" status="uncollectible" />
 			{:else if sale.debtCents > 0}

@@ -132,6 +132,8 @@ The record leads with a figure and its name, then says the sale in sentences bui
 | Paid           | «Pagado» $ 60.000            | «… Lo cobró {cobrador}. Está pagado.»                                                                                                                                |
 | Uncollectible  | «Quedó sin cobrar» $ 50.000  | «… Lo cobró {cobrador}. Se dio por incobrable: quedaron $ 50.000 sin cobrar.»                                                                                        |
 | Annulled       | «Total de la venta» $ 60.000 | «… La venta fue anulada: no se cobra.»                                                                                                                               |
+| Pending        | «Total de la venta» $ 60.000 | «… La venta está pendiente de confirmación: todavía no se cobra.»                                                                                                    |
+| Rejected       | «Total de la venta» $ 60.000 | «… La venta fue rechazada: no se cobra.»                                                                                                                             |
 
 - A buyer the role cannot read turns the first sentence into «El bono 0190 se vendió el 16/10/2026 en 6 cuotas, por $ 60.000.»; a collector it cannot read drops the second. The name is a link only when the role can open that record.
 - The associated number is on its own line («Número asociado 5190»), never beside the bond's number.
@@ -204,11 +206,11 @@ The three lists follow the bonds list: the search first, the other filters under
 
 A row starts with what the record is called, and that name carries the only link of the row. Then its state, in words, and its amount in whole pesos.
 
-| List           | The row, as it is said                                                             | Second line on a phone                                             | State                                                                                                                                      |
-| -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Sales          | «0190 Oscar Pérez»: the bond number is the sale's identifier and opens the sale    | «Lo cobra Héctor Acosta» and the total of the sale                 | How its payments stand, under «Pagos» as on the bonds list: «Sin pagos», «Al día», «En mora», «Pagado». Not active: «Corregida», «Anulada» |
-| Settlements    | «Rendición 15 de Héctor Acosta»                                                    | «Abierta el 26/11/2026», or «Cerrada el 26/11/2026» and its total  | «Abierta», «Cerrada», «Anulada», «Corregida». The open ones come first                                                                     |
-| Delivery notes | «Remito 0007 a Jorge Medina»; «Remito 0013 de Lucía Fernández» when it is a return | «Entrega del 26/11/2026», «Reasignación del …», «Devolución del …» | «5 bonos» ends the first line; an annulled note adds «Anulado» to its reason                                                               |
+| List           | The row, as it is said                                                             | Second line on a phone                                             | State                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Sales          | «0190 Oscar Pérez»: the bond number is the sale's identifier and opens the sale    | «Lo cobra Héctor Acosta» and the total of the sale                 | How its payments stand, under «Pagos» as on the bonds list: «Sin pagos», «Al día», «En mora», «Pagado». Not active: «Anulada» |
+| Settlements    | «Rendición 15 de Héctor Acosta»                                                    | «Abierta el 26/11/2026», or «Cerrada el 26/11/2026» and its total  | «Abierta», «Cerrada», «Anulada», «Corregida». The open ones come first                                                        |
+| Delivery notes | «Remito 0007 a Jorge Medina»; «Remito 0013 de Lucía Fernández» when it is a return | «Entrega del 26/11/2026», «Reasignación del …», «Devolución del …» | «5 bonos» ends the first line; an annulled note adds «Anulado» to its reason                                                  |
 
 - No «#15» and no column of ids: a settlement is «Rendición 15», a note is «Remito 0007» (four digits, as printed).
 - An open settlement has no total yet (it is computed when it closes): a dash on the desktop table, nothing on the phone. Never «$ 0».

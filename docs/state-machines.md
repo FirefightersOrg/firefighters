@@ -142,6 +142,10 @@ Rules:
 - `uncollectible` is set only by hand (SAN-106): `sale_mark_uncollectible` (admin or treasurer,
   mandatory reason, audited as `sale.mark_uncollectible`) marks an active sale once and for good.
   Payments recorded afterwards keep the sale `uncollectible`.
+- The mark only exists on `active` sales (CHECK `sales_uncollectible_active_check`, SAN-195).
+  Buyer and collector corrections leave the sale `active` and keep the mark. A future sale
+  annulment must clear the mark in the same audited operation (previous mark in the audit
+  `old_value`); it does not require a prior revert.
 
 ## Sale
 
@@ -157,6 +161,11 @@ rejects draft collections, annuls the plan and frees the bond. Pending/rejected 
 enter confirmed debt, commissions, ledger or draw eligibility. Attaching the initial draft payment
 confirms the sale in the same transaction (with `sale.create`); payment confirmation still requires
 settlement close. The collector has no edit, annulment or correction transition.
+
+Sale states are `pending`, `rejected`, `active` and `annulled`. `annulled` is reserved for a future
+audited sale annulment: the guard trigger allows `active -> annulled`, but no function writes it
+today. There is no `corrected` sale status (removed in SAN-195): buyer and collector corrections
+edit the sale in place, leave it `active` and are recorded in the audit.
 
 ## Installment
 

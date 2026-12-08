@@ -77,7 +77,7 @@ export async function getActiveSaleForBond(
 	if (error) return { data: null, error };
 	const sale = data?.[0];
 	if (!sale) return { data: null, error: null };
-	// A corrected sale may keep annulled plans: only the active one is the sale's plan.
+	// A sale may keep annulled plans: only the active one is the sale's plan.
 	const plan = sale.payment_plans.find((candidate) => candidate.status === 'active');
 	if (!plan) return { data: null, error: new Error('Active sale has no active payment plan') };
 	return {
@@ -309,7 +309,7 @@ export async function listSales(
 			{ count: 'exact' }
 		)
 		.eq('campaign_id', campaignId)
-		.in('status', ['active', 'annulled', 'corrected']);
+		.in('status', ['active', 'annulled']);
 	if (options.collectorId) query = query.eq('collector_id', options.collectorId);
 	if (options.buyerId) query = query.eq('buyer_id', options.buyerId);
 	if (options.paymentMode) query = query.eq('payment_mode', options.paymentMode);
