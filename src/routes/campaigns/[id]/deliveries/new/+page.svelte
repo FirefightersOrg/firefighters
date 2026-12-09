@@ -272,10 +272,13 @@
 			action="?/deliver"
 			class="flex flex-col gap-4"
 			use:enhance={() => {
-				saveChoice(data.user?.id ?? '', data.campaign.id, { collectorId });
+				const chosen = collectorId;
 				sending = true;
-				return async ({ update }) => {
+				return async ({ result, update }) => {
 					sending = false;
+					// Remember the collector only after a delivery that went through (SAN-185).
+					if (result.type === 'redirect' || result.type === 'success')
+						saveChoice(data.user?.id ?? '', data.campaign.id, { collectorId: chosen });
 					await update({ reset: false });
 				};
 			}}

@@ -23,7 +23,8 @@
 	};
 </script>
 
-<p role="status" class="my-2 text-body-sm text-muted">
+<!-- Visual only: CampaignSearch announces the state from a live region outside the hidden popup. -->
+<p class="my-2 text-body-sm text-muted">
 	{#if status === 'loading'}Buscando…{:else if status === 'error'}No se pudo realizar la búsqueda.
 		Volver a intentar.{:else if results.length === 0}No hay resultados en esta campaña.{:else}Hasta
 		10 resultados por grupo.{/if}

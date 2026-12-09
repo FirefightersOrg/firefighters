@@ -16,7 +16,12 @@ describe('campaign search rendering', () => {
 		}).body.replace(/\s+/g, ' ');
 		expect(body).toContain(`action="/campaigns/${campaignId}/bonds"`);
 		expect(body).toContain('Número, nombre o teléfono');
-		expect(body).toContain('Enter para abrir y Escape para cerrar');
+		expect(body).toContain(
+			'Enter busca; las flechas recorren los resultados, Enter abre el resultado elegido y Escape cierra.'
+		);
+		// The live region lives outside the hidden popup, so screen readers hear the search state.
+		expect(body).toMatch(/<p role="status" class="sr-only" data-search-status[^>]*><\/p>/);
+		expect(body.indexOf('data-search-status')).toBeLessThan(body.indexOf('data-search-results'));
 		expect(body).toContain('aria-expanded="false"');
 		expect(body).toContain('min-h-touch');
 		expect(body).not.toContain('inputmode="numeric"');
@@ -45,7 +50,7 @@ describe('campaign search rendering', () => {
 			' '
 		);
 		expect(body).toContain(message);
-		expect(body).toContain('role="status"');
+		expect(body).not.toContain('role="status"');
 		expect(body).not.toContain('data-row-list');
 	});
 });

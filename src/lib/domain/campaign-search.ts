@@ -21,3 +21,14 @@ export function searchFocusIndex(index: number, count: number, key: string) {
 	if (key === 'ArrowUp') return index < 0 ? count - 1 : index - 1;
 	return index;
 }
+
+export type CampaignSearchStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/** What the search says about its state: shown in the popup and announced by a live region. */
+export function searchStatusMessage(status: CampaignSearchStatus, count: number): string {
+	if (status === 'idle') return '';
+	if (status === 'loading') return 'Buscando…';
+	if (status === 'error') return 'No se pudo realizar la búsqueda. Volver a intentar.';
+	if (count === 0) return 'No hay resultados en esta campaña.';
+	return count === 1 ? '1 resultado.' : `${count} resultados.`;
+}

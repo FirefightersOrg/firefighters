@@ -476,4 +476,9 @@ closing locks the open settlement before confirming payments and snapshotting to
 
 ### Preferencias en el dispositivo
 
-La aplicación guarda en `localStorage`, bajo `firefighters:choices:<usuario>:<campaña>`, únicamente el identificador del último cobrador y el último medio de pago utilizados. Se eliminan las claves del usuario al cerrar sesión. La selección de cobrador se restaura solo si sigue en la lista activa disponible para la campaña. Si el almacenamiento no está disponible, los formularios siguen funcionando.
+La aplicación guarda en `localStorage`, bajo `firefighters:choices:<usuario>:<campaña>`, únicamente el identificador del último cobrador y el último medio de pago utilizados. La selección de cobrador se restaura solo si sigue en la lista activa disponible para la campaña. Si el almacenamiento no está disponible o el valor guardado está dañado, los formularios siguen funcionando con sus valores por defecto.
+
+- **Cuándo se guarda:** solo después de un envío exitoso (al abrir la rendición, al emitir el remito o al agregar el pago). Un envío rechazado no cambia lo recordado, y un cobrador vacío nunca borra el recordado.
+- **Cuándo se borra:** al cerrar sesión con el botón se eliminan las claves de ese usuario. Si la sesión termina de otra forma (expira o se cierra en otra pestaña), la primera página sin usuario elimina las claves de todos los usuarios del dispositivo, porque ya no se sabe quién era.
+- **Cuándo se aplica:** el valor recordado se aplica en el navegador después de la carga (`onMount`), así que en una carga completa puede verse por un instante el valor por defecto. Lo que devuelve el servidor (errores o el parámetro `collector` de la URL) tiene prioridad.
+- **Portal del cobrador:** «Cobrar» no recuerda el medio de pago a propósito. El cobrador elige en cada cobro, y el portal no guarda nada en el dispositivo.

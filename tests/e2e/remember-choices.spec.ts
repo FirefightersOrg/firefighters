@@ -74,3 +74,22 @@ test('remembers the collector and payment method until sign-out', async ({ page 
 	);
 	expect(choices).toEqual([]);
 });
+
+test('forgets the remembered choices when the session ends without the logout form (SAN-185)', async ({
+	page
+}) => {
+	await login(page);
+	await open(page, '/campaigns');
+	// A remembered choice from an earlier visit, as saveChoice leaves it.
+	await page.evaluate(() =>
+		localStorage.setItem('firefighters:choices:someone:campaign', '{"paymentMethod":"cash"}')
+	);
+	// The session expires (or another tab signs out): the next page has no user.
+	await page.context().clearCookies();
+	await open(page, '/campaigns');
+	await expect(page).toHaveURL(/\/login/);
+	const choices = await page.evaluate(() =>
+		Object.keys(localStorage).filter((key) => key.startsWith('firefighters:choices:'))
+	);
+	expect(choices).toEqual([]);
+});

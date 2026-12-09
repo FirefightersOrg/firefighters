@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSearchCampaign, searchFocusIndex } from './campaign-search';
+import { canSearchCampaign, searchFocusIndex, searchStatusMessage } from './campaign-search';
 describe('campaign search controls', () => {
 	it.each(['bond.view', 'buyer.view', 'buyer.manage', 'collector.view'])(
 		'opens for %s',
@@ -15,5 +15,18 @@ describe('campaign search controls', () => {
 		expect([-1, 0, 1, 2].map((i) => searchFocusIndex(i, 3, 'ArrowUp'))).toEqual([2, -1, 0, 1]);
 		expect(searchFocusIndex(-1, 0, 'ArrowDown')).toBe(-1);
 		expect(searchFocusIndex(1, 3, 'Enter')).toBe(1);
+	});
+});
+
+describe('search status message', () => {
+	it.each([
+		['idle', 3, ''],
+		['loading', 0, 'Buscando…'],
+		['error', 0, 'No se pudo realizar la búsqueda. Volver a intentar.'],
+		['ready', 0, 'No hay resultados en esta campaña.'],
+		['ready', 1, '1 resultado.'],
+		['ready', 7, '7 resultados.']
+	] as const)('%s with %i results says "%s"', (status, count, message) => {
+		expect(searchStatusMessage(status, count)).toBe(message);
 	});
 });
