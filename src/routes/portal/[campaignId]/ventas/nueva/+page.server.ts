@@ -48,6 +48,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	};
 };
 const field = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+/** SAN-185: says only that a match exists, never whose buyer, which collector or which field. */
+const DUPLICATE_BUYER_MESSAGE = 'Ya existe un comprador con este dato.';
 export const actions: Actions = {
 	registrar: async ({ locals, params, url, request }) => {
 		const collector = await requireSaleSubmitter(locals, url);
@@ -126,8 +128,7 @@ export const actions: Actions = {
 			)
 				return fail(400, {
 					...state,
-					message:
-						'Ya existe un comprador con ese teléfono o documento. Se puede elegir entre los compradores propios o continuar con uno nuevo.',
+					message: DUPLICATE_BUYER_MESSAGE,
 					duplicate: true
 				});
 			saleId = await submitPortalSale(locals.supabase, parsed.data, ctx);

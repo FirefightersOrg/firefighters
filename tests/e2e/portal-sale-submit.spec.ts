@@ -171,6 +171,10 @@ test.describe.serial('SAN-177 portal sales', () => {
 		await p.getByLabel('Dirección', { exact: false }).fill('San Martín 123');
 		await p.getByRole('button', { name: 'Enviar venta', exact: true }).click();
 		await expect(p.getByText('Posible comprador duplicado', { exact: true })).toBeVisible();
+		// SAN-185: the warning says only that a match exists, nothing about the other buyer or collector.
+		await expect(
+			p.getByText('Ya existe un comprador con este dato.', { exact: true })
+		).toBeVisible();
 		await expect(p.getByLabel('Nombre', { exact: true })).toHaveValue('Comprador desde portal');
 		await p.getByRole('button', { name: 'Continuar con comprador nuevo', exact: true }).click();
 		await expect(p).toHaveURL(/\/ventas\/[0-9a-f-]{36}$/);

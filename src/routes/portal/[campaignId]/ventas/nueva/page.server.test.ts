@@ -95,6 +95,10 @@ describe('portal new sale route', () => {
 			status: 400,
 			data: { duplicate: true, values: { name: 'Ana' } }
 		});
+		// SAN-185: only that a match exists, not whose buyer, which collector or which field matched.
+		expect(await actions.registrar!(event())).toMatchObject({
+			data: { message: 'Ya existe un comprador con este dato.' }
+		});
 		expect(submitPortalSale).not.toHaveBeenCalled();
 		await expect(
 			actions.registrar!(event(undefined, { ...fields, continueDuplicate: '1' }))

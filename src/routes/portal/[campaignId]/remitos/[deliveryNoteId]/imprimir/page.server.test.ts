@@ -104,6 +104,31 @@ describe('/portal/[campaignId]/remitos/[deliveryNoteId]/imprimir', () => {
 		await expect(load(event(setup()))).rejects.toMatchObject({ status: 404 });
 	});
 
+	it('404 instead of a pata missing a leg it had when the note was issued (SAN-185)', async () => {
+		vi.mocked(getDeliveryNote).mockResolvedValue({
+			data: { note: note({ bondCount: 1 }), bondIds: ['pata'] },
+			error: null
+		} as never);
+		vi.mocked(listDeliveryNoteBonds).mockResolvedValue({
+			data: [
+				{
+					id: 'pata',
+					kind: 'pata',
+					commercialUnitCount: 2,
+					barcode: null,
+					numbers: [],
+					members: [],
+					incomplete: true
+				}
+			],
+			error: null
+		});
+		await expect(load(event(setup()))).rejects.toMatchObject({
+			status: 404,
+			body: { message: expect.stringContaining('ya no están a tu cargo') }
+		});
+	});
+
 	it('500 and a log when the read fails', async () => {
 		vi.mocked(getDeliveryNote).mockResolvedValue({ data: null, error: new Error('boom') });
 		await expect(load(event(setup()))).rejects.toMatchObject({ status: 500 });
