@@ -1,5 +1,5 @@
 begin;
-select plan(54);
+select plan(56);
 insert into public.received_movements(id, source, source_ref, method, gross_amount, paid_at, paid_at_precision)
 values ('a2030000-0000-0000-0000-000000000001','manual','san203','transfer',100,now(),'instant');
 select is((select status from public.received_movements where source_ref='san203'),'unidentified','new movement unidentified');
@@ -11,7 +11,9 @@ select throws_ok($$insert into public.received_movements(source,source_ref,metho
 select throws_ok($$insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision) values ('manual','nan','transfer','NaN',now(),'instant')$$,'23514',null,'no NaN');
 insert into public.movement_allocations(id,movement_id,kind,amount,status,method,reason) values ('b2030000-0000-0000-0000-000000000001','a2030000-0000-0000-0000-000000000001','not_applicable',100,'proposed','manual','donation');
 select is((select status from public.received_movements where source_ref='san203'),'not_applicable','disposition derives status');
-select throws_ok($$insert into public.movement_allocations(movement_id,kind,amount,status,method,reason) values ('a2030000-0000-0000-0000-000000000001','return',1,'suggested','manual','return')$$,'23514',null,'cannot exceed gross');
+select throws_ok($$insert into public.movement_allocations(movement_id,kind,amount,status,method,reason) values ('a2030000-0000-0000-0000-000000000001','return',1,'proposed','manual','return')$$,'23514',null,'cannot exceed gross');
+select lives_ok($$insert into public.movement_allocations(movement_id,kind,amount,status,method,reason) values ('a2030000-0000-0000-0000-000000000001','return',1,'suggested','manual','suggested return')$$,'a suggested disposition never reserves balance');
+select is((select status from public.received_movements where source_ref='san203'),'not_applicable','a suggested disposition does not change the derived status');
 select throws_ok($$update public.movement_allocations set amount=1 where id='b2030000-0000-0000-0000-000000000001'$$,'23001',null,'allocation facts immutable');
 select throws_ok($$delete from public.movement_allocations where id='b2030000-0000-0000-0000-000000000001'$$,'23001',null,'allocation cannot be deleted');
 select ok(not has_table_privilege('authenticated','public.received_movements','INSERT'),'authenticated cannot insert');

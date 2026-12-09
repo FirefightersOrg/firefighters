@@ -126,11 +126,11 @@ create function public.movement_recompute_status(p_movement_id uuid) returns tex
 declare m public.received_movements; v_reserved numeric; v_proposed boolean; v_applied boolean; v_return boolean; v_na boolean; v_status text; v_flag text;
 begin
   select * into strict m from public.received_movements where id = p_movement_id for update;
-  select coalesce(sum(amount) filter (where status in ('proposed','applied') or (kind in ('return','not_applicable') and status <> 'released')),0),
+  select coalesce(sum(amount) filter (where status in ('proposed','applied')),0),
     coalesce(bool_or(kind = 'installment' and status = 'proposed'),false),
     coalesce(bool_or(kind = 'installment' and status = 'applied'),false),
-    coalesce(bool_or(kind = 'return' and status <> 'released'),false),
-    coalesce(bool_or(kind = 'not_applicable' and status <> 'released'),false)
+    coalesce(bool_or(kind = 'return' and status in ('proposed','applied')),false),
+    coalesce(bool_or(kind = 'not_applicable' and status in ('proposed','applied')),false)
     into v_reserved,v_proposed,v_applied,v_return,v_na from public.movement_allocations where movement_id = p_movement_id;
   v_status := case when m.reversed_at is not null then 'reverted'
     when v_applied and (v_reserved < m.gross_amount or v_proposed) then 'partially_applied'
@@ -142,7 +142,7 @@ begin
     else 'unidentified' end;
   if v_status = 'returned' and exists (
     select 1 from public.movement_allocations
-    where movement_id = p_movement_id and kind = 'return' and status <> 'released' and refund_reference is null
+    where movement_id = p_movement_id and kind = 'return' and status in ('proposed','applied') and refund_reference is null
   ) then raise exception 'a returned movement requires a refund reference' using errcode = '23514'; end if;
   if m.status is distinct from v_status then
     v_flag := current_setting('app.movement_status',true);
@@ -167,8 +167,8 @@ begin
   end if;
   select * into strict m from public.received_movements where id = new.movement_id for update;
   select coalesce(sum(amount),0) into v_sum from public.movement_allocations
-    where movement_id = new.movement_id and id <> new.id and (status in ('proposed','applied') or (kind in ('return','not_applicable') and status <> 'released'));
-  if new.status in ('proposed','applied') or (new.kind in ('return','not_applicable') and new.status <> 'released') then v_sum := v_sum + new.amount; end if;
+    where movement_id = new.movement_id and id <> new.id and status in ('proposed','applied');
+  if new.status in ('proposed','applied') then v_sum := v_sum + new.amount; end if;
   if v_sum > m.gross_amount then raise exception 'allocation exceeds movement' using errcode = '23514'; end if;
   if new.kind = 'installment' and new.status in ('proposed','applied') then
     select campaign_id into v_campaign from public.sales where id = new.sale_id;
