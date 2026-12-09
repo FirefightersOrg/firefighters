@@ -261,7 +261,7 @@ Details of the 2026-11-26 drill:
 - **Finding.** The documented `psql -f dump.sql` stopped on `duplicate key value violates unique constraint "permissions_code_key"`, because the migrations had already seeded the permissions. Step 3 now has the corrected sequence.
 - **Checks.**
   - `scripts/reconcile-backup.sql` output identical to the source (68 lines).
-  - The administrator signs in, gets their 58 permissions and sees both campaigns.
+  - The administrator signs in, gets their 71 permissions and sees both campaigns.
   - Anonymous reads are refused (42501), and every `public` table has RLS on.
   - A new settlement continues the numbering (16 after 15).
 - **Not covered.** Storage objects: the local target runs without the storage service, and the demo has no files. The real-project drill (SAN-157) is still pending. It must restore into a Supabase project and record who gives the OK to load real data.

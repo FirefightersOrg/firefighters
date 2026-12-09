@@ -113,10 +113,10 @@ grant execute on function pg_temp.seen() to authenticated, anon;
 
 -- 1. Catalog and grants --------------------------------------------------------------------------------
 select is((select array_agg(code order by code) from public.permissions where code like '%\_own'),
-  array['bond.view_own', 'collector.ledger.view_own', 'payment.create_own', 'sale.create_own', 'sale.view_own'], 'the own-scope permissions exist (sale.create_own in SAN-177)');
+  array['bond.view_own', 'collector.ledger.view_own', 'movement.claim_own', 'movement.view_own', 'payment.create_own', 'sale.create_own', 'sale.view_own'], 'the own-scope permissions exist (sale.create_own in SAN-177)');
 select is((select array_agg(p.code order by p.code) from public.role_permissions rp join public.roles r on r.id = rp.role_id
            join public.permissions p on p.id = rp.permission_id where r.name = 'collector'),
-  array['bond.view_own', 'campaign.view', 'collector.ledger.view_own', 'payment.create_own', 'sale.create_own', 'sale.view_own'], 'collector holds campaign.view and the own-scope codes');
+  array['bond.view_own', 'campaign.view', 'collector.ledger.view_own', 'movement.claim_own', 'movement.view_own', 'payment.create_own', 'sale.create_own', 'sale.view_own'], 'collector holds campaign.view and the own-scope codes');
 select is((select count(*)::int from public.role_permissions rp join public.roles r on r.id = rp.role_id
            join public.permissions p on p.id = rp.permission_id where p.code like '%\_own' and r.name not in ('admin', 'collector')), 0,
   'no staff role other than admin holds an own-scope code');
