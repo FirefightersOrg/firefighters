@@ -145,6 +145,11 @@ describe('campaign search through the real RPC', () => {
 			expect(error?.code).toBe('42501');
 		}
 	});
+	it('reports an unknown campaign as P0002, which the route answers with 404 (SAN-185)', async () => {
+		const result = await searchCampaign(admin, crypto.randomUUID(), `Stella ${run}`);
+		expect(result.data).toBeNull();
+		expect(result.error && 'code' in result.error ? result.error.code : null).toBe('P0002');
+	});
 	it('returns no data for an invalid-length query and validates in SQL', async () => {
 		const { data, error } = await admin.rpc('campaign_search', {
 			p_campaign_id: campaign,

@@ -8,6 +8,8 @@ import type { RepositoryResult } from './campaigns';
 type Row = Record<string, unknown>;
 // Stay below PostgREST's max-rows and never treat its default 1000-row response as complete.
 const PAGE_SIZE = 500;
+/** Payment statuses whose applications cover an installment (database rule: not annulled, not adjusted). */
+const COVERING_PAYMENT_STATUSES = ['draft', 'pending_in_settlement', 'confirmed'];
 async function readPages(
 	fetchPage: (from: number, to: number) => PromiseLike<RepositoryResult<Row[]>>
 ): Promise<RepositoryResult<Row[]>> {
@@ -311,14 +313,16 @@ async function readCollectorInstallments(
 	);
 	if (error) return { data: null, error };
 	// Page applications as a top-level resource too: embedded to-many relations can
-	// themselves be truncated. Match the database's balance rule (all non-annulled payments).
+	// themselves be truncated. Same coverage rule as the database (payment_installments_guard_insert):
+	// annulled and adjusted applications are history, not coverage, so only these statuses count. The
+	// payment form then offers exactly what the database accepts (SAN-185).
 	const applications = await readPages((from, to) =>
 		client
 			.from('payment_installments')
 			.select(
 				'payment_id,installment_id,amount_applied,payments!inner(status),installments!inner(status,payment_plans!inner(sales!inner(campaign_id,collector_id,status)))'
 			)
-			.neq('payments.status', 'annulled')
+			.in('payments.status', COVERING_PAYMENT_STATUSES)
 			.eq('installments.payment_plans.sales.campaign_id', campaignId)
 			.eq('installments.payment_plans.sales.collector_id', collectorId)
 			.eq('installments.payment_plans.sales.status', 'active')

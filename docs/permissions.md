@@ -309,6 +309,6 @@ returning bond data. No policies or role grants change.
 Names ignore case, accents and word order; business names are included. Buyer phones ignore
 punctuation and Argentine country/mobile prefixes (`+54`, `+54 9`, `0`, `15`, including `15` after
 the area code). Partial subscriber numbers are accepted. Empty queries return no results; queries
-are limited to 100 Unicode code points. Each kind has deterministic name/number and id ordering.
+are limited to 100 Unicode code points. An unknown campaign raises P0002 after the `campaign.view` check and the API route answers 404, like a malformed id; a caller without `campaign.view` gets an empty result and learns nothing about which campaigns exist (SAN-185). Each kind has deterministic name/number and id ordering.
 The header retains the campaign home's existing separate number search. Enter on a number still
 uses the bond list's single-match redirect; other results open their record through links.

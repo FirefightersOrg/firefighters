@@ -34,7 +34,7 @@ select is((select id from public.campaign_search(pg_temp.id('c1'),'+54 9 11 2345
 select is((select count(*)::int from public.campaign_search(pg_temp.id('c1'),E'\t  \n')),0,'whitespace query empty');
 select is((select count(*)::int from public.campaign_search(pg_temp.id('c1'),'ajena')),0,'other campaign buyer excluded');
 select is((select id from public.campaign_search(pg_temp.id('c2'),'ajena')),pg_temp.id('other'),'other campaign searched independently');
-select is((select count(*)::int from public.campaign_search(gen_random_uuid(),'Stella')),0,'missing campaign empty');
+select throws_ok($$select * from public.campaign_search(gen_random_uuid(),'Stella')$$,'P0002',null,'missing campaign raises P0002 (SAN-185)');
 select is((select count(*)::int from public.campaign_search(pg_temp.id('c1'),'')),0,'empty search');
 select is((select count(*)::int from public.campaign_search(pg_temp.id('c1'),'%')),0,'wildcards literal');
 select throws_ok($$select * from public.campaign_search(pg_temp.id('c1'),repeat('a',101))$$,'22023','search query exceeds 100 characters','query length validated');

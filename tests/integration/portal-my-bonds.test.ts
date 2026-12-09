@@ -336,6 +336,62 @@ describe('Mis bonos with two collectors (local Supabase)', () => {
 		expect(await status(() => printLoad(printEvent(returnId)))).toBe(404);
 	});
 
+	it('a manual pata reassigned since: the old note is a 404 and the new holder prints its legs (SAN-185)', async () => {
+		const { data: ana } = await userA.client.from('collectors').select('id').single();
+		const { data: beto } = await userB.client.from('collectors').select('id').single();
+		// Fixed range, disjoint from the other fixtures (100..8099, 8500..8505, 9100..9103).
+		const legs: string[] = [];
+		for (const n of [8600, 8602]) {
+			legs.push(
+				await rpcId(admin.client, 'bond_create', {
+					p_campaign_id: campaignId,
+					p_base_numbers: [n],
+					p_request_id: `it-my-bonds-moved-leg-${n}-${RUN_ID}`
+				})
+			);
+		}
+		const pata = await rpcId(admin.client, 'bond_group_into_pata', {
+			p_campaign_id: campaignId,
+			p_member_bond_ids: legs,
+			p_request_id: `it-my-bonds-moved-pata-${RUN_ID}`
+		});
+		const deliveryId = await rpcId(admin.client, 'bond_deliver', {
+			p_campaign_id: campaignId,
+			p_collector_id: ana!.id,
+			p_bond_ids: [pata],
+			p_notes: null,
+			p_request_id: `it-my-bonds-moved-deliver-${RUN_ID}`
+		});
+		const printAs = (caller: Caller, id: string) =>
+			printLoad({
+				locals: locals(caller),
+				params: { campaignId, deliveryNoteId: id },
+				url: new URL(`http://localhost/portal/${campaignId}/remitos/${id}/imprimir`)
+			} as unknown as Parameters<typeof printLoad>[0]);
+		const pairs = (doc: {
+			deliveredBonds: { numbers: { base: string; associated: string | null }[] }[];
+		}) => doc.deliveredBonds.flatMap((b) => b.numbers.map((n) => `${n.base}/${n.associated}`));
+		expect(pairs((await printAs(userA, deliveryId))!.document)).toEqual(['8600/8601', '8602/8603']);
+
+		const reassignId = await rpcId(admin.client, 'bond_reassign', {
+			p_campaign_id: campaignId,
+			p_collector_id: beto!.id,
+			p_bond_ids: [pata],
+			p_notes: null,
+			p_request_id: `it-my-bonds-moved-reassign-${RUN_ID}`
+		});
+		// Ana no longer holds the pata: her note is not printable and she reads neither the pata nor its legs.
+		expect(await status(() => printAs(userA, deliveryId))).toBe(404);
+		const { data: anaSees } = await userA.client
+			.from('bonds')
+			.select('id')
+			.in('id', [pata, ...legs]);
+		expect(anaSees).toEqual([]);
+		// Beto prints the reassignment note with both legs; Ana cannot print it.
+		expect(pairs((await printAs(userB, reassignId))!.document)).toEqual(['8600/8601', '8602/8603']);
+		expect(await status(() => printAs(userA, reassignId))).toBe(404);
+	});
+
 	it('an admin holding bond.view_own only sees bonds assigned to their own collector', async () => {
 		const result = (await listLoad(listEvent(admin, campaignId)))!;
 		expect(result.collector).toBeNull();

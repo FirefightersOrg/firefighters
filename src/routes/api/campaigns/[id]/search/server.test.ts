@@ -50,6 +50,13 @@ describe('campaign search endpoint', () => {
 		expect(await response.json()).toEqual(rows);
 		expect(response.headers.get('cache-control')).toBe('private, no-store');
 	});
+	it('answers 404 when the RPC reports an unknown campaign (SAN-185)', async () => {
+		rpc.mockResolvedValue({
+			data: null,
+			error: { code: 'P0002', message: `campaign ${id} not found` }
+		});
+		await expect(GET(event())).rejects.toMatchObject({ status: 404 });
+	});
 	it('does not return success for an RPC error', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		rpc.mockResolvedValue({ data: null, error: { message: 'unavailable' } });
