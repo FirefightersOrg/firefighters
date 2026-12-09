@@ -125,3 +125,13 @@ to ten rows with deterministic ordering. Existing table policies and grants rema
 EXECUTE for PUBLIC, anon, authenticated or service_role. pgTAP `080_campaign_search` proves
 independent permission gates, campaign isolation, normalization, limits, grants and anon denial;
 `tests/integration/campaign-search.test.ts` verifies the PostgREST RPC with real callers.
+
+### Received money (SAN-203)
+
+| Table                  | SELECT           | Writes      |
+| ---------------------- | ---------------- | ----------- |
+| `received_movements`   | `movement.view`  | No API role |
+| `movement_allocations` | `movement.view`  | No API role |
+| `ingestion_events`     | `ingestion.view` | No API role |
+
+Collectors have no direct access. The internal status recomputation helper has no API EXECUTE grant.

@@ -35,8 +35,8 @@ select is(
   (select array_agg(table_name::text order by table_name) from convention where updated),
   array['bond_assignments', 'bond_groups', 'bond_numbers', 'bonds', 'buyers', 'campaigns',
         'collector_ledger_entries', 'collectors', 'commission_rules', 'draw_rosters', 'draws',
-        'import_session_items', 'import_sessions', 'installments', 'payment_plans', 'payments',
-        'prize_awards', 'prizes', 'profiles', 'sales', 'settlements', 'winning_numbers'],
+        'import_session_items', 'import_sessions', 'ingestion_events', 'installments', 'movement_allocations', 'payment_plans', 'payments',
+        'prize_awards', 'prizes', 'profiles', 'received_movements', 'sales', 'settlements', 'winning_numbers'],
   'updated_at exists on exactly the tables whose rows change');
 select is(
   (select array_agg(table_name::text order by table_name) from convention where created and not updated),
