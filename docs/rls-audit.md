@@ -135,3 +135,5 @@ independent permission gates, campaign isolation, normalization, limits, grants 
 | `ingestion_events`     | `ingestion.view` | No API role |
 
 Collectors have no direct access. The internal status recomputation helper has no API EXECUTE grant.
+
+SAN-205 adds `movement_create_manual`, executable by authenticated users with `movement.create`, and `movement_ingest`, executable only by `service_role`. Both are SECURITY DEFINER with an empty search path; table write revocations remain in force.
