@@ -70,6 +70,44 @@ describe('listDeliveryNoteBonds', () => {
 			],
 			error: null
 		});
+		// Every leg the pata had at issue time is readable: the note is complete.
+		expect(result.data![1]).not.toHaveProperty('incomplete');
+	});
+
+	it('marks a pata incomplete when a leg it had at issue time is not readable (SAN-185)', async () => {
+		const issuedAt = '2026-11-18T15:30:00Z';
+		const result = await listDeliveryNoteBonds(
+			deliveryNoteBondsClient([
+				{
+					bond: {
+						...simple('pata', 999),
+						kind: 'pata',
+						numbers: [],
+						groups: [
+							// RLS hides a leg that left the pata and the collector's custody: the embed is null.
+							{
+								grouped_at: '2026-11-01T00:00:00Z',
+								ungrouped_at: '2026-11-20T00:00:00Z',
+								member: null
+							},
+							{
+								grouped_at: '2026-11-01T00:00:00Z',
+								ungrouped_at: null,
+								member: simple('active', 200)
+							},
+							// A hidden leg grouped only after the note does not make it incomplete.
+							{ grouped_at: '2026-11-19T00:00:00Z', ungrouped_at: null, member: null }
+						]
+					}
+				}
+			]),
+			'note',
+			issuedAt
+		);
+		expect(result).toMatchObject({
+			data: [{ id: 'pata', members: [{ id: 'active' }], incomplete: true }],
+			error: null
+		});
 	});
 
 	it('returns an error instead of a pata with no numbers when a timestamp does not parse', async () => {

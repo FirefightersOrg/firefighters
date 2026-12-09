@@ -183,6 +183,12 @@ export interface DeliveryNoteBond {
 	}[];
 	/** Simple members of a manually grouped pata (empty for printed bonds). */
 	members: DeliveryNoteBond[];
+	/**
+	 * Set when the manual pata had a leg at issue time that the caller can no longer read (RLS): the leg
+	 * left the pata after the note was issued and is out of the collector's custody. Never set for
+	 * operators, who read every bond. A note with such a pata must not be printed (SAN-185).
+	 */
+	incomplete?: true;
 }
 
 interface DeliveryBondRow {
@@ -231,6 +237,8 @@ function isMemberAt(
 }
 
 function mapDeliveryBond(row: DeliveryBondRow, issuedAt: string): DeliveryNoteBond {
+	const issued = Date.parse(issuedAt);
+	const legsAtIssue = (row.groups ?? []).filter((group) => isMemberAt(group, issued));
 	return {
 		id: row.id,
 		kind: row.kind,
@@ -245,12 +253,12 @@ function mapDeliveryBond(row: DeliveryBondRow, issuedAt: string): DeliveryNoteBo
 		})),
 		// Preserve the members the manual pata had when this immutable note was issued.
 		members: sortByBaseNumber(
-			(row.groups ?? []).flatMap((group) =>
-				group.member && isMemberAt(group, Date.parse(issuedAt))
-					? [mapDeliveryBond({ ...group.member, groups: [] }, issuedAt)]
-					: []
+			legsAtIssue.flatMap((group) =>
+				group.member ? [mapDeliveryBond({ ...group.member, groups: [] }, issuedAt)] : []
 			)
-		)
+		),
+		// A grouping row the caller sees whose leg it cannot read: the leg left the pata after issue.
+		...(legsAtIssue.some((group) => !group.member) ? { incomplete: true as const } : {})
 	};
 }
 

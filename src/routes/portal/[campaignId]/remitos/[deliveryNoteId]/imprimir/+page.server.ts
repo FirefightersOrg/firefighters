@@ -37,8 +37,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		note.data.note.issuedAt
 	);
 	if (bonds.error) loadFailed(locals, 'el remito', bonds.error);
-	// Bonds returned or reassigned since are no longer readable by this collector: never print a partial note.
-	if (bonds.data.length !== note.data.note.bondCount) error(404, { message: PARTIAL });
+	// Bonds returned or reassigned since are no longer readable by this collector, nor is a leg that left a
+	// manual pata after issue (SAN-185): never print a partial note.
+	if (bonds.data.length !== note.data.note.bondCount || bonds.data.some((bond) => bond.incomplete))
+		error(404, { message: PARTIAL });
 
 	return {
 		// The registering user's profile is not readable by collectors: print the office, not a person.
