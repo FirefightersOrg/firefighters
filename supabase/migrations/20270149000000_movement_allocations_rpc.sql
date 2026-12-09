@@ -22,6 +22,10 @@ begin
   if v_old.status not in ('suggested', 'proposed') then
     raise exception 'allocation cannot be released' using errcode = '22023';
   end if;
+  -- Returns and not-applicable dispositions are treasury decisions: undoing one needs movement.reject.
+  if v_old.kind <> 'installment' and not coalesce(public.has_permission('movement.reject'), false) then
+    raise exception 'permission denied: movement.reject is required' using errcode = '42501';
+  end if;
   if v_old.installment_id is not null then
     perform 1 from public.installments where id = v_old.installment_id for update;
   end if;
