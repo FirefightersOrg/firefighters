@@ -211,6 +211,8 @@ Rules:
 
 ## Payment
 
+A payment may also be created confirmed by movement_confirm after manual confirmation, without a settlement. This introduces no new status transition.
+
 States:
 
 ```txt
