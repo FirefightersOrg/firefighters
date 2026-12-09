@@ -361,6 +361,10 @@ Initial suggested policies:
 - `collector`: only own data when access is enabled.
 - `read-only`: read-only.
 
+### Session cookie (SAN-198)
+
+The Supabase session cookies (`sb-<ref>-auth-token*`) are written by `src/lib/supabase/server.ts` with `httpOnly`, `sameSite=lax` and `path=/`; `secure` follows SvelteKit's default (on for https, off for http://localhost). The app never uses Supabase from the browser: all data access and token refresh go through SvelteKit on the server (`hooks.server.ts`). So page JavaScript has no reason to read the cookie, and with `httpOnly` an XSS cannot steal the session. For the same reason there is no browser Supabase client; adding one would not work with this cookie. Client-side code that needs to know whether a session exists must get it from server data (the layout), never from `document.cookie`.
+
 ## Audit
 
 Mandatory actions to audit:
