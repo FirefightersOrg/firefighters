@@ -24,6 +24,14 @@ begin
   if m.needs_review or m.status not in ('identified','partially_applied') or not exists (
     select 1 from public.movement_allocations where movement_id=m.id and kind='installment' and status='proposed'
   ) then raise exception 'movement cannot be confirmed' using errcode='22023'; end if;
+  -- Same order as sale_review_internal (campaign share -> bond -> sale), so confirming a pending
+  -- sale never deadlocks against sale_confirm/reject_collector_submission.
+  perform 1 from public.campaigns where id in (select sl.campaign_id from public.sales sl where sl.id in (
+    select sale_id from public.movement_allocations where movement_id=m.id and kind='installment' and status='proposed'))
+    order by id for share;
+  perform 1 from public.bonds where id in (select sl.bond_id from public.sales sl where sl.id in (
+    select sale_id from public.movement_allocations where movement_id=m.id and kind='installment' and status='proposed'))
+    order by id for update;
   perform 1 from public.sales where id in (select sale_id from public.movement_allocations
     where movement_id=m.id and kind='installment' and status='proposed') order by id for update;
   perform 1 from public.installments where id in (select installment_id from public.movement_allocations

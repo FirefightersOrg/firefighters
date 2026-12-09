@@ -1,5 +1,5 @@
 begin;
-select plan(40);
+select plan(41);
 insert into auth.users(id,email) select ('a2070000-0000-0000-0000-00000000000'||n)::uuid,'san207-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2070000-0000-0000-0000-00000000000'||n)::uuid,('a2070000-0000-0000-0000-00000000000'||n)::uuid,'SAN207','san207-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2070000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -118,6 +118,12 @@ insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mo
 insert into public.payment_plans(id,sale_id,installment_count,total_amount) values('22079999-0000-0000-0000-000000000001','12079999-0000-0000-0000-000000000001',1,100);
 insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values('32079999-0000-0000-0000-000000000001','22079999-0000-0000-0000-000000000001',1,'2026-01-01',100);
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values('42079999-0000-0000-0000-000000000001','manual','207-race-a','transfer',100,now(),'instant'),('42079999-0000-0000-0000-000000000002','manual','207-race-b','transfer',100,now(),'instant');
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value) values('f2079999-0000-0000-0000-000000000002','c2079999-0000-0000-0000-000000000001','simple','printed',1,100);
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by,status) values('12079999-0000-0000-0000-000000000002','c2079999-0000-0000-0000-000000000001','f2079999-0000-0000-0000-000000000002','e2079999-0000-0000-0000-000000000001','d2079999-0000-0000-0000-000000000001','installments',100,'b2079999-0000-0000-0000-000000000001','pending');
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values('22079999-0000-0000-0000-000000000002','12079999-0000-0000-0000-000000000002',1,100);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values('32079999-0000-0000-0000-000000000002','22079999-0000-0000-0000-000000000002',1,'2026-01-01',100);
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,status) values('42079999-0000-0000-0000-000000000003','manual','207-race-c','transfer',100,now(),'instant','identified');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values('42079999-0000-0000-0000-000000000003','installment','12079999-0000-0000-0000-000000000002','32079999-0000-0000-0000-000000000002','22079999-0000-0000-0000-000000000002',100,'proposed','manual');
 set session_replication_role=origin;
 $q$);
 select extensions.dblink_exec('san207a',$q$set request.jwt.claims='{"sub":"a2079999-0000-0000-0000-000000000001","role":"authenticated"}'$q$);
@@ -140,17 +146,32 @@ select extensions.dblink_exec('san207a','commit');
 select * from extensions.dblink_get_result('san207b',false) as t(result jsonb);
 select is((select count(*) from public.payments where received_movement_id='42079999-0000-0000-0000-000000000001'),1::bigint,'concurrent replay creates one payment');
 select is((select count(*) from public.audit_log where request_id='207-race-confirm' and action='movement.confirm'),1::bigint,'concurrent replay creates one movement audit');
+-- Lock order on a pending sale: while another transaction holds the bond, the confirmation must wait
+-- on the bond without having locked the sale (bond -> sale, like sale_review_internal).
+select extensions.dblink_connect('san207c',format('host=%s port=%s dbname=%s user=postgres password=postgres',coalesce(host(inet_server_addr()),'127.0.0.1'),coalesce(inet_server_port(),5432),current_database()));
+select * from extensions.dblink_get_result('san207b',false) as t(result jsonb); -- drain the previous async query
+select extensions.dblink_exec('san207a','begin');
+select * from extensions.dblink('san207a',$q$select 1 from public.bonds where id='f2079999-0000-0000-0000-000000000002' for update$q$) as t(x int);
+select extensions.dblink_send_query('san207b',$q$select public.movement_confirm('42079999-0000-0000-0000-000000000003','207-lock-order')$q$);
+select ok(pg_temp.wait_confirm_race() and (select n from extensions.dblink('san207c',$q$select count(*)::int from (select 1 from public.sales where id='12079999-0000-0000-0000-000000000002' for update skip locked) x$q$) as t(n int))=1,
+  'pending-sale confirmation waits on the bond before locking the sale');
+select extensions.dblink_cancel_query('san207b');
+select extensions.dblink_exec('san207a','rollback');
+select * from extensions.dblink_get_result('san207b',false) as t(result jsonb);
+select * from extensions.dblink_get_result('san207b',false) as t(result jsonb);
+select extensions.dblink_disconnect('san207c');
 select extensions.dblink_exec('san207a',$q$
 set session_replication_role=replica;
 delete from public.audit_log where request_id in ('207-race-allocate','207-race-confirm');
 delete from public.payment_installments where payment_id in (select id from public.payments where received_movement_id='42079999-0000-0000-0000-000000000001');
 delete from public.movement_allocations where movement_id in ('42079999-0000-0000-0000-000000000001','42079999-0000-0000-0000-000000000002');
 delete from public.payments where received_movement_id='42079999-0000-0000-0000-000000000001';
-delete from public.received_movements where source_ref in ('207-race-a','207-race-b');
-delete from public.installments where id='32079999-0000-0000-0000-000000000001';
-delete from public.payment_plans where id='22079999-0000-0000-0000-000000000001';
-delete from public.sales where id='12079999-0000-0000-0000-000000000001';
-delete from public.bonds where id='f2079999-0000-0000-0000-000000000001';
+delete from public.movement_allocations where movement_id='42079999-0000-0000-0000-000000000003';
+delete from public.received_movements where source_ref in ('207-race-a','207-race-b','207-race-c');
+delete from public.installments where id in ('32079999-0000-0000-0000-000000000001','32079999-0000-0000-0000-000000000002');
+delete from public.payment_plans where id in ('22079999-0000-0000-0000-000000000001','22079999-0000-0000-0000-000000000002');
+delete from public.sales where id in ('12079999-0000-0000-0000-000000000001','12079999-0000-0000-0000-000000000002');
+delete from public.bonds where id in ('f2079999-0000-0000-0000-000000000001','f2079999-0000-0000-0000-000000000002');
 delete from public.buyers where id='e2079999-0000-0000-0000-000000000001';
 delete from public.collectors where id='d2079999-0000-0000-0000-000000000001';
 delete from public.campaigns where id='c2079999-0000-0000-0000-000000000001';
