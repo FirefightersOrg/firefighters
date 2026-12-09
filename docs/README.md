@@ -22,6 +22,7 @@ This folder contains the functional, technical, and operational design of the Fi
 - `documents.md`: printable HTML delivery notes and certificates.
 - `copy.md`: Spanish UI voice, formatting rules (`src/lib/format.ts`) and domain glossary.
 - `corrections.md`: annulled and audited corrections.
+- `received-money-design.md`: provider-agnostic register of received money (cash and transfers), identification and confirmation (design proposal, #219).
 
 ## Technical documents
 
