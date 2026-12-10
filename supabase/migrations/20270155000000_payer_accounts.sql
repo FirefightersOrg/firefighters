@@ -1,8 +1,12 @@
 -- SAN-212 (S1-11): third-party payer accounts, suggestions and links
 -- (docs/received-money-design.md 3.4, 6.2, 6.3).
 -- Lock order: settlement -> movement(s) -> payments -> installments -> advisory -> ledger.
--- payer_accounts / payer_account_buyers are leaf tables: they are always locked last and no function
--- that holds one of their rows locks a movement or an installment afterwards.
+-- Payer rows: the payer upsert (ingest, movement_set_payer) takes FOR NO KEY UPDATE on the payer account
+-- BEFORE the callers lock installments, so nothing that runs after an installment lock may take a stronger
+-- lock on that row. movement_confirm locks installments and only then records the link: it never locks the
+-- payer row explicitly (the link upsert takes a FOR KEY SHARE through the FK, compatible with NO KEY UPDATE).
+-- FOR UPDATE on a payer row is used only by payer_link / payer_unlink / payer_purge, which lock no
+-- installment (purge locks the payer's movements first, then the payer). Link rows are locked in buyer id order.
 
 -- Mirror of isCuitCheckDigitWrong (src/lib/domain/parties.ts): only an 11 digit value can be wrong.
 create function public.is_cuit_check_digit_wrong(p_value text) returns boolean
@@ -24,7 +28,7 @@ revoke all on function public.is_cuit_check_digit_wrong(text) from public, anon,
 create table public.payer_accounts (
   id uuid primary key default gen_random_uuid(),
   tax_id text check (tax_id ~ '^[0-9A-Z]+$'),
-  dni_from_tax_id text generated always as (case when tax_id ~ '^[0-9]{11}$' then substr(tax_id, 3, 8) end) stored,
+  dni_from_tax_id text generated always as (case when tax_id ~ '^(20|23|24|27)[0-9]{9}$' then substr(tax_id, 3, 8) end) stored,
   tax_id_check_ok boolean not null default true,
   cbu text check (cbu ~ '^[0-9]{22}$'),
   alias text check (alias = lower(btrim(alias)) and length(alias) between 1 and 100),
@@ -104,14 +108,14 @@ begin
   if v_cbu is not null and v_cbu !~ '^[0-9]{22}$' then v_cbu := null; end if;
   if v_alias is not null then v_alias := nullif(btrim(v_alias),''); end if;
   if v_tax is null and v_cbu is null and v_alias is null then return null; end if;
-  if v_tax is not null then select id into v_id from public.payer_accounts where tax_id = v_tax for update; end if;
-  if v_id is null and v_cbu is not null then select id into v_id from public.payer_accounts where cbu = v_cbu for update; end if;
+  if v_tax is not null then select id into v_id from public.payer_accounts where tax_id = v_tax for no key update; end if;
+  if v_id is null and v_cbu is not null then select id into v_id from public.payer_accounts where cbu = v_cbu for no key update; end if;
   if v_id is null then
     insert into public.payer_accounts(tax_id,tax_id_check_ok,cbu,alias,holder_name)
     values (v_tax, case when v_tax is null then true else not public.is_cuit_check_digit_wrong(v_tax) end, v_cbu, v_alias, v_name)
     on conflict do nothing returning id into v_id;
     if v_id is null then
-      select id into v_id from public.payer_accounts where (v_tax is not null and tax_id = v_tax) or (v_cbu is not null and cbu = v_cbu) order by id limit 1 for update;
+      select id into v_id from public.payer_accounts where (v_tax is not null and tax_id = v_tax) or (v_cbu is not null and cbu = v_cbu) order by id limit 1 for no key update;
     end if;
   end if;
   if v_id is null then return null; end if;
@@ -138,8 +142,11 @@ language sql stable security definer set search_path = '' as $$
     select b.id as buyer_id, 'tax_id'::text as signal, 100 as pts, 0 as cnt
       from public.buyers b, p where p.tax_id is not null and public.normalize_identification(b.tax_id) = p.tax_id
     union all
+    -- Personal CUIL prefixes only (dni_from_tax_id), leading zeros stripped on both sides (7 digit DNIs).
     select b.id, 'document_number', 40, 0
-      from public.buyers b, p where p.dni_from_tax_id is not null and public.normalize_identification(b.document_number) = p.dni_from_tax_id
+      from public.buyers b, p where p.dni_from_tax_id is not null
+        and (nullif(ltrim(public.normalize_identification(b.document_number),'0'),'') = nullif(ltrim(p.dni_from_tax_id,'0'),'')
+          or nullif(ltrim(public.normalize_identification(b.tax_id),'0'),'') = nullif(ltrim(p.dni_from_tax_id,'0'),''))
     union all
     select l.buyer_id, 'known_link', 60 + least(l.confirmed_count, 20), l.confirmed_count
       from public.payer_account_buyers l, p where l.payer_account_id = p.id and l.status = 'active'
@@ -149,7 +156,8 @@ language sql stable security definer set search_path = '' as $$
       sum(s.pts)::integer - case when not (select check_ok from (select p.tax_id_check_ok as check_ok from p) x) and bool_or(s.signal in ('tax_id','document_number')) then 10 else 0 end as score,
       array_agg(s.signal order by s.pts desc) as signals, max(s.cnt)::integer as cnt
     from sig s
-    where exists (select 1 from public.sales sl join public.campaigns c on c.id = sl.campaign_id, m
+    where not (s.signal = 'document_number' and exists (select 1 from sig t where t.buyer_id = s.buyer_id and t.signal = 'tax_id'))
+      and exists (select 1 from public.sales sl join public.campaigns c on c.id = sl.campaign_id, m
         where sl.buyer_id = s.buyer_id and sl.status in ('active','pending') and c.status = 'active'
           and (m.campaign_id is null or sl.campaign_id = m.campaign_id))
     group by s.buyer_id
@@ -192,7 +200,7 @@ begin
         select payment_plan_id into v_plan from public.installments where id = v_id;
         insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,reason)
         values (m.id,'installment',v_sale.id,v_id,v_plan,public.movement_installment_open(v_id),'suggested','payer_account_suggestion',
-          'Candidate ' || c.candidate_rank || ': ' || array_to_string(c.signals,'+'));
+          'Candidate ' || c.candidate_rank || ': ' || array_to_string(array_replace(c.signals,'known_link','vinculada'),'+'));
       end loop;
     end loop;
   end loop;
@@ -300,9 +308,14 @@ begin
   if not coalesce(public.has_permission('movement.identify'),false) then
     raise exception 'permission denied: movement.identify is required' using errcode='42501';
   end if;
-  return query select x.candidate_rank, x.buyer_id, x.score, x.signals, x.linked_confirmed_count,
-    case when coalesce(public.has_permission('payer.view'),false) then x.tax_id_check_ok end
-    from public.movement_payer_candidates_internal(p_movement_id) x order by x.candidate_rank;
+  -- Without payer.view: no link count, no score (it encodes the link), the link signal is generic.
+  if coalesce(public.has_permission('payer.view'),false) then
+    return query select x.candidate_rank, x.buyer_id, x.score, x.signals, x.linked_confirmed_count, x.tax_id_check_ok
+      from public.movement_payer_candidates_internal(p_movement_id) x order by x.candidate_rank;
+  else
+    return query select x.candidate_rank, x.buyer_id, null::integer, array_replace(x.signals,'known_link','vinculada'), null::integer, null::boolean
+      from public.movement_payer_candidates_internal(p_movement_id) x order by x.candidate_rank;
+  end if;
 end $$;
 
 create function public.payer_link(p_payer_account_id uuid, p_buyer_id uuid, p_request_id text)
@@ -361,9 +374,18 @@ begin
   if v_reason is null or length(v_reason)>1000 or nullif(btrim(p_request_id),'') is null or p_request_id <> btrim(p_request_id) or length(p_request_id)>1000 then
     raise exception 'invalid reason or request id' using errcode='22023';
   end if;
+  -- movement(s) first, then the payer (lock order)
+  perform 1 from public.received_movements where payer_account_id=p_payer_account_id order by id for update;
   select * into p from public.payer_accounts where id=p_payer_account_id for update;
   if not found then raise exception 'payer account not found' using errcode='P0002'; end if;
   if p.status = 'purged' then raise exception 'payer account already purged' using errcode='22023'; end if;
+  update public.movement_allocations set status='released', released_by=v_actor, released_at=now(), release_reason='Payer purged'
+    where method='payer_account_suggestion' and status='suggested'
+      and movement_id in (select id from public.received_movements where payer_account_id=p.id);
+  -- any remaining raw copy of the payer data in the ingestion payloads
+  update public.ingestion_events set payload = payload - 'payer' - 'payer_cuil' - 'payer_cuit' - 'payer_tax_id'
+    where movement_id in (select id from public.received_movements where payer_account_id=p.id) and payload is not null
+      and (payload ?| array['payer','payer_cuil','payer_cuit','payer_tax_id']);
   update public.payer_account_buyers set status='revoked', revoked_by=v_actor, revoked_at=now()
     where payer_account_id=p.id and status='active';
   get diagnostics v_links = row_count;
@@ -381,7 +403,6 @@ begin
   select pa.id into v_payer from public.received_movements m join public.payer_accounts pa on pa.id=m.payer_account_id
     where m.id=p_movement_id and pa.status='active';
   if v_payer is null then return; end if;
-  perform 1 from public.payer_accounts where id=v_payer for update;
   for r in select distinct buyer_id from public.payments where received_movement_id=p_movement_id and status='confirmed' and buyer_id is not null order by buyer_id loop
     insert into public.payer_account_buyers(payer_account_id,buyer_id,linked_by,confirmed_count,last_confirmed_at)
     values(v_payer,r.buyer_id,p_actor,1,now())
@@ -440,11 +461,16 @@ begin
     returning * into m;
     v_created := true;
     -- Optional third-party payer data of the source (6.3): kept only in payer_accounts.
-    if jsonb_typeof(p_payload->'payer') = 'object' then
-      v_payer := public.payer_account_upsert(p_payload->'payer'->>'tax_id', p_payload->'payer'->>'cbu', p_payload->'payer'->>'alias', p_payload->'payer'->>'holder_name');
+    -- Then the raw copy is redacted from the stored payload (the hash was computed from the original
+    -- payload, so replays stay idempotent; the payload no longer holds third-party data).
+    if p_payload is not null and (jsonb_typeof(p_payload->'payer') = 'object' or p_payload ?| array['payer_cuil','payer_cuit','payer_tax_id']) then
+      v_payer := public.payer_account_upsert(
+        coalesce(p_payload->'payer'->>'tax_id', p_payload->>'payer_cuil', p_payload->>'payer_cuit', p_payload->>'payer_tax_id'),
+        p_payload->'payer'->>'cbu', p_payload->'payer'->>'alias', p_payload->'payer'->>'holder_name');
       if v_payer is not null then
         update public.received_movements set payer_account_id = v_payer where id = m.id returning * into m;
       end if;
+      update public.ingestion_events set payload = payload - 'payer' - 'payer_cuil' - 'payer_cuit' - 'payer_tax_id' where id = e.id;
     end if;
   else
     old_m := m;
@@ -558,15 +584,18 @@ grant execute on function public.movement_confirm(uuid,text) to authenticated;
 
 -- S1-9 helper (20270154), extended with the second trigger of 5.2: the payer account is already linked in
 -- payer_account_buyers to a buyer of ANOTHER collector. The payer CUIL now comes from payer_accounts
--- (the movement's account), falling back to the ingestion payload of S1-9. Callers only test for rows.
+-- (the movement's account), falling back to the ingestion payload of S1-9 only while the movement has no
+-- payer account (never for a purged one). Same DNI rule as the candidates: personal prefixes 20/23/24/27,
+-- leading zeros stripped. Callers only test for rows.
 create or replace function public.movement_claim_conflict_signals(p_movement_id uuid, p_collector_id uuid)
 returns table(signal text, buyer_id uuid, matched_by text)
 language plpgsql stable security definer set search_path = '' as $$
-declare v_cuil text; v_dni text; v_payer uuid;
+declare v_cuil text; v_dni text; v_payer uuid; v_status text; v_has_account boolean;
 begin
-  select pa.id, pa.tax_id into v_payer, v_cuil from public.received_movements m
-    join public.payer_accounts pa on pa.id = m.payer_account_id and pa.status = 'active' where m.id = p_movement_id;
-  if v_cuil is null then
+  select pa.id, pa.tax_id, pa.status, true into v_payer, v_cuil, v_status, v_has_account from public.received_movements m
+    join public.payer_accounts pa on pa.id = m.payer_account_id where m.id = p_movement_id;
+  if v_status = 'purged' then return; end if;
+  if v_cuil is null and v_payer is null then
     select public.normalize_identification(coalesce(e.payload->>'payer_cuil', e.payload->>'payer_cuit', e.payload->>'payer_tax_id'))
       into v_cuil
       from public.ingestion_events e
@@ -575,14 +604,14 @@ begin
       order by e.received_at, e.id limit 1;
   end if;
   if v_cuil is not null and v_cuil ~ '^[0-9]+$' then
-    v_dni := case when length(v_cuil) = 11 then substr(v_cuil, 3, 8) end;
+    v_dni := case when v_cuil ~ '^(20|23|24|27)[0-9]{9}$' then nullif(ltrim(substr(v_cuil, 3, 8),'0'),'') end;
     return query
       select 'payer_cuil_other_collector_buyer'::text, b.id,
         case when public.normalize_identification(b.tax_id) = v_cuil then 'tax_id' else 'document_number' end
       from public.buyers b
       where (public.normalize_identification(b.tax_id) = v_cuil
-          or (v_dni is not null and (public.normalize_identification(b.document_number) = v_dni
-                                  or public.normalize_identification(b.tax_id) = v_dni)))
+          or (v_dni is not null and (nullif(ltrim(public.normalize_identification(b.document_number),'0'),'') = v_dni
+                                  or nullif(ltrim(public.normalize_identification(b.tax_id),'0'),'') = v_dni)))
         and exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
                     and s.collector_id <> p_collector_id)
         and not exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
