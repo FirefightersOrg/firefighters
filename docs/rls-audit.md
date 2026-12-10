@@ -133,6 +133,8 @@ independent permission gates, campaign isolation, normalization, limits, grants 
 | `received_movements`   | `movement.view`  | No API role |
 | `movement_allocations` | `movement.view`  | No API role |
 | `ingestion_events`     | `ingestion.view` | No API role |
+| `payer_accounts`       | `payer.view`     | No API role |
+| `payer_account_buyers` | `payer.view`     | No API role |
 
 Collectors have no direct access. The internal status recomputation helper has no API EXECUTE grant.
 

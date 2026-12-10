@@ -284,7 +284,7 @@ select throws_ok($$delete from public.payment_plans where id = pg_temp.id('p1')$
 select throws_ok($$delete from public.installments where id = pg_temp.id('i3')$$,
   '23001', null, 'installments are never deleted');
 select throws_ok($$truncate public.settlement_corrections, public.payment_installments,public.collector_ledger_entries, public.payments, public.settlements,
-  public.installments, public.payment_plans, public.sales, public.movement_allocations, public.ingestion_events, public.received_movements$$,
+  public.installments, public.payment_plans, public.sales, public.movement_allocations, public.movement_claims, public.ingestion_events, public.received_movements$$,
   '23001', null, 'sales tables cannot be truncated');
 
 -- ---------------------------------------------------------------------------

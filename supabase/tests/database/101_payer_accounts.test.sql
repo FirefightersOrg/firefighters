@@ -25,9 +25,9 @@ begin
   insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('i'||g||'_'||k),pg_temp.id('plan_'||k),g,date '2026-01-01'+g*30,50 from generate_series(1,4) g;
 end $$;
 select pg_temp.mk('ped',null,null,1);
-select pg_temp.mk('t','27-30111222-4',null,2);
-select pg_temp.mk('d',null,'12.345.678',3);
-select pg_temp.mk('da','20-22233344-4',null,4);
+select pg_temp.mk('t','27301112224',null,2);
+select pg_temp.mk('d',null,'12345678',3);
+select pg_temp.mk('da','20222333444',null,4);
 select pg_temp.mk('db','20222333444',null,5);
 select pg_temp.mk('dc',null,'22233344',6);
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision)
@@ -52,7 +52,7 @@ select is((select collector_id from public.received_movements where source_ref='
 select pg_temp.act(1);
 set local role authenticated;
 select lives_ok($$select public.movement_set_payer(pg_temp.id('m_d'),'20-12345678-6',null,null,'Titular D','set-d')$$,'operator sets the payer');
-select is((select array_agg(signals) from public.movement_payer_candidates(pg_temp.id('m_d'))),array[array['document_number']],'DNI rule signal');
+select is((select array_agg(array_to_string(signals,'+')) from public.movement_payer_candidates(pg_temp.id('m_d'))),array['document_number'],'DNI rule signal');
 select is((select score from public.movement_payer_candidates(pg_temp.id('m_d'))),40,'DNI weaker than the CUIL rule');
 select is((select tax_id_check_ok from public.movement_payer_candidates(pg_temp.id('m_d'))),null,'operator does not see payer data (check digit)');
 reset role;
@@ -87,7 +87,7 @@ set local role authenticated;
 select lives_ok($$select public.payer_link((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup0')),pg_temp.id('buy_db'),'link-db')$$,'treasurer links the account to a buyer');
 select lives_ok($$select public.movement_set_payer(pg_temp.id('m_dup'),'20222333444',null,null,null,'set-dup')$$,'payer set on the duplicate movement');
 select is((select array_agg(buyer_id order by candidate_rank) from public.movement_payer_candidates(pg_temp.id('m_dup'))),array[pg_temp.id('buy_db'),pg_temp.id('buy_da'),pg_temp.id('buy_dc')],'ranked list: link + CUIL, CUIL, DNI');
-select is((select array_agg(signals order by candidate_rank) from public.movement_payer_candidates(pg_temp.id('m_dup'))),array[array['tax_id','known_link'],array['tax_id'],array['document_number']],'each candidate carries its reasons');
+select is((select array_agg(array_to_string(signals,'+') order by candidate_rank) from public.movement_payer_candidates(pg_temp.id('m_dup'))),array['tax_id+known_link','tax_id','document_number'],'each candidate carries its reasons');
 select is((select bool_and(tax_id_check_ok is not null) from public.movement_payer_candidates(pg_temp.id('m_dup'))),true,'payer.view sees the check digit result');
 reset role;
 select is((select count(*) from public.movement_allocations where movement_id=pg_temp.id('m_dup') and status='suggested'),6::bigint,'suggestions for every candidate, none proposed');
@@ -105,7 +105,7 @@ select ok((select l.status='active' and l.confirmed_count=1 and l.last_confirmed
 select pg_temp.act(1);
 set local role authenticated;
 select lives_ok($$select public.movement_set_payer(pg_temp.id('m2'),'27301112225',null,null,null,'set-m2')$$,'next transfer of the same account');
-select is((select array_agg(signals) from public.movement_payer_candidates(pg_temp.id('m2'))),array[array['known_link']],'known link suggests the father');
+select is((select array_agg(array_to_string(signals,'+')) from public.movement_payer_candidates(pg_temp.id('m2'))),array['known_link'],'known link suggests the father');
 reset role;
 select is((select array_agg(installment_id order by installment_id) from public.movement_allocations where movement_id=pg_temp.id('m2') and status='suggested' and method='payer_account_suggestion'),(select array_agg(x order by x) from unnest(array[pg_temp.id('i3_ped'),pg_temp.id('i4_ped')]) x),'top suggestion: the next open installments of the father bond');
 select is((select status from public.received_movements where id=pg_temp.id('m2')),'unidentified','still waits for confirmation');
@@ -143,7 +143,7 @@ select lives_ok($$select public.payer_unlink((select pm.payer_account_id from pu
 select is((select count(*) from public.movement_payer_candidates(pg_temp.id('m2'))),0::bigint,'revoked link is not a candidate');
 select throws_ok($$select public.payer_unlink((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m2')),pg_temp.id('buy_ped'),'again','unlink-again')$$,'P0002',null,'already revoked');
 reset role;
-select ok((select status='revoked' and revoked_by='b2120000-0000-0000-0000-000000000002' and revoked_at is not null from public.payer_account_buyers l join public.received_movements m on m.payer_account_id=l.payer_account_id where m.id=pg_temp.id('m2') and l.buyer_id=pg_temp.id('buy_ped')),'revocation recorded');
+select ok((select l.status='revoked' and l.revoked_by='b2120000-0000-0000-0000-000000000002' and l.revoked_at is not null from public.payer_account_buyers l join public.received_movements m on m.payer_account_id=l.payer_account_id where m.id=pg_temp.id('m2') and l.buyer_id=pg_temp.id('buy_ped')),'revocation recorded');
 select is((select count(*) from public.movement_claim_conflict_signals(pg_temp.id('m2'),pg_temp.id('cb'))),0::bigint,'revoked link raises no signal');
 
 -- purge
@@ -153,7 +153,7 @@ select lives_ok($$select public.payer_purge((select pm.payer_account_id from pub
 select throws_ok($$select public.payer_purge((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup')),'again','purge-again')$$,'22023',null,'already purged');
 select throws_ok($$select public.payer_link((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup')),pg_temp.id('buy_da'),'link-purged')$$,'22023',null,'purged account cannot be linked');
 reset role;
-select ok((select status='purged' and tax_id is null and cbu is null and alias is null and holder_name is null and dni_from_tax_id is null and purged_at is not null from public.payer_accounts pa join public.received_movements m on m.payer_account_id=pa.id where m.id=pg_temp.id('m_dup')),'purge nulls identifiers and name');
+select ok((select pa.status='purged' and pa.tax_id is null and pa.cbu is null and pa.alias is null and pa.holder_name is null and pa.dni_from_tax_id is null and pa.purged_at is not null from public.payer_accounts pa join public.received_movements m on m.payer_account_id=pa.id where m.id=pg_temp.id('m_dup')),'purge nulls identifiers and name');
 select is((select count(*) from public.payer_account_buyers l join public.received_movements m on m.payer_account_id=l.payer_account_id where m.id=pg_temp.id('m_dup') and l.status='active'),0::bigint,'purge revokes the links');
 select is((select count(*) from public.audit_log where action='payer.purge' and entity_id=(select payer_account_id::text from public.received_movements where id=pg_temp.id('m_dup')) and request_id='purge-dup' and reason='Suppression request'),1::bigint,'purge audited with request id and reason');
 select throws_ok($$update public.payer_accounts set holder_name='X' where status='purged'$$,'23001',null,'purged account is immutable');
