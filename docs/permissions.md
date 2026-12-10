@@ -350,3 +350,7 @@ the area code). Partial subscriber numbers are accepted. Empty queries return no
 are limited to 100 Unicode code points. An unknown campaign raises P0002 after the `campaign.view` check and the API route answers 404, like a malformed id; a caller without `campaign.view` gets an empty result and learns nothing about which campaigns exist (SAN-185). Each kind has deterministic name/number and id ordering.
 The header retains the campaign home's existing separate number search. Enter on a number still
 uses the bond list's single-match redirect; other results open their record through links.
+
+### Movement ingestion (SAN-205)
+
+`movement_create_manual` is executable by authenticated users and requires `movement.create`. `movement_ingest` is executable only by `service_role`; manual entry invokes it through the permission-checked RPC. Neither function grants direct table writes.
