@@ -303,9 +303,9 @@ begin
     v_items := v_items || jsonb_build_array(jsonb_build_object('installment_id', v_id, 'amount', v_amount));
   end loop;
   if p_claimed_amount is not null and v_sum <> p_claimed_amount then raise exception 'items do not add up to the claimed amount' using errcode = '22023'; end if;
-  -- Serialises with movement_ingest on the same operation number (or amount for window claims): neither side
-  -- can commit without seeing the other. The open-claims report is the safety net for window matches.
-  perform pg_advisory_xact_lock(hashtextextended(coalesce('op:' || v_op, 'amt:' || round(p_claimed_amount,2)::text), 210));
+  -- Serialises with movement_ingest on the same operation number: neither side can commit without seeing the
+  -- other. Window claims (no operation number) take no lock: the open-claims report is their safety net.
+  if v_op is not null then perform pg_advisory_xact_lock(hashtextextended('op:' || v_op, 210)); end if;
   begin
     insert into public.movement_claims(claimed_by,collector_id,operation_number,claimed_amount,claimed_paid_at,sale_id,installments,request_id)
     values (v_actor,v_collector,v_op,p_claimed_amount,p_claimed_paid_at,p_sale_id,v_items,p_request_id) returning * into c;
@@ -506,7 +506,6 @@ begin
   if m.id is null then
     -- Same keys as movement_claim_submit (SAN-210): a claim and its movement cannot both commit unseen.
     if v_operation is not null then perform pg_advisory_xact_lock(hashtextextended('op:' || v_operation, 210)); end if;
-    perform pg_advisory_xact_lock(hashtextextended('amt:' || round(p_gross_amount,2)::text, 210));
     insert into public.received_movements(source,source_ref,gross_amount,currency,paid_at,paid_at_precision,direction,operation_number,receiving_account,provider_fee,net_amount,concept,verification,verified_at,method,collector_id,custody,created_by)
     values(p_source,p_source_ref,p_gross_amount,p_currency,p_paid_at,p_paid_at_precision,p_direction,v_operation,v_account,p_provider_fee,case when p_provider_fee is not null then p_gross_amount-p_provider_fee end,nullif(btrim(p_concept),''),p_verification,case when p_verification <> 'unverified' then now() end,p_method,p_collector_id,case when p_source = 'collector_cash' then 'collector' else 'bomberos' end,p_created_by)
     returning * into m;
