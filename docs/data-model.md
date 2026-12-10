@@ -1118,3 +1118,9 @@ with the same number.
   limit. The tighter ones (500 for rule changes and imports) stay in Zod and in the per-column CHECKs.
 - `bonds.internal_code`, `bonds.barcode` and `bond_numbers.barcode` take 200: manual entry is limited
   to 100 by Zod, but an import carries codes of up to 200 characters.
+
+## Received money (SAN-203)
+
+Received movements, their allocations and ingestion events follow [the received money design](received-money-design.md). An installment allocation identifies its payment plan as well as its sale, so composite foreign keys enforce the existing installment → plan → sale relationship. Payer account links and write RPCs are introduced in later stages. Source references are trimmed and limited to 1000 characters; receiving accounts to 200. Operation numbers are uppercase ASCII letters and digits. Ingestion payload hashes use lowercase hexadecimal SHA-256. Verification levels cannot decrease and reversal details cannot be erased.
+
+A movement with a positive remainder, no applied installment or proposed allocation, and at least one active return or not-applicable disposition is `partially_applied` and remains in the inbox. When dispositions fill the movement without applied installments or proposed allocations, the status is `returned` if any active disposition is a return; otherwise it is `not_applicable`.
