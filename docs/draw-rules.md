@@ -133,7 +133,7 @@ Possible results:
 - `src/lib/domain/draw-eligibility.ts` evaluates the four draw types from plain snapshots. It
   only counts `confirmed` payments and sums applications in integer cents.
 - Payments have a Buenos Aires calendar `payment_date`; movement payments also have `confirmed_at`, while legacy payments do not. Eligibility
-  therefore compares that date (not `created_at`) with the Buenos Aires calendar day containing
+  compares `coalesce(counts_from_date, payment_date)` (not `created_at`) with the Buenos Aires calendar day containing
   `payment_cutoff_at`; the cutoff day is inclusive.
 - Monthly eligibility covers every installment from 1 through the required number. Extraordinary
   and final eligibility require every plan installment to be fully covered; this treats a
@@ -218,10 +218,9 @@ Possible results:
   extraordinary require a nonempty, fully covered plan, including a full-payment plan's one
   installment. Reason precedence matches SAN-76: annulled, not sold, then payment coverage.
 - **Cutoff decision remains isolated:** `draw_payment_before_cutoff(status, payment_date, cutoff)`
-  is the sole predicate for qualifying payments. It compares `payment_date` with the Buenos Aires
+  is the sole predicate for qualifying payments. Callers pass `coalesce(counts_from_date, payment_date)`, which is compared with the Buenos Aires
   calendar day of the cutoff, inclusively, and checks status at generation time. A confirmed
-  payment on that day counts even if its confirmation occurred later. The product question about
-  confirmation-timestamp semantics remains open; payments currently have no such timestamp.
+  payment whose eligibility date falls on that day counts even if confirmed later.
 - Generation locks campaign FOR SHARE (except SAN-81 consolation, documented below),
   draw FOR UPDATE, then existing rosters in UUID order.
   Generation also requires the locked campaign to be draft/active (55000 for closing, closed
@@ -577,4 +576,6 @@ prizes that exclude from consolation`. Resolved means awarded, pending delivery,
   **SAN-77** payment cutoff remains inclusive Buenos Aires payment date rather than confirmation
   timestamp. SAN-117 does not change either. No new functional gap is known.
 
-Movement payments now have confirmed_at; legacy payments retain null. Draw cutoff behavior remains based on payment_date until the eligibility work is implemented.
+Movement payments have `confirmed_at`; legacy payments retain null. Confirmation time does not replace the eligibility date for draw cutoffs.
+
+Cash movement payments count from the later of the declared payment day and the Buenos Aires registration day; transfers count from the payment day. This prevents late cash registration from retroactively qualifying for a draw. Legacy payments without an eligibility date fall back to `payment_date`. Frozen rosters remain unchanged.

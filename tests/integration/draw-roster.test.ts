@@ -407,7 +407,7 @@ describe('transactional draw roster services with real users', () => {
 				const { data: payments, error } = await admin
 					.from('payments')
 					.select(
-						'id,status,payment_date,created_at,payment_installments(installment_id,amount_applied)'
+						'id,status,payment_date,counts_from_date,created_at,payment_installments(installment_id,amount_applied)'
 					)
 					.eq('sale_id', fixture.saleId ?? randomUUID())
 					.order('id')
@@ -430,6 +430,7 @@ describe('transactional draw roster services with real users', () => {
 					payments: (payments ?? []).map((p) => ({
 						status: p.status,
 						paymentDate: p.payment_date,
+						countsFromDate: p.counts_from_date,
 						createdAt: p.created_at,
 						applications: p.payment_installments.map((a) => ({
 							installmentNumber: fixture.installments.find((i) => i.id === a.installment_id)!
