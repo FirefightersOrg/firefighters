@@ -397,7 +397,7 @@ revoke all on function public.movement_set_payer(uuid,text,text,text,text,text),
 grant execute on function public.movement_set_payer(uuid,text,text,text,text,text), public.movement_payer_candidates(uuid),
   public.payer_link(uuid,uuid,text), public.payer_unlink(uuid,uuid,text,text), public.payer_purge(uuid,text,text) to authenticated;
 
--- Latest definition: 20270149 (+ payer data of the source).
+-- Latest definition: 20270154 (claim matcher) + payer data of the source.
 create or replace function public.movement_ingest(
   p_source text, p_source_ref text, p_gross_amount numeric, p_currency text,
   p_paid_at timestamptz, p_paid_at_precision text, p_direction text,
@@ -458,6 +458,7 @@ begin
   end if;
   if v_created then
     perform public.movement_identify_deterministic(m.id);
+    perform public.movement_claims_match_open(m.id, p_request_id);
     select * into m from public.received_movements where id = m.id;
   end if;
   update public.ingestion_events set movement_id = m.id, status = 'processed', processed_at = now() where id = e.id;
@@ -554,3 +555,50 @@ begin
 end $$;
 revoke all on function public.movement_confirm(uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.movement_confirm(uuid,text) to authenticated;
+
+-- S1-9 helper (20270154), extended with the second trigger of 5.2: the payer account is already linked in
+-- payer_account_buyers to a buyer of ANOTHER collector. The payer CUIL now comes from payer_accounts
+-- (the movement's account), falling back to the ingestion payload of S1-9. Callers only test for rows.
+create or replace function public.movement_claim_conflict_signals(p_movement_id uuid, p_collector_id uuid)
+returns table(signal text, buyer_id uuid, matched_by text)
+language plpgsql stable security definer set search_path = '' as $$
+declare v_cuil text; v_dni text; v_payer uuid;
+begin
+  select pa.id, pa.tax_id into v_payer, v_cuil from public.received_movements m
+    join public.payer_accounts pa on pa.id = m.payer_account_id and pa.status = 'active' where m.id = p_movement_id;
+  if v_cuil is null then
+    select public.normalize_identification(coalesce(e.payload->>'payer_cuil', e.payload->>'payer_cuit', e.payload->>'payer_tax_id'))
+      into v_cuil
+      from public.ingestion_events e
+      where e.movement_id = p_movement_id
+        and coalesce(e.payload->>'payer_cuil', e.payload->>'payer_cuit', e.payload->>'payer_tax_id') is not null
+      order by e.received_at, e.id limit 1;
+  end if;
+  if v_cuil is not null and v_cuil ~ '^[0-9]+$' then
+    v_dni := case when length(v_cuil) = 11 then substr(v_cuil, 3, 8) end;
+    return query
+      select 'payer_cuil_other_collector_buyer'::text, b.id,
+        case when public.normalize_identification(b.tax_id) = v_cuil then 'tax_id' else 'document_number' end
+      from public.buyers b
+      where (public.normalize_identification(b.tax_id) = v_cuil
+          or (v_dni is not null and (public.normalize_identification(b.document_number) = v_dni
+                                  or public.normalize_identification(b.tax_id) = v_dni)))
+        and exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
+                    and s.collector_id <> p_collector_id)
+        and not exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
+                    and s.collector_id = p_collector_id)
+      order by b.id;
+  end if;
+  if v_payer is not null then
+    return query
+      select 'payer_account_linked_other_collector'::text, l.buyer_id, 'payer_account_buyers'::text
+      from public.payer_account_buyers l
+      where l.payer_account_id = v_payer and l.status = 'active'
+        and exists (select 1 from public.sales s where s.buyer_id = l.buyer_id and s.status in ('active','pending')
+                    and s.collector_id <> p_collector_id)
+        and not exists (select 1 from public.sales s where s.buyer_id = l.buyer_id and s.status in ('active','pending')
+                    and s.collector_id = p_collector_id)
+      order by l.buyer_id;
+  end if;
+end $$;
+revoke all on function public.movement_claim_conflict_signals(uuid, uuid) from public, anon, authenticated, service_role;
