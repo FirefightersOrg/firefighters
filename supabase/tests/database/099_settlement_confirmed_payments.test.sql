@@ -1,5 +1,5 @@
 begin;
-select plan(70);
+select plan(72);
 insert into auth.users(id,email) select ('a2080000-0000-0000-0000-00000000000'||n)::uuid,'san208-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2080000-0000-0000-0000-00000000000'||n)::uuid,('a2080000-0000-0000-0000-00000000000'||n)::uuid,'SAN208','san208-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2080000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -56,6 +56,13 @@ select ok((select p.rendered_at=s.closed_at from public.payments p join public.s
 select is((select amount from public.collector_ledger_entries where campaign_id=pg_temp.id('c') and settlement_id=pg_temp.id('settlement') and entry_type='commission_generated'),10::numeric,'close generates commission on confirmed gross');
 select is((select amount from public.collector_ledger_entries where campaign_id=pg_temp.id('c') and settlement_id=pg_temp.id('settlement') and entry_type='transfer_received_by_firefighters'),100::numeric,'close records confirmed transfer');
 select is((select count(*) from public.audit_log where request_id='208-detach' and action='settlement.detach_payment'),1::bigint,'one detach audit');
+-- A closed settlement keeps the historical totals: its commission is already in the ledger and must not count twice.
+select pg_temp.act(2);
+set local role authenticated;
+select is((select total_amount from public.settlement_totals(pg_temp.id('settlement'))),0::numeric,'closed settlement has no live amounts');
+select is((select collector_credit_balance from public.settlement_totals(pg_temp.id('settlement'))),
+  public.collector_ledger_balance(pg_temp.id('c'),pg_temp.id('collector')),'closed settlement balance is the ledger balance (no double count)');
+reset role;
 
 -- One cash receipt covering two sales must move as a unit.
 insert into ids select k,gen_random_uuid() from unnest(array['cash','b3','s3','p3','i4']) k;

@@ -8,15 +8,20 @@ AS $function$
 declare
   v_collector_id uuid;
   v_campaign_id uuid;
+  v_open boolean;
 begin
-  select collector_id, campaign_id into v_collector_id, v_campaign_id from public.settlements where id = p_settlement_id;
+  select collector_id, campaign_id, status = 'open' into v_collector_id, v_campaign_id, v_open from public.settlements where id = p_settlement_id;
   if v_collector_id is null
     or not (public.settlement_can_read() or public.payment_settlement_is_own_collector(v_collector_id)) then
     raise exception 'permission denied: settlement.view is required' using errcode = 'insufficient_privilege';
   end if;
   return query
   with payments as (
-    select * from public.payments where settlement_id = p_settlement_id and status in ('pending_in_settlement', 'confirmed')
+    -- Attached confirmed (movement) payments count only while the settlement is open. Once it is closed every
+    -- payment is confirmed and its commission is already in the ledger, so a closed settlement keeps the
+    -- historical result (no live amounts, balance = ledger) instead of counting its commission twice.
+    select * from public.payments where settlement_id = p_settlement_id
+      and (status = 'pending_in_settlement' or (status = 'confirmed' and v_open))
   ), applications as (
     select p.*, pi.installment_id, pi.amount_applied, i.installment_number, i.amount installment_amount,
       s.payment_mode, pp.installment_count
