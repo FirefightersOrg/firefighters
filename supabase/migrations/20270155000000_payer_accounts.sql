@@ -140,13 +140,13 @@ language sql stable security definer set search_path = '' as $$
   p as (select pa.* from public.payer_accounts pa join m on pa.id = m.payer_account_id where pa.status = 'active'),
   sig as (
     select b.id as buyer_id, 'tax_id'::text as signal, 100 as pts, 0 as cnt
-      from public.buyers b, p where p.tax_id is not null and public.normalize_identification(b.tax_id) = p.tax_id
+      from public.buyers b, p where p.tax_id is not null and b.tax_id = p.tax_id
     union all
     -- Personal CUIL prefixes only (dni_from_tax_id), leading zeros stripped on both sides (7 digit DNIs).
     select b.id, 'document_number', 40, 0
       from public.buyers b, p where p.dni_from_tax_id is not null
-        and (nullif(ltrim(public.normalize_identification(b.document_number),'0'),'') = nullif(ltrim(p.dni_from_tax_id,'0'),'')
-          or nullif(ltrim(public.normalize_identification(b.tax_id),'0'),'') = nullif(ltrim(p.dni_from_tax_id,'0'),''))
+        and (b.document_number = any(array[nullif(ltrim(p.dni_from_tax_id,'0'),''), p.dni_from_tax_id])
+          or b.tax_id = any(array[nullif(ltrim(p.dni_from_tax_id,'0'),''), p.dni_from_tax_id]))
     union all
     select l.buyer_id, 'known_link', 60 + least(l.confirmed_count, 20), l.confirmed_count
       from public.payer_account_buyers l, p where l.payer_account_id = p.id and l.status = 'active'
@@ -418,7 +418,7 @@ revoke all on function public.movement_set_payer(uuid,text,text,text,text,text),
 grant execute on function public.movement_set_payer(uuid,text,text,text,text,text), public.movement_payer_candidates(uuid),
   public.payer_link(uuid,uuid,text), public.payer_unlink(uuid,uuid,text,text), public.payer_purge(uuid,text,text) to authenticated;
 
--- Latest definition: 20270154 (claim matcher, event linked before matching) + payer data of the source.
+-- Latest definition: 20270154 (claim matcher, advisory locks, event linked before matching) + payer data of the source.
 create or replace function public.movement_ingest(
   p_source text, p_source_ref text, p_gross_amount numeric, p_currency text,
   p_paid_at timestamptz, p_paid_at_precision text, p_direction text,
@@ -456,6 +456,9 @@ begin
     select * into m from public.received_movements where receiving_account = v_account and operation_number = v_operation and direction = 'in' for update;
   end if;
   if m.id is null then
+    -- Same keys as movement_claim_submit (SAN-210): a claim and its movement cannot both commit unseen.
+    if v_operation is not null then perform pg_advisory_xact_lock(hashtextextended('op:' || v_operation, 210)); end if;
+    perform pg_advisory_xact_lock(hashtextextended('amt:' || round(p_gross_amount,2)::text, 210));
     insert into public.received_movements(source,source_ref,gross_amount,currency,paid_at,paid_at_precision,direction,operation_number,receiving_account,provider_fee,net_amount,concept,verification,verified_at,method,collector_id,custody,created_by)
     values(p_source,p_source_ref,p_gross_amount,p_currency,p_paid_at,p_paid_at_precision,p_direction,v_operation,v_account,p_provider_fee,case when p_provider_fee is not null then p_gross_amount-p_provider_fee end,nullif(btrim(p_concept),''),p_verification,case when p_verification <> 'unverified' then now() end,p_method,p_collector_id,case when p_source = 'collector_cash' then 'collector' else 'bomberos' end,p_created_by)
     returning * into m;
@@ -605,14 +608,15 @@ begin
       order by e.received_at, e.id limit 1;
   end if;
   if v_cuil is not null and v_cuil ~ '^[0-9]+$' then
+    -- Same rule as S1-9 (20270154): personal prefixes, zero-stripped DNI, buyers stored normalised.
     v_dni := case when v_cuil ~ '^(20|23|24|27)[0-9]{9}$' then nullif(ltrim(substr(v_cuil, 3, 8),'0'),'') end;
     return query
       select 'payer_cuil_other_collector_buyer'::text, b.id,
-        case when public.normalize_identification(b.tax_id) = v_cuil then 'tax_id' else 'document_number' end
+        case when b.tax_id = v_cuil then 'tax_id' else 'document_number' end
       from public.buyers b
-      where (public.normalize_identification(b.tax_id) = v_cuil
-          or (v_dni is not null and (nullif(ltrim(public.normalize_identification(b.document_number),'0'),'') = v_dni
-                                  or nullif(ltrim(public.normalize_identification(b.tax_id),'0'),'') = v_dni)))
+      where (b.tax_id = v_cuil
+          or (v_dni is not null and (b.document_number = any(array[v_dni, lpad(v_dni, 8, '0')])
+                                  or b.tax_id = any(array[v_dni, lpad(v_dni, 8, '0')]))))
         and exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
                     and s.collector_id <> p_collector_id)
         and not exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
