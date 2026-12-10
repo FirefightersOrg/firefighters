@@ -379,3 +379,5 @@ Rules:
   `prize_delivery_reversals` with its original timestamp, actor, notes and full
   award snapshot, plus reversal timestamp/actor/reason. Redelivery starts a new
   current delivery without overwriting history; repeated reversal fails with 55000.
+
+A received movement in `identified` or `partially_applied` may be manually confirmed when it has proposed installment allocations and does not need review. Its proposed installment allocations become applied, and its status is recomputed as `confirmed` or `partially_applied` according to the remaining balance.
