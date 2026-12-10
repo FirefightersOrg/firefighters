@@ -459,6 +459,17 @@ Rules (SAN-58, `20261205000000_sales.sql`):
   Phase 10). Readers: `bond.view`, `sale.create`, `sale.correct`, and a collector's own login for
   its sales.
 
+### movement_claims (SAN-210)
+
+A collector's typed claim of a transfer ("operation N, or amount X at date/time T, pays installments I..J of sale S"). Design: `docs/received-money-design.md` 3.3, 5.2, 5.9.
+
+- `collector_id` comes from the session; `sale_id` must be an own sale. `operation_number` is normalised like the movement's; without it `claimed_amount` and `claimed_paid_at` are required. `installments` is a jsonb array of `{installment_id, amount}`.
+- `status`: `open`, `matched`, `conflict`, `withdrawn`, `expired`. `match_kind`: `operation_number` (strong, allocation method `collector_claim`) or `amount_window` (weak, `collector_claim_window`). `match_note` records what the matcher did (`proposed`, `needs_review`, `already_allocated`, `no_allocation`, `not_applicable`, `conflict`). `ambiguous` marks a claim that stays open with several candidates, or a second claim of the same collector on the same movement.
+- Unique: `(claimed_by, request_id)`; one active claim per `(collector_id, operation_number)` and per `(movement_id, collector_id)`.
+- Never deleted; facts immutable; closed claims (`withdrawn`, `expired`) cannot change. Read with `movement.view` only; all writes go through audited SECURITY DEFINER functions (`movement_claim_submit`, `movement_claim_rematch`, `movement_claim_withdraw`, `movement_claim_expire`, `movement_claim_resolve`) and the matcher run by `movement_ingest`.
+- `needs_review` for a weak match comes from `movement_claim_conflict_signals(movement_id, collector_id)` (the single place of the rule; S1-11 extends it with the `payer_account_buyers` check). Collectors never see payer data; a `conflict` claim is shown to them as `in_review`.
+- Matching window: 24 hours (constant `movement_claim_window()` until the settings ticket S1-16). Expiry is manual in Stage 1.
+
 ### payments
 
 SAN-204 adds nullable `received_movement_id` (restricted FK), `paid_at`, `confirmed_at` and `confirmed_by` (both set together), `rendered_at`, and `counts_from_date`; `counts_from_date_overridden` defaults to false. The Buenos Aires date of `paid_at`, when present, must equal `payment_date`. A partial unique index allows only one non-annulled, non-adjusted payment per movement and sale. Drafts require no settlement; other statuses require a settlement, an annulment, or a movement.

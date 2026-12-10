@@ -485,12 +485,13 @@ begin
       review_reason = case when v_conflict then coalesce(m.review_reason,'Conflicting amount or Buenos Aires payment date') else m.review_reason end
     where id = m.id returning * into m;
   end if;
+  -- The event must point at the movement BEFORE the claim matcher runs: the conflict signals read the payer from it.
+  update public.ingestion_events set movement_id = m.id, status = 'processed', processed_at = now() where id = e.id;
   if v_created then
     perform public.movement_identify_deterministic(m.id);
     perform public.movement_claims_match_open(m.id, p_request_id);
     select * into m from public.received_movements where id = m.id;
   end if;
-  update public.ingestion_events set movement_id = m.id, status = 'processed', processed_at = now() where id = e.id;
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,request_id)
   values(p_created_by,case when v_created then 'movement.create' else 'movement.corroborate' end,'received_movement',m.id::text,case when v_created then null else to_jsonb(old_m) end,case when v_created then to_jsonb(m) || jsonb_build_object('allocations', (select coalesce(jsonb_agg(to_jsonb(a) order by a.id),'[]'::jsonb) from public.movement_allocations a where a.movement_id=m.id)) else to_jsonb(m) end,p_request_id);
   return jsonb_build_object('movement_id',m.id,'event_id',e.id,'created',v_created,'replay',false,'needs_review',m.needs_review);
