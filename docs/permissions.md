@@ -91,6 +91,31 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 | `settlement.close`          | Close settlements.                                   |
 | `settlement.correct`        | Correct closed settlements through adjustments.      |
 
+### Received movements
+
+| Permission                           | Description                                                    |
+| ------------------------------------ | -------------------------------------------------------------- |
+| `movement.view`                      | See the received-money inbox and movements (no payer data).    |
+| `movement.create`                    | Enter a received movement manually.                            |
+| `movement.identify`                  | Allocate, release, resolve conflicts and claims.               |
+| `movement.confirm`                   | Confirm identified movements into payments.                    |
+| `movement.reject`                    | Return and not-applicable dispositions; reject declared cash.  |
+| `movement.revert`                    | Revert a movement (reversal or chargeback).                    |
+| `movement.claim_own`                 | Collector claims a transfer for an own sale.                   |
+| `movement.view_own`                  | Collector sees own cash in custody, claims and statuses.       |
+| `movement.override_eligibility_date` | Override a cash payment's draw eligibility date with a reason. |
+| `movement.settings`                  | Thresholds and windows of the received-money flow.             |
+| `ingestion.view`                     | See raw ingestion events and verification results.             |
+
+### Payers
+
+| Permission     | Description                                       |
+| -------------- | ------------------------------------------------- |
+| `payer.view`   | See third-party payer data and payer-buyer links. |
+| `payer.manage` | Link, unlink and purge payer accounts.            |
+
+SAN-202 defines these catalog grants for the received-money flow; see [the received-money design](received-money-design.md) (PR #225).
+
 ### Commissions
 
 | Permission               | Description                             |
@@ -129,58 +154,71 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 
 ## Initial suggested matrix
 
-| Permission                  | admin | operator | treasurer | collector | read-only |
-| --------------------------- | ----: | -------: | --------: | --------: | --------: |
-| `campaign.view`             |   yes |      yes |       yes |       yes |       yes |
-| `campaign.create`           |   yes |       no |        no |        no |        no |
-| `campaign.update_rules`     |   yes |       no |        no |        no |        no |
-| `bond.view`                 |   yes |      yes |       yes |        no |       yes |
-| `bond.create`               |   yes |      yes |        no |        no |        no |
-| `bond.import`               |   yes |      yes |        no |        no |        no |
-| `bond.scan`                 |   yes |      yes |        no |        no |        no |
-| `bond.assign`               |   yes |      yes |        no |        no |        no |
-| `bond.return`               |   yes |      yes |        no |        no |        no |
-| `buyer.view`                |   yes |      yes |       yes |        no |       yes |
-| `buyer.manage`              |   yes |      yes |        no |        no |        no |
-| `collector.view`            |   yes |      yes |       yes |        no |       yes |
-| `collector.manage`          |   yes |       no |        no |        no |        no |
-| `collector.ledger.view`     |   yes |       no |       yes |        no |        no |
-| `sale.view`                 |   yes |      yes |       yes |        no |        no |
-| `sale.create`               |   yes |      yes |        no |        no |        no |
-| `sale.mark_uncollectible`   |   yes |       no |       yes |        no |        no |
-| `sale.revert_uncollectible` |   yes |       no |        no |        no |        no |
-| `payment.view`              |   yes |      yes |       yes |        no |        no |
-| `payment.create`            |   yes |      yes |       yes |    future |        no |
-| `payment.annul`             |   yes |       no |       yes |        no |        no |
-| `settlement.view`           |   yes |      yes |       yes |        no |        no |
-| `settlement.create`         |   yes |      yes |       yes |        no |        no |
-| `settlement.update_open`    |   yes |      yes |        no |        no |        no |
-| `settlement.close`          |   yes |       no |       yes |        no |        no |
-| `settlement.correct`        |   yes |       no |       yes |        no |        no |
-| `commission.view`           |   yes |       no |       yes |        no |       yes |
-| `commission.rule_manage`    |   yes |       no |        no |        no |        no |
-| `commission.adjust`         |   yes |       no |       yes |        no |        no |
-| `draw.view`                 |   yes |      yes |       yes |        no |        no |
-| `draw.annul`                |   yes |       no |        no |        no |        no |
-| `draw.complete`             |   yes |       no |        no |        no |        no |
-| `draw.freeze_roster`        |   yes |       no |       yes |        no |        no |
-| `draw.load_winner`          |   yes |      yes |       yes |        no |        no |
-| `prize.annul`               |   yes |       no |        no |        no |        no |
-| `prize.reverse_delivery`    |   yes |       no |        no |        no |        no |
-| `report.view_operational`   |   yes |      yes |       yes |        no |       yes |
-| `report.view_financial`     |   yes |       no |       yes |        no |       yes |
-| `report.export`             |   yes |      yes |       yes |        no |       yes |
-| `audit.view`                |   yes |       no |       yes |        no |        no |
-| `user.manage`               |   yes |       no |        no |        no |        no |
-| `bond.view_own`             |   yes |       no |        no |       yes |        no |
-| `sale.view_own`             |   yes |       no |        no |       yes |        no |
-| `collector.ledger.view_own` |   yes |       no |        no |       yes |        no |
-| `payment.create_own`        |   yes |       no |        no |       yes |        no |
-| `sale.create_own`           |   yes |       no |        no |       yes |        no |
+| Permission                           | admin | operator | treasurer | collector | read-only |
+| ------------------------------------ | ----: | -------: | --------: | --------: | --------: |
+| `campaign.view`                      |   yes |      yes |       yes |       yes |       yes |
+| `campaign.create`                    |   yes |       no |        no |        no |        no |
+| `campaign.update_rules`              |   yes |       no |        no |        no |        no |
+| `bond.view`                          |   yes |      yes |       yes |        no |       yes |
+| `bond.create`                        |   yes |      yes |        no |        no |        no |
+| `bond.import`                        |   yes |      yes |        no |        no |        no |
+| `bond.scan`                          |   yes |      yes |        no |        no |        no |
+| `bond.assign`                        |   yes |      yes |        no |        no |        no |
+| `bond.return`                        |   yes |      yes |        no |        no |        no |
+| `buyer.view`                         |   yes |      yes |       yes |        no |       yes |
+| `buyer.manage`                       |   yes |      yes |        no |        no |        no |
+| `collector.view`                     |   yes |      yes |       yes |        no |       yes |
+| `collector.manage`                   |   yes |       no |        no |        no |        no |
+| `collector.ledger.view`              |   yes |       no |       yes |        no |        no |
+| `sale.view`                          |   yes |      yes |       yes |        no |        no |
+| `sale.create`                        |   yes |      yes |        no |        no |        no |
+| `sale.mark_uncollectible`            |   yes |       no |       yes |        no |        no |
+| `sale.revert_uncollectible`          |   yes |       no |        no |        no |        no |
+| `payment.view`                       |   yes |      yes |       yes |        no |        no |
+| `payment.create`                     |   yes |      yes |       yes |    future |        no |
+| `payment.annul`                      |   yes |       no |       yes |        no |        no |
+| `settlement.view`                    |   yes |      yes |       yes |        no |        no |
+| `settlement.create`                  |   yes |      yes |       yes |        no |        no |
+| `settlement.update_open`             |   yes |      yes |        no |        no |        no |
+| `settlement.close`                   |   yes |       no |       yes |        no |        no |
+| `settlement.correct`                 |   yes |       no |       yes |        no |        no |
+| `commission.view`                    |   yes |       no |       yes |        no |       yes |
+| `commission.rule_manage`             |   yes |       no |        no |        no |        no |
+| `commission.adjust`                  |   yes |       no |       yes |        no |        no |
+| `draw.view`                          |   yes |      yes |       yes |        no |        no |
+| `draw.annul`                         |   yes |       no |        no |        no |        no |
+| `draw.complete`                      |   yes |       no |        no |        no |        no |
+| `draw.freeze_roster`                 |   yes |       no |       yes |        no |        no |
+| `draw.load_winner`                   |   yes |      yes |       yes |        no |        no |
+| `prize.annul`                        |   yes |       no |        no |        no |        no |
+| `prize.reverse_delivery`             |   yes |       no |        no |        no |        no |
+| `report.view_operational`            |   yes |      yes |       yes |        no |       yes |
+| `report.view_financial`              |   yes |       no |       yes |        no |       yes |
+| `report.export`                      |   yes |      yes |       yes |        no |       yes |
+| `audit.view`                         |   yes |       no |       yes |        no |        no |
+| `user.manage`                        |   yes |       no |        no |        no |        no |
+| `movement.view`                      |   yes |      yes |       yes |        no |        no |
+| `movement.create`                    |   yes |      yes |       yes |        no |        no |
+| `movement.identify`                  |   yes |      yes |       yes |        no |        no |
+| `movement.confirm`                   |   yes |      yes |       yes |        no |        no |
+| `movement.reject`                    |   yes |       no |       yes |        no |        no |
+| `movement.revert`                    |   yes |       no |       yes |        no |        no |
+| `movement.claim_own`                 |   yes |       no |        no |       yes |        no |
+| `movement.view_own`                  |   yes |       no |        no |       yes |        no |
+| `movement.override_eligibility_date` |   yes |       no |       yes |        no |        no |
+| `movement.settings`                  |   yes |       no |        no |        no |        no |
+| `payer.view`                         |   yes |       no |       yes |        no |        no |
+| `payer.manage`                       |   yes |       no |       yes |        no |        no |
+| `ingestion.view`                     |   yes |       no |        no |        no |        no |
+| `bond.view_own`                      |   yes |       no |        no |       yes |        no |
+| `sale.view_own`                      |   yes |       no |        no |       yes |        no |
+| `collector.ledger.view_own`          |   yes |       no |        no |       yes |        no |
+| `payment.create_own`                 |   yes |       no |        no |       yes |        no |
+| `sale.create_own`                    |   yes |       no |        no |       yes |        no |
 
 ### Action implies view (SAN-93)
 
-A role that holds an action permission on a domain also holds that domain's `<domain>.view` permission, when that permission exists. The domain is the code without its last segment (`buyer.manage` -> `buyer`, `collector.ledger.adjust` -> `collector.ledger`). Codes whose last segment is `view` or `view_*` are views, not actions.
+A role that holds an action permission on a domain also holds that domain's `<domain>.view` permission, when that permission exists. The domain is the code without its last segment (`buyer.manage` -> `buyer`, `collector.ledger.adjust` -> `collector.ledger`). Codes whose last segment is `view` or `view_*` are views, not actions. Own-scope codes ending in `_own`, including `movement.claim_own` and `movement.view_own`, are exempt from the action-implies-view rule.
 
 `20261201000000_role_matching_view_permissions.sql` creates `sale.view`, `payment.view` and `settlement.view` (so the rule now applies to every domain) and adds these grants:
 

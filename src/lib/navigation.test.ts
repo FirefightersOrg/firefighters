@@ -91,6 +91,8 @@ const ROLES: Record<string, string[]> = {
 		'bond.view_own',
 		'campaign.view',
 		'collector.ledger.view_own',
+		'movement.claim_own',
+		'movement.view_own',
 		'payment.create_own',
 		'sale.create_own',
 		'sale.view_own'

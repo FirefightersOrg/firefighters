@@ -328,10 +328,10 @@ describe('request-scoped checks (hasPermissionIn / requirePermissionIn)', () => 
 });
 
 describe('canonical permission codes', () => {
-	it('defines exactly 58 unique permission codes', () => {
-		expect(PERMISSIONS.length).toBe(58);
+	it('defines exactly 71 unique permission codes', () => {
+		expect(PERMISSIONS.length).toBe(71);
 		const unique = new Set(PERMISSIONS);
-		expect(unique.size).toBe(58);
+		expect(unique.size).toBe(71);
 	});
 
 	it('includes core administrative and operational permissions', () => {
@@ -358,7 +358,7 @@ describe('canonical permission codes', () => {
 			.sort()) {
 			const sql = readFileSync(`${migrationsDir}${file}`, 'utf8');
 			const inserts = sql.matchAll(
-				/insert\s+into\s+public\.permissions\s*\(\s*code\b[^)]*\)\s*values([\s\S]*?);/gi
+				/insert\s+into\s+public\.permissions\s*\(\s*code\b[^)]*\)\s*values((?:'(?:(?:'')|[^'])*'|[^';])*);/gi
 			);
 			for (const [, values] of inserts) {
 				for (const [, code] of values.matchAll(/\(\s*'([^']+)'/g)) {

@@ -1,5 +1,5 @@
 /**
- * Canonical list of all 55 granular permission codes defined in docs/permissions.md
+ * Canonical list of all 71 granular permission codes defined in docs/permissions.md
  * and seeded in the database.
  */
 export const PERMISSIONS = [
@@ -35,6 +35,19 @@ export const PERMISSIONS = [
 	'payment.create',
 	'payment.annul',
 	'payment.create_own',
+	'movement.view',
+	'movement.create',
+	'movement.identify',
+	'movement.confirm',
+	'movement.reject',
+	'movement.revert',
+	'movement.claim_own',
+	'movement.view_own',
+	'movement.override_eligibility_date',
+	'movement.settings',
+	'payer.view',
+	'payer.manage',
+	'ingestion.view',
 	'settlement.view',
 	'settlement.create',
 	'settlement.update_open',
