@@ -354,3 +354,5 @@ uses the bond list's single-match redirect; other results open their record thro
 ### Movement ingestion (SAN-205)
 
 `movement_create_manual` is executable by authenticated users and requires `movement.create`. `movement_ingest` is executable only by `service_role`; manual entry invokes it through the permission-checked RPC. Neither function grants direct table writes.
+
+SAN-206 RPCs: `movement_allocate`, `movement_allocation_release` and `movement_review_clear` require `movement.identify`; `movement_dispose` requires `movement.reject`. The deterministic identification helper is internal and has no API grant.
