@@ -102,7 +102,7 @@ begin
     pg_temp.v('set2'), 'race63-close-2'));
   return next ok(pg_temp.waits_for_lock(pg_temp.v('pid_a')::int), 'race 2: close waits for an uncommitted remove');
   perform pg_temp.exec('race_b', 'commit');
-  return next is(pg_temp.async_result('race_a'), 'settlement has no pending payments',
+  return next is(pg_temp.async_result('race_a'), 'settlement has no attached payments',
     'race 2: close fails cleanly (no deadlock) once the remove commits');
   return next is(pg_temp.fetch('race_setup', format('select status from public.settlements where id = %L', pg_temp.v('set2'))),
     'open', 'race 2: the settlement stays open');

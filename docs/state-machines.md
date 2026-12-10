@@ -381,3 +381,5 @@ Rules:
   current delivery without overwriting history; repeated reversal fails with 55000.
 
 A received movement in `identified` or `partially_applied` may be manually confirmed when it has proposed installment allocations and does not need review. Its proposed installment allocations become applied, and its status is recomputed as `confirmed` or `partially_applied` according to the remaining balance.
+
+A settlement may close when it has at least one attached pending or confirmed payment. Closing confirms pending payments and records the close timestamp as `rendered_at` on every live attached payment. Confirmed movement payments may be attached to an open settlement or detached from it with a reason; detaching cash operates on all payments of that movement in the settlement.
