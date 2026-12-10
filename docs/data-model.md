@@ -461,6 +461,10 @@ Rules (SAN-58, `20261205000000_sales.sql`):
 
 ### payments
 
+SAN-204 adds nullable `received_movement_id` (restricted FK), `paid_at`, `confirmed_at` and `confirmed_by` (both set together), `rendered_at`, and `counts_from_date`; `counts_from_date_overridden` defaults to false. The Buenos Aires date of `paid_at`, when present, must equal `payment_date`. A partial unique index allows only one non-annulled, non-adjusted payment per movement and sale. Drafts require no settlement; other statuses require a settlement, an annulment, or a movement.
+
+The transaction-local `app.movement_confirm = on` permits a confirmed movement payment without settlement and its installment applications; `app.eligibility_override = on` permits eligibility fields to change. Proposed allocations of other movements reserve installment balance. Movement facts are immutable once set; rendering can be recorded once. A confirmed movement payment can be attached to an open settlement of its collector, detached while open, and attached again; direct reassignment is forbidden. Conservatively, attachment and detachment cannot simultaneously change status. Existing correction replacements must preserve movement and confirmation facts; support for correcting movement payments remains subsequent work.
+
 Recorded payments.
 
 Suggested fields:

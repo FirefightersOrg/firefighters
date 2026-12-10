@@ -132,7 +132,7 @@ Possible results:
 
 - `src/lib/domain/draw-eligibility.ts` evaluates the four draw types from plain snapshots. It
   only counts `confirmed` payments and sums applications in integer cents.
-- Payments have a Buenos Aires calendar `payment_date` but no confirmation timestamp. Eligibility
+- Payments have a Buenos Aires calendar `payment_date`; movement payments also have `confirmed_at`, while legacy payments do not. Eligibility
   therefore compares that date (not `created_at`) with the Buenos Aires calendar day containing
   `payment_cutoff_at`; the cutoff day is inclusive.
 - Monthly eligibility covers every installment from 1 through the required number. Extraordinary
@@ -457,8 +457,8 @@ prizes that exclude from consolation`. Resolved means awarded, pending delivery,
 - **SAN-125 decision (supersedes SAN-81's pending question):** delivered prizes
   cannot be annulled; mistaken delivery uses a separate audited reversal.
 - **SAN-77 (inherited product question):** payment cutoff remains the inclusive
-  Buenos Aires `payment_date`, not confirmation time, because payments have no
-  confirmation timestamp. This task neither invents that timestamp nor changes
+  Buenos Aires `payment_date`, not confirmation time, although legacy payments have no
+  confirmation timestamp. That work did not change
   cutoff semantics.
 - **SAN-81 scope:** no routes/UI, winner override, or automatic draw completion
   is included; the task is SQL and services. Correction replacement is explicit,
@@ -544,7 +544,7 @@ prizes that exclude from consolation`. Resolved means awarded, pending delivery,
   preserves failed input, and uses a required reason textarea without native maxlength.
 - Known inherited gaps: **SAN-117** extraordinary-number release on draw annulment;
   **SAN-77** payment cutoff is inclusive Buenos Aires payment date, not a missing
-  confirmation timestamp. The former **SAN-81** delivered-annulment product gap
+  confirmation timestamp for legacy payments. The former **SAN-81** delivered-annulment product gap
   is resolved by **SAN-125**, not silently waived.
 
 ## Implemented in SAN-117
@@ -576,3 +576,5 @@ prizes that exclude from consolation`. Resolved means awarded, pending delivery,
 - Known inherited gaps: **SAN-81** delivered-prize annulment awaits a product decision;
   **SAN-77** payment cutoff remains inclusive Buenos Aires payment date rather than confirmation
   timestamp. SAN-117 does not change either. No new functional gap is known.
+
+Movement payments now have confirmed_at; legacy payments retain null. Draw cutoff behavior remains based on payment_date until the eligibility work is implemented.
