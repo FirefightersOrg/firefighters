@@ -93,9 +93,10 @@ export interface DrawEligibilityPaymentApplicationSnapshot {
 
 export interface DrawEligibilityPaymentSnapshot {
 	status: 'draft' | 'pending_in_settlement' | 'confirmed' | 'annulled' | 'adjusted';
-	/** Buenos Aires calendar date (`YYYY-MM-DD`); this, not `createdAt`, determines the cutoff. */
+	/** Buenos Aires calendar date (`YYYY-MM-DD`), used when the eligibility date is absent. */
 	paymentDate: string;
-	/** Audit timestamp only. Confirmation time is not currently stored on payments. */
+	countsFromDate?: string | null;
+	/** Audit timestamp only; it does not determine eligibility. */
 	createdAt: string;
 	applications: readonly DrawEligibilityPaymentApplicationSnapshot[];
 }
@@ -126,8 +127,8 @@ export type DrawEligibilityResult =
 const ARGENTINA_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 /**
- * Payments store a Buenos Aires calendar date but no confirmation timestamp. Therefore the
- * business cutoff compares `paymentDate` with the cutoff's calendar day in Buenos Aires,
+ * Payments store a Buenos Aires calendar eligibility date. The
+ * business cutoff compares `countsFromDate ?? paymentDate` with the cutoff's calendar day in Buenos Aires,
  * inclusively. `createdAt` is deliberately irrelevant.
  */
 function cutoffDayInBuenosAires(paymentCutoffAt: string): string {
@@ -176,7 +177,11 @@ function coveredInstallments(
 	}
 
 	for (const payment of input.payments) {
-		if (payment.status !== 'confirmed' || payment.paymentDate > cutoffDay) continue;
+		if (
+			payment.status !== 'confirmed' ||
+			(payment.countsFromDate ?? payment.paymentDate) > cutoffDay
+		)
+			continue;
 		for (const application of payment.applications) {
 			const installment = coverage.get(application.installmentNumber);
 			if (!installment) continue;

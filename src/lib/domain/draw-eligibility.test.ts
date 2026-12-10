@@ -96,6 +96,16 @@ describe('evaluateDrawEligibility', () => {
 		expect(evaluateDrawEligibility(atMidnight)).toEqual({ eligible: true });
 	});
 
+	it.each([
+		['2026-12-01', false],
+		['2026-11-30', true],
+		[null, true]
+	])('uses eligibility date %s with legacy fallback', (countsFromDate, eligible) => {
+		const input = eligibilityInput('monthly');
+		input.payments = input.payments.map((payment) => ({ ...payment, countsFromDate }));
+		expect(evaluateDrawEligibility(input).eligible).toBe(eligible);
+	});
+
 	it('does not use createdAt as the payment cutoff timestamp', () => {
 		const input = eligibilityInput('monthly');
 		input.payments = input.payments.map((payment) => ({
