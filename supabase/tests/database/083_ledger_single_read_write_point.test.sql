@@ -122,7 +122,7 @@ select is((select balance::numeric from public.report_collector_accounts(pg_temp
 select is((select credit_total::numeric - debit_total::numeric from public.report_collector_accounts(pg_temp.id('campaign'), pg_temp.id('collector'))),
   (select balance from expected), 'report_collector_accounts credit_total - debit_total = the oracle');
 select is((select collector_credit_balance from public.settlement_totals(pg_temp.id('settlement'))),
-  (select balance from expected), 'settlement_totals.collector_credit_balance (no pending payments) = the oracle');
+  (select balance from expected) + (select commission_amount - commission_paid_amount from public.settlement_totals(pg_temp.id('settlement'))), 'settlement_totals includes confirmed payments');
 select is((select collector_credit_balance from public.settlement_totals(pg_temp.id('settlement2'))),
   (select balance from expected) + (select commission_amount - commission_paid_amount from public.settlement_totals(pg_temp.id('settlement2'))),
   'settlement_totals of an open settlement = the oracle + generated - paid');

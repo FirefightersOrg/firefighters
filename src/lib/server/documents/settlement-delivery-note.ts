@@ -1,5 +1,5 @@
 import { env } from '$env/dynamic/public';
-import { formatDateTime, formatMoney, formatPaddedNumber } from '$lib/format';
+import { formatDate, formatDateTime, formatMoney, formatPaddedNumber } from '$lib/format';
 import { formatCampaignNumber } from '$lib/domain/numbering';
 import { campaignNumberingConfig } from '$lib/domain/campaigns';
 import type { Campaign } from '$lib/domain/campaigns';
@@ -10,6 +10,9 @@ export interface SettlementPrintPayment {
 	installments: string;
 	method: string;
 	amount: string;
+	operationNumber?: string | null;
+	paidAt?: string | null;
+	renderedAt?: string | null;
 }
 export interface SettlementPrintSource {
 	settlementNumber: number;
@@ -76,6 +79,8 @@ export function buildPrintableSettlementDeliveryNote(
 						: number
 				)
 				.join(', '),
+			paidAt: payment.paidAt ? formatDate(payment.paidAt) : null,
+			renderedAt: payment.renderedAt ? formatDate(payment.renderedAt) : null,
 			amount: money(payment.amount)
 		}))
 	};

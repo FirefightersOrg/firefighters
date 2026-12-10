@@ -75,12 +75,11 @@ Must include:
 - New settlement closes store the resulting collector balance atomically and non-open notes
   show that immutable closing snapshot, never the later live ledger balance. Historical
   settlements without a snapshot show `—` and identify that the balance was not recorded.
-- The payment query is not paginated and inherits PostgREST's default 1000-row
-  cap. Notes above that size may omit rows even though snapshot totals are intact.
+- Payment rows and operation numbers are read in ordered pages of 500.
 
 The latter three limitations were explicitly accepted for now in review comment 4635161885. Historical payment membership/balance snapshots and complete pagination
 remain follow-up work; do not rely on these notes for historical reconciliation or
-settlements exceeding the row cap.
+settlements with later changes to their payments.
 
 ## Payment certificate
 
@@ -145,3 +144,5 @@ In the future, the following can be added:
 - PDF persistence in storage.
 - QR validation code.
 - Digital signature or institutional stamp.
+
+Settlement delivery notes include both pending and attached confirmed payments while open. Each row shows the payment date and, once recorded, the settlement date. Transfer rows include the movement operation number when available.
