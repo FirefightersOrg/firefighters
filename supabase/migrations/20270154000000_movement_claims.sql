@@ -28,14 +28,18 @@ begin
       and coalesce(e.payload->>'payer_cuil', e.payload->>'payer_cuit', e.payload->>'payer_tax_id') is not null
     order by e.received_at, e.id limit 1;
   if v_cuil is null or v_cuil !~ '^[0-9]+$' then return; end if;
-  v_dni := case when length(v_cuil) = 11 then substr(v_cuil, 3, 8) end;
+  -- Only personal CUILs (prefixes 20, 23, 24, 27) carry a DNI; company CUITs (30, 33, 34) do not.
+  -- 7-digit DNIs are zero-padded inside the CUIL: compare without leading zeros (buyers may store either form).
+  v_dni := case when length(v_cuil) = 11 and substr(v_cuil, 1, 2) in ('20','23','24','27')
+    then nullif(ltrim(substr(v_cuil, 3, 8), '0'), '') end;
+  -- buyers.tax_id and document_number are stored normalised (20270137): direct comparisons use their indexes.
   return query
     select 'payer_cuil_other_collector_buyer'::text, b.id,
-      case when public.normalize_identification(b.tax_id) = v_cuil then 'tax_id' else 'document_number' end
+      case when b.tax_id = v_cuil then 'tax_id' else 'document_number' end
     from public.buyers b
-    where (public.normalize_identification(b.tax_id) = v_cuil
-        or (v_dni is not null and (public.normalize_identification(b.document_number) = v_dni
-                                or public.normalize_identification(b.tax_id) = v_dni)))
+    where (b.tax_id = v_cuil
+        or (v_dni is not null and (b.document_number = any(array[v_dni, lpad(v_dni, 8, '0')])
+                                or b.tax_id = any(array[v_dni, lpad(v_dni, 8, '0')]))))
       and exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
                   and s.collector_id <> p_collector_id)
       and not exists (select 1 from public.sales s where s.buyer_id = b.id and s.status in ('active','pending')
@@ -57,6 +61,7 @@ create table public.movement_claims (
   match_kind text check (match_kind in ('operation_number','amount_window')),
   movement_id uuid references public.received_movements on delete restrict,
   ambiguous boolean not null default false,
+  match_note text check (match_note in ('proposed','needs_review','already_allocated','no_allocation','not_applicable','conflict')),
   matched_at timestamptz,
   request_id text not null check (request_id = btrim(request_id) and length(request_id) between 1 and 1000),
   status_reason text check (status_reason = btrim(status_reason) and length(status_reason) between 1 and 1000),
@@ -108,10 +113,19 @@ revoke all on function public.movement_claims_guard() from public, anon, authent
 create function public.movement_claim_window() returns interval language sql stable set search_path = '' as $$ select interval '24 hours' $$;
 revoke all on function public.movement_claim_window() from public, anon, authenticated, service_role;
 
+-- review_reason values owned by the claim flow (resolve clears needs_review only for these).
+create function public.movement_claim_review_reasons() returns text[] language sql immutable set search_path = '' as $$
+  select array['Two claims for the same movement',
+    'Weak claim match: the payer is linked to a buyer of another collector',
+    'Claim disagrees with the existing allocation']
+$$;
+revoke all on function public.movement_claim_review_reasons() from public, anon, authenticated, service_role;
+
+-- p_overwrite replaces a claim reason (never a foreign one) so the most important claim reason shows.
 create function public.movement_claim_flag(p_movement_id uuid, p_reason text, p_overwrite boolean default false) returns void
 language sql security definer set search_path = '' as $$
   update public.received_movements set needs_review = true,
-    review_reason = case when p_overwrite then p_reason else coalesce(review_reason, p_reason) end
+    review_reason = case when review_reason is null or (p_overwrite and review_reason = any(public.movement_claim_review_reasons())) then p_reason else review_reason end
   where id = p_movement_id
 $$;
 revoke all on function public.movement_claim_flag(uuid, text, boolean) from public, anon, authenticated, service_role;
@@ -126,6 +140,7 @@ begin
   select * into strict m from public.received_movements where id = c.movement_id;
   select * into s from public.sales where id = c.sale_id;
   if not found or s.status not in ('active','pending') then return false; end if;
+  if s.collector_id <> c.collector_id then return false; end if;
   if m.campaign_id is not null and m.campaign_id <> s.campaign_id then return false; end if;
   select coalesce(sum((value->>'amount')::numeric),0) into v_sum from jsonb_array_elements(c.installments);
   select coalesce(sum(amount),0) into v_reserved from public.movement_allocations where movement_id = m.id and status in ('proposed','applied');
@@ -176,35 +191,46 @@ begin
   if c.status <> 'open' then return c.status; end if;
   if v_kind = 'amount_window' and m.status <> 'unidentified' then return 'open'; end if;
   if exists (select 1 from public.movement_claims where movement_id = m.id and collector_id = c.collector_id and status in ('matched','conflict')) then
+    -- A second claim of the same collector on the same movement: visible in the report, never silent.
+    update public.movement_claims set ambiguous = true where id = c.id and not ambiguous;
     return 'open';
   end if;
-  select array_agg(id order by id) into v_others from (
-    select id from public.movement_claims where movement_id = m.id and status in ('matched','conflict') and id <> c.id order by id for update) q;
-  if v_others is not null then
-    update public.movement_claims set status = 'conflict', movement_id = m.id, match_kind = v_kind, matched_at = now(), ambiguous = false where id = c.id;
-    update public.movement_claims set status = 'conflict' where id = any(v_others) and status <> 'conflict';
-    update public.movement_allocations set status = 'released', released_by = coalesce(v_actor, c.claimed_by), released_at = now(), release_reason = 'Claim conflict'
-      where movement_id = m.id and status = 'proposed' and payment_id is null and method in ('collector_claim','collector_claim_window');
-    perform public.movement_claim_flag(m.id, 'Two claims for the same movement', true);
-    v_outcome := 'conflict'; v_note := 'conflict';
+  if m.status in ('confirmed','partially_applied','not_applicable','returned','reverted')
+     or exists (select 1 from public.movement_allocations where movement_id = m.id and status = 'applied') then
+    -- Already settled: the claim cannot change anything. It matches without conflict, review or allocation.
+    update public.movement_claims set status = 'matched', movement_id = m.id, match_kind = v_kind, matched_at = now(), ambiguous = false, match_note = 'no_allocation' where id = c.id;
+    v_outcome := 'matched'; v_note := 'no_allocation';
   else
-    update public.movement_claims set status = 'matched', movement_id = m.id, match_kind = v_kind, matched_at = now(), ambiguous = false where id = c.id;
-    v_outcome := 'matched';
-    if v_kind = 'amount_window' then
-      if exists (select 1 from public.movement_claim_conflict_signals(m.id, c.collector_id)) then
-        perform public.movement_claim_flag(m.id, 'Weak claim match: the payer is linked to a buyer of another collector');
-        v_note := 'needs_review';
+    select array_agg(id order by id) into v_others from (
+      select id from public.movement_claims where movement_id = m.id and status in ('matched','conflict') and id <> c.id order by id for update) q;
+    if v_others is not null then
+      update public.movement_claims set status = 'conflict', movement_id = m.id, match_kind = v_kind, matched_at = now(), ambiguous = false, match_note = 'conflict' where id = c.id;
+      update public.movement_claims set status = 'conflict', match_note = 'conflict' where id = any(v_others) and status <> 'conflict';
+      update public.movement_allocations set status = 'released', released_by = coalesce(v_actor, c.claimed_by), released_at = now(), release_reason = 'Claim conflict'
+        where movement_id = m.id and status = 'proposed' and payment_id is null and method in ('collector_claim','collector_claim_window');
+      perform public.movement_claim_flag(m.id, (public.movement_claim_review_reasons())[1], true);
+      v_outcome := 'conflict'; v_note := 'conflict';
+    else
+      v_outcome := 'matched';
+      update public.movement_claims set status = 'matched', movement_id = m.id, match_kind = v_kind, matched_at = now(), ambiguous = false where id = c.id;
+      if v_kind = 'amount_window' then
+        if exists (select 1 from public.movement_claim_conflict_signals(m.id, c.collector_id)) then
+          perform public.movement_claim_flag(m.id, (public.movement_claim_review_reasons())[2]);
+          v_note := 'needs_review';
+        elsif m.needs_review then v_note := 'needs_review';
+        elsif public.movement_claim_propose(c.id, 'collector_claim_window') then v_note := 'proposed';
+        else v_note := 'not_applicable'; end if;
+      elsif exists (select 1 from public.movement_allocations where movement_id = m.id and status in ('proposed','applied')) then
+        if exists (select 1 from public.movement_allocations where movement_id = m.id and status in ('proposed','applied') and sale_id is distinct from c.sale_id) then
+          perform public.movement_claim_flag(m.id, (public.movement_claim_review_reasons())[3]); v_note := 'needs_review';
+        else v_note := 'already_allocated'; end if;
       elsif m.needs_review then v_note := 'needs_review';
-      elsif public.movement_claim_propose(c.id, 'collector_claim_window') then v_note := 'proposed';
-      else perform public.movement_claim_flag(m.id, 'Claim allocation not applicable'); v_note := 'needs_review'; end if;
-    elsif m.status in ('confirmed','not_applicable','returned','reverted') then v_note := 'no_allocation';
-    elsif exists (select 1 from public.movement_allocations where movement_id = m.id and status in ('proposed','applied')) then
-      if exists (select 1 from public.movement_allocations where movement_id = m.id and status in ('proposed','applied') and sale_id is distinct from c.sale_id) then
-        perform public.movement_claim_flag(m.id, 'Claim disagrees with the existing allocation'); v_note := 'needs_review';
-      else v_note := 'already_allocated'; end if;
-    elsif m.needs_review then v_note := 'needs_review';
-    elsif public.movement_claim_propose(c.id, 'collector_claim') then v_note := 'proposed';
-    else perform public.movement_claim_flag(m.id, 'Claim allocation not applicable'); v_note := 'needs_review'; end if;
+      elsif public.movement_claim_propose(c.id, 'collector_claim') then v_note := 'proposed';
+      else v_note := 'not_applicable'; end if;
+      -- A claim that cannot be applied is a problem of the claim, not of the movement: the movement is not flagged,
+      -- the claim stays matched with a note and the open-claims report shows it.
+      update public.movement_claims set match_note = v_note where id = c.id;
+    end if;
   end if;
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,new_value,request_id)
   values (v_actor,'movement_claim.match','movement_claim',c.id::text,
@@ -256,7 +282,7 @@ begin
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) = 0 or jsonb_array_length(p_items) > 100
      or (v_op is null and (p_claimed_amount is null or p_claimed_paid_at is null))
      or (p_claimed_amount is not null and (p_claimed_amount <= 0 or p_claimed_amount = 'NaN'::numeric or p_claimed_amount >= 10000000000 or p_claimed_amount <> round(p_claimed_amount,2)))
-     or (p_claimed_paid_at is not null and p_claimed_paid_at > now()) or length(coalesce(v_op,'')) > 200 then
+     or (p_claimed_paid_at is not null and p_claimed_paid_at > now() + interval '5 minutes') or length(coalesce(v_op,'')) > 200 then
     raise exception 'invalid claim' using errcode = '22023';
   end if;
   select * into s from public.sales where id = p_sale_id;
@@ -269,12 +295,17 @@ begin
       if v_amount <= 0 or v_amount >= 10000000000 or v_amount <> round(v_amount,2) or v_id = any(v_ids) then raise exception 'invalid item'; end if;
     exception when others then raise exception 'invalid item' using errcode = '22023'; end;
     perform 1 from public.installments ins join public.payment_plans pp on pp.id = ins.payment_plan_id
-      where ins.id = v_id and pp.sale_id = p_sale_id and ins.status <> 'annulled' and ins.amount >= v_amount;
+      where ins.id = v_id and pp.sale_id = p_sale_id and ins.status in ('pending','overdue')
+        and ins.amount - coalesce((select sum(pi.amount_applied) from public.payment_installments pi join public.payments p on p.id = pi.payment_id
+              where pi.installment_id = ins.id and p.status not in ('annulled','adjusted')),0) >= v_amount;
     if not found then raise exception 'invalid installment' using errcode = '22023'; end if;
     v_ids := v_ids || v_id; v_sum := v_sum + v_amount;
     v_items := v_items || jsonb_build_array(jsonb_build_object('installment_id', v_id, 'amount', v_amount));
   end loop;
   if p_claimed_amount is not null and v_sum <> p_claimed_amount then raise exception 'items do not add up to the claimed amount' using errcode = '22023'; end if;
+  -- Serialises with movement_ingest on the same operation number (or amount for window claims): neither side
+  -- can commit without seeing the other. The open-claims report is the safety net for window matches.
+  perform pg_advisory_xact_lock(hashtextextended(coalesce('op:' || v_op, 'amt:' || round(p_claimed_amount,2)::text), 210));
   begin
     insert into public.movement_claims(claimed_by,collector_id,operation_number,claimed_amount,claimed_paid_at,sale_id,installments,request_id)
     values (v_actor,v_collector,v_op,p_claimed_amount,p_claimed_paid_at,p_sale_id,v_items,p_request_id) returning * into c;
@@ -376,7 +407,9 @@ begin
   update public.movement_allocations set status = 'released', released_by = v_actor, released_at = now(), release_reason = v_reason
     where movement_id = p_movement_id and status = 'proposed' and payment_id is null and method in ('collector_claim','collector_claim_window')
       and sale_id is distinct from (select sale_id from public.movement_claims where id = p_claim_id);
-  update public.received_movements set needs_review = false, review_reason = null where id = p_movement_id;
+  -- Only the review raised by the claim flow is cleared; an unrelated review_reason survives.
+  update public.received_movements set needs_review = false, review_reason = null
+    where id = p_movement_id and review_reason = any(public.movement_claim_review_reasons());
   if p_claim_id is not null then
     select * into c from public.movement_claims where id = p_claim_id;
     update public.movement_claims set status = 'matched' where id = p_claim_id;
@@ -396,7 +429,7 @@ end $$;
 -- Staff report of claims that still need a person. No payer data.
 create function public.movement_claims_open_report(p_min_age_days integer default 0)
 returns table(claim_id uuid, collector_id uuid, collector_name text, operation_number text, claimed_amount numeric, claimed_paid_at timestamptz,
-  sale_id uuid, status text, match_kind text, ambiguous boolean, movement_id uuid, movement_needs_review boolean, age_days integer, created_at timestamptz)
+  sale_id uuid, status text, match_kind text, match_note text, ambiguous boolean, movement_id uuid, movement_needs_review boolean, age_days integer, created_at timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not coalesce(public.has_permission('movement.view'), false) then
@@ -404,11 +437,11 @@ begin
   end if;
   if p_min_age_days is null or p_min_age_days < 0 then raise exception 'invalid age' using errcode = '22023'; end if;
   return query
-    select c.id, c.collector_id, col.display_name, c.operation_number, c.claimed_amount, c.claimed_paid_at, c.sale_id, c.status, c.match_kind,
+    select c.id, c.collector_id, col.display_name, c.operation_number, c.claimed_amount, c.claimed_paid_at, c.sale_id, c.status, c.match_kind, c.match_note,
       c.ambiguous, c.movement_id, coalesce(m.needs_review, false), (current_date - c.created_at::date)::integer, c.created_at
     from public.movement_claims c join public.collectors col on col.id = c.collector_id
     left join public.received_movements m on m.id = c.movement_id
-    where (c.status in ('open','conflict') or (c.status = 'matched' and m.needs_review))
+    where (c.status in ('open','conflict') or (c.status = 'matched' and (m.needs_review or c.match_note in ('not_applicable','no_allocation'))))
       and (current_date - c.created_at::date) >= p_min_age_days
     order by c.created_at, c.id;
 end $$;
@@ -471,6 +504,9 @@ begin
     select * into m from public.received_movements where receiving_account = v_account and operation_number = v_operation and direction = 'in' for update;
   end if;
   if m.id is null then
+    -- Same keys as movement_claim_submit (SAN-210): a claim and its movement cannot both commit unseen.
+    if v_operation is not null then perform pg_advisory_xact_lock(hashtextextended('op:' || v_operation, 210)); end if;
+    perform pg_advisory_xact_lock(hashtextextended('amt:' || round(p_gross_amount,2)::text, 210));
     insert into public.received_movements(source,source_ref,gross_amount,currency,paid_at,paid_at_precision,direction,operation_number,receiving_account,provider_fee,net_amount,concept,verification,verified_at,method,collector_id,custody,created_by)
     values(p_source,p_source_ref,p_gross_amount,p_currency,p_paid_at,p_paid_at_precision,p_direction,v_operation,v_account,p_provider_fee,case when p_provider_fee is not null then p_gross_amount-p_provider_fee end,nullif(btrim(p_concept),''),p_verification,case when p_verification <> 'unverified' then now() end,p_method,p_collector_id,case when p_source = 'collector_cash' then 'collector' else 'bomberos' end,p_created_by)
     returning * into m;
