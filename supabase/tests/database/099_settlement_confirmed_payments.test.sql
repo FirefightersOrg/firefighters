@@ -1,5 +1,5 @@
 begin;
-select plan(72);
+select plan(85);
 insert into auth.users(id,email) select ('a2080000-0000-0000-0000-00000000000'||n)::uuid,'san208-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2080000-0000-0000-0000-00000000000'||n)::uuid,('a2080000-0000-0000-0000-00000000000'||n)::uuid,'SAN208','san208-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2080000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -158,7 +158,8 @@ update public.received_movements set custody='bomberos',collector_id=null where 
 set local role authenticated;
 select lives_ok($$select public.settlement_attach_confirmed_payments(pg_temp.id('cash-settlement'),array[pg_temp.id('cash-1'),pg_temp.id('cash-2')],'208-no-collector')$$,'cash movement without collector attaches');
 reset role;
-select is((select collector_id from public.received_movements where id=pg_temp.id('cash')),pg_temp.id('collector'),'movement acquires settlement collector');
+select ok((select collector_id is null and custody='bomberos' from public.received_movements where id=pg_temp.id('cash'))
+  and not exists (select 1 from public.audit_log where request_id='208-no-collector' and action='movement.cash_received'),'cash already with Bomberos keeps its custody and collector');
 
 set local role authenticated;
 insert into ids(k,id) values('legacy2',public.settlement_add_payment(pg_temp.id('cash-settlement'),pg_temp.id('s2'),10,'cash',jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('i3'),'amount_applied',10)),null,'208-legacy2'));
@@ -169,5 +170,50 @@ reset role;
 select is((select count(*) from public.payments p join public.settlements s on s.id=p.settlement_id where p.id in (pg_temp.id('legacy2'),pg_temp.id('cash-1'),pg_temp.id('cash-2')) and p.rendered_at=s.closed_at and p.status='confirmed'),3::bigint,'mixed close renders all live payments');
 select is((select amount from public.collector_ledger_entries where settlement_id=pg_temp.id('cash-settlement') and entry_type='commission_generated'),8::numeric,'mixed close generates gross commission');
 select is((select amount from public.collector_ledger_entries where settlement_id=pg_temp.id('cash-settlement') and entry_type='cash_settled'),80::numeric,'mixed close records all cash');
+-- Review of #233: a cash movement confirmed in two tranches; the first tranche is already settled.
+insert into ids select k,gen_random_uuid() from unnest(array['b4','s4','p4','i5','b5','s5','p5','i6','late']) k;
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) select pg_temp.id(k),pg_temp.id('c'),'simple','printed',1,100,'available' from unnest(array['b4','b5'])k;
+insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values(pg_temp.id('c'),pg_temp.id('b4'),901,'base'),(pg_temp.id('c'),pg_temp.id('b5'),902,'base');
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) select pg_temp.id(s),pg_temp.id('c'),pg_temp.id(b),pg_temp.id('buyer'),pg_temp.id('collector'),'installments',100,'b2080000-0000-0000-0000-000000000001' from (values('s4','b4'),('s5','b5'))v(s,b);
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('p4'),pg_temp.id('s4'),1,100),(pg_temp.id('p5'),pg_temp.id('s5'),1,100);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id('i5'),pg_temp.id('p4'),1,'2026-01-01',100),(pg_temp.id('i6'),pg_temp.id('p5'),1,'2026-01-01',100);
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,collector_id,custody) values(pg_temp.id('late'),'collector_cash','san208-late','cash',70,now()-interval '1 day','instant',pg_temp.id('collector'),'collector');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values(pg_temp.id('late'),'installment',pg_temp.id('s4'),pg_temp.id('i5'),pg_temp.id('p4'),30,'proposed','manual');
+select pg_temp.act(1);
+set local role authenticated;
+select lives_ok($$select public.movement_confirm(pg_temp.id('late'),'208-late-confirm-1')$$,'first cash tranche confirmed');
+insert into ids(k,id) values('late-1',public.settlement_open(pg_temp.id('c'),pg_temp.id('collector'),null,'208-late-open-1'));
+reset role;
+insert into ids select 'late-pay-1',id from public.payments where received_movement_id=pg_temp.id('late');
+set local role authenticated;
+select lives_ok($$select public.settlement_attach_confirmed_payments(pg_temp.id('late-1'),array[pg_temp.id('late-pay-1')],'208-late-attach-1')$$,'first tranche attached');
+select pg_temp.act(2);
+select lives_ok($$select public.settlement_close(pg_temp.id('late-1'),'208-late-close-1')$$,'first tranche settled');
+reset role;
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values(pg_temp.id('late'),'installment',pg_temp.id('s5'),pg_temp.id('i6'),pg_temp.id('p5'),40,'proposed','manual');
+select pg_temp.act(1);
+set local role authenticated;
+select lives_ok($$select public.movement_confirm(pg_temp.id('late'),'208-late-confirm-2')$$,'second cash tranche confirmed');
+insert into ids(k,id) values('late-2',public.settlement_open(pg_temp.id('c'),pg_temp.id('collector'),null,'208-late-open-2'));
+reset role;
+insert into ids select 'late-pay-2',id from public.payments where received_movement_id=pg_temp.id('late') and settlement_id is null;
+set local role authenticated;
+select lives_ok($$select public.settlement_attach_confirmed_payments(pg_temp.id('late-2'),array[pg_temp.id('late-pay-2')],'208-late-attach-2')$$,'late sibling attaches although the first tranche is settled');
+reset role;
+select is((select custody from public.received_movements where id=pg_temp.id('late')),'bomberos','late sibling keeps Bomberos custody');
+select is((select count(*) from public.audit_log where entity_id=pg_temp.id('late')::text and action='movement.cash_received'),1::bigint,'custody is received only once');
+set local role authenticated;
+select lives_ok($$select public.settlement_detach_confirmed_payment(pg_temp.id('late-2'),pg_temp.id('late-pay-2'),'test','208-late-detach')$$,'late sibling detached');
+reset role;
+select is((select custody from public.received_movements where id=pg_temp.id('late')),'bomberos','custody stays with Bomberos while another tranche is settled');
+select is((select count(*) from public.audit_log where request_id='208-late-detach' and action='movement.cash_returned'),0::bigint,'no custody return is audited');
+
+-- A confirmed payment in an open settlement has no commission in the ledger yet: corrections must wait for a detach.
+set local role authenticated;
+select lives_ok($$select public.settlement_attach_confirmed_payments(pg_temp.id('late-2'),array[pg_temp.id('late-pay-2')],'208-late-reattach')$$,'late sibling reattached');
+select pg_temp.act(2);
+select throws_ok($$select public.payment_annul(pg_temp.id('late-pay-2'),'x','208-corr')$$,'55000',null,'correction refused while attached to an open settlement');
+reset role;
+select is((select count(*) from public.audit_log where request_id='208-corr'),0::bigint,'refused correction writes nothing');
 select * from finish();
 rollback;
