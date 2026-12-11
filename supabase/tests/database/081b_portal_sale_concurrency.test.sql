@@ -35,21 +35,24 @@ begin
  perform pg_temp.rx('sale177_a','commit');
  return next is(pg_temp.rr('sale177_b'),s,'concurrency: retry returns the same committed sale');
  return next is(pg_temp.rf('sale177_setup',format('select count(*)::text from public.sales where bond_id=%L',pg_temp.rv('bond'))),'1','concurrency: exactly one reserved sale');
- payment:=pg_temp.rf('sale177_setup',format('select id::text from public.payments where sale_id=%L',s));
+ payment:=pg_temp.rf('sale177_setup',format('select movement_id::text from public.movement_allocations where sale_id=%L',s));
  perform pg_temp.rx(c,format('set request.jwt.claims=%L',jsonb_build_object('sub',pg_temp.rv('admin_auth'),'role','authenticated')::text)) from unnest(array['sale177_a','sale177_b'])c;
  settlement:=pg_temp.rf('sale177_a',format('select public.settlement_open(%L,%L)::text',pg_temp.rv('campaign'),pg_temp.rv('collector')));
  perform pg_temp.rx('sale177_a','begin');
- perform pg_temp.rf('sale177_a',format('select public.settlement_attach_collector_payment(%L,%L,''race177-attach'')::text',settlement,payment));
+ perform pg_temp.rf('sale177_a',format('select public.movement_confirm(%L,''race177-attach'')::text',payment));
  perform extensions.dblink_send_query('sale177_b',format('select public.sale_reject_collector_submission(%L,''Race rejection'',''race177-reject'')::text',s));
  return next ok(pg_temp.rwait(pg_temp.rv('pid_b')::int),'concurrency: reject waits for attaching payment before bond/sale');
  perform pg_temp.rx('sale177_a','commit');
  return next ok(pg_temp.rr('sale177_b') like '%sale must be pending%','concurrency: reject refuses the sale confirmed by attach');
- return next is(pg_temp.rf('sale177_setup',format('select s.status||''/''||p.status from public.sales s join public.payments p on p.sale_id=s.id where s.id=%L',s)),'active/pending_in_settlement','concurrency: sale and collection remain consistent');
+ return next is(pg_temp.rf('sale177_setup',format('select s.status||''/''||p.status from public.sales s join public.payments p on p.sale_id=s.id where s.id=%L',s)),'active/confirmed','concurrency: sale and collection remain consistent');
 end$$;
 select * from pg_temp.run177_race();
 -- Remove only committed fixtures from this race; production guards are restored in this transaction.
 select pg_temp.rx('sale177_setup',format($q$
  begin;
+ alter table public.movement_allocations disable trigger user;
+ alter table public.received_movements disable trigger user;
+ alter table public.ingestion_events disable trigger user;
  alter table public.audit_log disable trigger user;
  alter table public.payment_installments disable trigger user;
  alter table public.payments disable trigger user;
@@ -63,7 +66,10 @@ select pg_temp.rx('sale177_setup',format($q$
  alter table public.campaigns disable trigger user;
  delete from public.audit_log where actor_user_id in (%1$L,%2$L);
  delete from public.payment_installments where payment_id in(select id from public.payments where campaign_id=%3$L);
+ delete from public.movement_allocations where movement_id in(select id from public.received_movements where campaign_id=%3$L);
+ delete from public.ingestion_events where movement_id in(select id from public.received_movements where campaign_id=%3$L);
  delete from public.payments where campaign_id=%3$L;
+ delete from public.received_movements where campaign_id=%3$L;
  delete from public.installments where payment_plan_id in(select pp.id from public.payment_plans pp join public.sales s on s.id=pp.sale_id where s.campaign_id=%3$L);
  delete from public.payment_plans where sale_id in(select id from public.sales where campaign_id=%3$L);
  delete from public.sales where campaign_id=%3$L;
@@ -75,6 +81,9 @@ select pg_temp.rx('sale177_setup',format($q$
  delete from public.user_roles where user_id in(%1$L,%2$L);
  delete from public.profiles where id in(%1$L,%2$L);
  delete from auth.users where id in(%5$L,%6$L);
+ alter table public.movement_allocations enable trigger user;
+ alter table public.received_movements enable trigger user;
+ alter table public.ingestion_events enable trigger user;
  alter table public.audit_log enable trigger user;
  alter table public.payment_installments enable trigger user;
  alter table public.payments enable trigger user;

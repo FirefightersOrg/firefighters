@@ -257,8 +257,22 @@ describe('portal sales and buyers pages', () => {
 					status: 'pending',
 					dueDate: '2026-11-30'
 				}),
-				item({ installmentId: 'i3', saleId: 's2', bondNumbers: [70], status: 'pending' }),
-				item({ installmentId: 'i4', saleId: 's3', bondNumbers: [71], status: 'pending' })
+				item({
+					installmentId: 'i3',
+					saleId: 's2',
+					bondNumbers: [70],
+					status: 'pending',
+					pendingAmount: '60.00',
+					balance: '40.00'
+				}),
+				item({
+					installmentId: 'i4',
+					saleId: 's3',
+					bondNumbers: [71],
+					status: 'pending',
+					pendingAmount: '100.00',
+					balance: '0.00'
+				})
 			]
 		});
 		expect(html.indexOf('Vencidas')).toBeLessThan(html.indexOf('Vencen esta semana'));
@@ -318,7 +332,7 @@ describe('portal sales and buyers pages', () => {
 						.replace(/<[^>]+>/g, ' ')
 						.replace(/\s+/g, ' ')
 						.trim()
-				).toBe('0068 Ada Lovelace Cuota 1, venció el 10/11/2026 $ 160 En rendición: $ 40 Llamar');
+				).toBe('0068 Ada Lovelace Cuota 1, venció el 10/11/2026 $ 160 Pendiente: $ 40 Llamar');
 			}
 		}
 	);
@@ -391,8 +405,8 @@ describe('portal sales and buyers pages', () => {
 				amount: '100.00',
 				status: 'overdue',
 				confirmedAmount: '0.00',
-				pendingAmount: '0.00',
-				balance: '100.00'
+				pendingAmount: '30.00',
+				balance: '70.00'
 			},
 			{
 				id: 'i2',
@@ -541,7 +555,7 @@ describe('portal sales and buyers pages', () => {
 				.replace(/<[^>]+>/g, '')
 				.replace(/\s+/g, ' ');
 			expect(line).toContain(
-				'Cobrado $ 100,00 de $ 300,00. Falta cobrar $ 160,00; hay $ 40,00 pendientes de rendición.'
+				'Cobrado $ 100,00 de $ 300,00. Falta cobrar $ 160,00; hay $ 40,00 pendientes de confirmación.'
 			);
 			expect(html).toContain('href="tel:115555"');
 		});

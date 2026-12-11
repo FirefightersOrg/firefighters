@@ -240,9 +240,9 @@ Rules:
 - If payment method, amount, or installment changes, an annulment or adjustment is recorded.
 - Confirmed payments impact draw eligibility and reports.
 
-Collector-submitted payments (SAN-147, `payments.submitted_by_collector`):
+Legacy collector-submitted payments (SAN-147, `payments.submitted_by_collector`, retained until S1-17):
 
-- The collector registers a collection from the portal (`portal_payment_submit`). It is born `draft`, without settlement, with `created_by` = the collector's profile. The collector is resolved from the session, never from the input.
+- Previously the collector registered a collection as a payment. Those existing payments remain `draft`, without settlement, with `created_by` = the collector's profile. The collector is resolved from the session, never from the input.
 - A `draft` changes no installment, financial snapshot, commission or ledger entry: `settlement_close` only confirms `pending_in_settlement`. It does reserve the installment balance (every payment that is not annulled or adjusted counts), so drafts cannot exceed the installment together.
 - The operator/treasurer either includes it in an open settlement of the same collector and campaign (`settlement_attach_collector_payment`: `draft -> pending_in_settlement`, then the normal close confirms it) or rejects it with a mandatory reason (`settlement_reject_collector_payment`: `draft -> annulled`, the reason is stored in `annulment_reason` and shown to the collector).
 - `draft -> annulled` is only reachable through that rejection RPC (payments have no direct DML grants). `submitted_by_collector` and `collector_note` are immutable after insert.
@@ -250,6 +250,10 @@ Collector-submitted payments (SAN-147, `payments.submitted_by_collector`):
 - Unprocessed drafts block the close (SAN-156): `settlement_close` raises errcode `FF156` (`settlement has N unprocessed collector payments`, detail = N) when the collector of that settlement has at least one `draft` with `submitted_by_collector` in that campaign. Nothing is closed and nothing is written. Drafts of other collectors or other campaigns never block. Including (`settlement_attach_collector_payment`) or rejecting a draft unblocks. There is no automatic expiry: a draft waits until the operator processes it. The check runs after the settlement, payment and installment locks and the collector advisory lock (lock order unchanged). A submission committed after the check is not lost or half-applied: it stays a draft outside the closed settlement and blocks the collector's next close. The service maps FF156 to a 409 with neutral Spanish ("Hay N cobros enviados por el cobrador sin procesar. Inclúyalos o rechácelos antes de cerrar la rendición.").
 - `dashboard_submitted_payments(campaign)` (permission `report.view_operational`) returns the pending drafts per collector (count, amount, the collector's oldest open settlement) for the campaign dashboard.
 - Every submission, inclusion and rejection is written to `audit_log` (`payment.collector_submit`, `payment.collector_attach`, `payment.collector_reject`) with actor and `request_id`.
+
+Collector cash (SAN-209): the portal now creates an `identified` movement with proposed allocations, no draft payment. Administration confirms it with `movement_confirm`, creating confirmed coverage before settlement. Attaching it to an open settlement is shown as En rendición; closure is shown as Confirmado. A full `not_applicable` disposition releases proposals and is shown as Rechazado. Both rejected movements and released allocations remain in history. Pending-sale cash additionally requires `sale.create` at confirmation; rejection of such a sale also requires `movement.reject`. FF156 includes identified or unidentified collector cash, and partially applied collector cash with proposed installments, alongside legacy drafts. Rejecting a pending sale withdraws its matched transfer claims and releases their proposals. Transfers create S1-9 claims. Own balances reserve proposals and open claims without changing the stored installment status.
+
+Cash eligibility can be overridden only between declared and registration day, with the admin/treasurer permission, an audited reason, and no affected frozen roster. Generated rosters are returned as stale draw IDs for regeneration (SAN-182). Frozen rosters never change. Custody and confirmation are separate facts; collector custody remains visible with age until hand-in, except rejected, returned or reverted cash.
 
 ## Settlement
 

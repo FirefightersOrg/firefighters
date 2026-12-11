@@ -54,18 +54,34 @@ insert into public.installments(id, payment_plan_id, installment_number, due_dat
   (pg_temp.id('i_b1'), pg_temp.id('plan_b1'), 1, current_date + 5, 400),
   (pg_temp.id('i_a2'), pg_temp.id('plan_a2'), 1, current_date + 5, 400);
 
+-- Legacy drafts remain until S1-17. These owner-created fixtures specifically protect
+-- FF156's legacy branch; portal cash now has independent movement coverage in 102.
+create function pg_temp.legacy_draft(sale uuid, amount numeric, method text, apps jsonb) returns uuid
+language plpgsql security definer as $$
+declare v_id uuid; s public.sales; x jsonb;
+begin
+  select * into strict s from public.sales where id=sale;
+  insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,status,created_by,submitted_by_collector)
+  values(s.campaign_id,s.id,s.collector_id,s.buyer_id,amount,method,'draft',public.current_profile_id(),true) returning id into v_id;
+  for x in select value from jsonb_array_elements(apps) loop
+    insert into public.payment_installments values(v_id,(x->>'installment_id')::uuid,(x->>'amount_applied')::numeric);
+  end loop;
+  return v_id;
+end $$;
+grant execute on function pg_temp.legacy_draft(uuid,numeric,text,jsonb) to authenticated;
+
 -- Collector A submits 3 drafts in campaign 1 (d1 is settled, d2 and d3 wait for review) and one in campaign 2;
 -- B submits one in campaign 1.
 select pg_temp.act(1);
 set local role authenticated;
-select lives_ok($$ insert into ids(k, id) values ('d1', public.portal_payment_submit(pg_temp.id('sale_a1'), 100, 'cash', pg_temp.app('i_a1', 100))),
-  ('d2', public.portal_payment_submit(pg_temp.id('sale_a1'), 50, 'cash', pg_temp.app('i_a1', 50))),
-  ('d3', public.portal_payment_submit(pg_temp.id('sale_a1'), 25, 'cash', pg_temp.app('i_a1', 25))),
-  ('dc2', public.portal_payment_submit(pg_temp.id('sale_a2'), 70, 'cash', pg_temp.app('i_a2', 70))) $$, 'A submits drafts in two campaigns');
+select lives_ok($$ insert into ids(k, id) values ('d1', pg_temp.legacy_draft(pg_temp.id('sale_a1'), 100, 'cash', pg_temp.app('i_a1', 100))),
+  ('d2', pg_temp.legacy_draft(pg_temp.id('sale_a1'), 50, 'cash', pg_temp.app('i_a1', 50))),
+  ('d3', pg_temp.legacy_draft(pg_temp.id('sale_a1'), 25, 'cash', pg_temp.app('i_a1', 25))),
+  ('dc2', pg_temp.legacy_draft(pg_temp.id('sale_a2'), 70, 'cash', pg_temp.app('i_a2', 70))) $$, 'A submits drafts in two campaigns');
 reset role;
 select pg_temp.act(2);
 set local role authenticated;
-select lives_ok($$ insert into ids(k, id) values ('db', public.portal_payment_submit(pg_temp.id('sale_b1'), 40, 'cash', pg_temp.app('i_b1', 40))) $$, 'B submits a draft in campaign 1');
+select lives_ok($$ insert into ids(k, id) values ('db', pg_temp.legacy_draft(pg_temp.id('sale_b1'), 40, 'cash', pg_temp.app('i_b1', 40))) $$, 'B submits a draft in campaign 1');
 reset role;
 
 select pg_temp.act(3);
@@ -112,8 +128,8 @@ select is((select count(*)::int from public.audit_log where action = 'settlement
 -- 3. Including the last draft unblocks too (second settlement) ------------------------------------------------
 select pg_temp.act(1);
 set local role authenticated;
-select lives_ok($$ insert into ids(k, id) values ('d4', public.portal_payment_submit(pg_temp.id('sale_a1'), 30, 'cash', pg_temp.app('i_a1', 30))),
-  ('d5', public.portal_payment_submit(pg_temp.id('sale_a1'), 20, 'cash', pg_temp.app('i_a1', 20))) $$, 'A submits two more drafts');
+select lives_ok($$ insert into ids(k, id) values ('d4', pg_temp.legacy_draft(pg_temp.id('sale_a1'), 30, 'cash', pg_temp.app('i_a1', 30))),
+  ('d5', pg_temp.legacy_draft(pg_temp.id('sale_a1'), 20, 'cash', pg_temp.app('i_a1', 20))) $$, 'A submits two more drafts');
 reset role;
 select pg_temp.act(3);
 set local role authenticated;

@@ -4,10 +4,8 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { createAdminManagedUser } from '$lib/server/services/user-admin';
 import { createBuyer, createCollector, updateCollector } from '$lib/server/services/parties';
-import {
-	attachCollectorPayment,
-	rejectCollectorPayment
-} from '$lib/server/services/collector-payments';
+import { rejectDeclaredCash } from '$lib/server/services/cash-movements';
+import { attachConfirmedPayments } from '$lib/server/services/settlements';
 import { closeSettlement } from '$lib/server/services/settlements';
 import {
 	getCollectorLedgerBalance,
@@ -318,18 +316,37 @@ async function paymentRow(id: string) {
 	if (error) throw new Error(error.message);
 	return data as any;
 }
-async function latestDraftId(saleId: string, amount: number) {
-	const { data } = await admin.client
-		.from('payments')
-		.select('id')
+async function latestCashId(saleId: string, amount: number) {
+	const { data, error } = await admin.client
+		.from('movement_allocations')
+		.select('movement_id,received_movements!inner(gross_amount)')
 		.eq('sale_id', saleId)
-		.eq('amount', amount)
-		.eq('submitted_by_collector', true)
+		.eq('received_movements.gross_amount', amount)
 		.order('created_at', { ascending: false })
+		.order('id')
 		.limit(1)
 		.single();
-	return data!.id as string;
+	if (error) throw new Error(error.message);
+	return data!.movement_id as string;
 }
+async function movementRow(id: string) {
+	const { data, error } = await admin.client
+		.from('received_movements')
+		.select('*')
+		.eq('id', id)
+		.single();
+	if (error) throw new Error(error.message);
+	return data as any;
+}
+async function confirmCash(id: string) {
+	const { data, error } = await admin.client.rpc('movement_confirm', {
+		p_movement_id: id,
+		p_request_id: rid(`confirm-${id}`)
+	});
+	if (error) throw new Error(error.message);
+	return data.payment_ids[0] as string;
+}
+
 const fields = (installmentId: string, amount: string, extra: Record<string, string> = {}) => ({
 	installmentId,
 	amount,
@@ -755,9 +772,9 @@ describe('3. denials', () => {
 		);
 		expect(error).toBeNull();
 		expect(typeof data).toBe('string');
-		await rejectCollectorPayment(
+		await rejectDeclaredCash(
 			admin.client,
-			{ paymentId: data as string, reason: 'Prueba de borde horario' },
+			{ movementId: data as string, reason: 'Prueba de borde horario' },
 			{ requestId: rid('edge'), permissions: admin.permissions }
 		);
 	});
@@ -765,7 +782,7 @@ describe('3. denials', () => {
 	it('the collector cannot confirm, edit or annul a payment, nor write one directly', async () => {
 		const result = await register(collectorA, sale.A, fields(installments.A[2], '30'));
 		expect(result).toMatchObject({ redirect: expect.any(String) });
-		const draft = await latestDraftId(sale.A, 30);
+		const draft = await latestCashId(sale.A, 30);
 		for (const patch of [{ status: 'confirmed' }, { status: 'annulled' }, { amount: 1 }]) {
 			const { data } = await collectorA.client
 				.from('payments')
@@ -783,10 +800,10 @@ describe('3. denials', () => {
 			status: 'confirmed'
 		});
 		expect(inserted.error).not.toBeNull();
-		expect(await paymentRow(draft)).toMatchObject({ status: 'draft', amount: 30 });
-		await rejectCollectorPayment(
+		expect(await movementRow(draft)).toMatchObject({ status: 'identified', gross_amount: 30 });
+		await rejectDeclaredCash(
 			admin.client,
-			{ paymentId: draft, reason: 'Limpieza de la prueba' },
+			{ movementId: draft, reason: 'Limpieza de la prueba' },
 			{ requestId: rid('cleanup'), permissions: admin.permissions }
 		);
 	});
@@ -801,12 +818,11 @@ describe('4. a submitted collection goes through the settlement until confirmed'
 		ledgerBefore = await ledgerCount(idA);
 		const result = await register(collectorA, sale.A, fields(installments.A[0], '100,00'));
 		expect(result).toEqual({ redirect: `/portal/${campaignId}/ventas/${sale.A}?enviado=1` });
-		paymentId = await latestDraftId(sale.A, 100);
-		expect(await paymentRow(paymentId)).toMatchObject({
-			status: 'draft',
-			settlement_id: null,
-			collector_id: idA,
-			submitted_by_collector: true
+		paymentId = await latestCashId(sale.A, 100);
+		expect(await movementRow(paymentId)).toMatchObject({
+			status: 'identified',
+			custody: 'collector',
+			collector_id: idA
 		});
 		const { data: installment } = await admin.client
 			.from('installments')
@@ -828,13 +844,13 @@ describe('4. a submitted collection goes through the settlement until confirmed'
 			p_notes: null,
 			p_request_id: rid('settlement')
 		});
-		await attachCollectorPayment(
-			operator.client,
-			{ settlementId, paymentId },
-			{ requestId: rid('attach'), permissions: operator.permissions }
-		);
+		paymentId = await confirmCash(paymentId);
+		await attachConfirmedPayments(operator.client, settlementId, [paymentId], {
+			requestId: rid('attach'),
+			permissions: operator.permissions
+		});
 		expect(await paymentRow(paymentId)).toMatchObject({
-			status: 'pending_in_settlement',
+			status: 'confirmed',
 			settlement_id: settlementId
 		});
 		const page = await L.sale(ev(collectorA, `ventas/${sale.A}`, { saleId: sale.A }));
@@ -897,11 +913,11 @@ describe('4. a submitted collection goes through the settlement until confirmed'
 		const ledgerAfterClose = await ledgerCount(idA);
 		const sent = await register(collectorA, sale.A, fields(installments.A[1], '40'));
 		expect(sent).toMatchObject({ redirect: expect.any(String) });
-		const draft = await latestDraftId(sale.A, 40);
-		await rejectCollectorPayment(
-			operator.client,
-			{ paymentId: draft, reason: 'No llegó la transferencia' },
-			{ requestId: rid('reject'), permissions: operator.permissions }
+		const draft = await latestCashId(sale.A, 40);
+		await rejectDeclaredCash(
+			admin.client,
+			{ movementId: draft, reason: 'No llegó la transferencia' },
+			{ requestId: rid('reject'), permissions: admin.permissions }
 		);
 		const page = await L.sale(ev(collectorA, `ventas/${sale.A}`, { saleId: sale.A }));
 		const rejected = page.submissions.find((s: any) => s.id === draft);

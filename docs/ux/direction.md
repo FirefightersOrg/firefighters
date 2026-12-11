@@ -252,3 +252,5 @@ confirmar» with `sale.create`; rejection displays its reason and releases the b
 as collector-created; duplicate phone/document warnings permit continuing. The campaign home shows
 pending work and the roster screen warns that pending sales are excluded. Existing Cimiento controls,
 Spanish copy and portal navigation apply.
+
+**SAN-209:** «Registrar cobro» sends cash for administrative confirmation independently of settlement and reports transfers as claims. Collection amounts already exclude reservations from proposals and open claims. Own status labels remain Enviado, En rendición, Confirmado and Rechazado. Pending amounts say «Pendiente de confirmación». Existing pending-sale and submitted-payment queues include cash declarations. Custody/report screens await S1-12/S1-13; settings await S1-16, and the full stale-roster warning interface remains SAN-182.

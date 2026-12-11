@@ -17,7 +17,6 @@
 	import { PAYMENT_MODE_LABELS } from '$lib/domain/sales';
 	import { isDisplayStatusCollectable } from '$lib/domain/installment-state';
 	import { bondLabel, submissionStatusLabel, submissionStatusTone } from '$lib/portal/labels';
-	import { parseMoneyInput, centsToDecimalString } from '$lib/domain/money';
 	import { formatDate, formatMoney } from '$lib/format';
 	import type { PageProps } from './$types';
 
@@ -33,15 +32,8 @@
 		{ key: 'method', header: 'Medio' },
 		{ key: 'status', header: 'Estado', stack: 'secondary' }
 	];
-	// What can still be sent per installment: balance minus the drafts already waiting for a settlement.
-	const availableFor = (installment: (typeof data.installments)[number]) =>
-		centsToDecimalString(
-			Math.max(
-				0,
-				(parseMoneyInput(installment.balance) ?? 0) -
-					(parseMoneyInput(data.reserved[installment.id] ?? '0') ?? 0)
-			)
-		);
+	// SQL balance already subtracts drafts, proposed allocations and open claims.
+	const availableFor = (installment: (typeof data.installments)[number]) => installment.balance;
 	const money = (value: string) => formatMoney(value, { decimals: 'always' });
 
 	// «Cobrar» opens the payment sheet on one installment. When the server sent a submission back
@@ -105,7 +97,7 @@
 <div class="space-y-6">
 	{#if data.submitted && !form?.message}
 		<Alert tone="success" title="Cobro enviado">
-			Quedó enviado. Se confirma cuando el operador lo incluye en una rendición y la cierra.
+			Quedó enviado. Administración debe revisar y confirmar el cobro.
 		</Alert>
 	{/if}
 	<!-- One line of totals: what was collected of what, and what is left. -->
@@ -124,7 +116,7 @@
 				sale.totalAmount
 			)}. Falta cobrar
 			<strong class="font-semibold">{money(sale.balance)}</strong
-			>{#if Number(sale.pendingAmount) > 0}; hay {money(sale.pendingAmount)} pendientes de rendición{/if}.
+			>{#if Number(sale.pendingAmount) > 0}; hay {money(sale.pendingAmount)} pendientes de confirmación{/if}.
 		</p>
 	{/if}
 

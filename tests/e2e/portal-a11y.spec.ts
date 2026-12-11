@@ -319,7 +319,7 @@ test.describe.serial('portal del cobrador: a11y and mobile pass', () => {
 		test.setTimeout(60_000);
 		await inPage(desktop, 'light', async (page) => {
 			await open(page, `/portal/${ids.campaignId}/ventas/${ids.sale}`);
-			await expect(page.getByText('Pendiente de rendición').first()).toBeVisible();
+			await expect(page.getByText('Pendiente de confirmación').first()).toBeVisible();
 		});
 	});
 
@@ -404,11 +404,13 @@ test.describe.serial('portal del cobrador: a11y and mobile pass', () => {
 			);
 			await expect(page.getByText('Cobro enviado')).toBeVisible();
 
-			// Back on the list the installment is still there, as sent, with nothing left to collect.
+			// SQL balance includes the proposals: fully reserved installments leave Por cobrar.
 			await open(page, `/portal/${ids.campaignId}/por-cobrar`);
-			const sent = page.locator('[data-due-row]').first();
-			await expect(sent).toContainText(/Enviado \$\s1\.000/);
-			await expect(sent.getByRole('button', { name: /^Cobrar/ })).toHaveCount(0);
+			await expect(page.locator('[data-due-row]')).toHaveCount(0);
+			await expect(page.getByText('No hay cuotas por cobrar', { exact: true })).toBeVisible();
+			await open(page, `/portal/${ids.campaignId}/ventas/${ids.sale}`);
+			await expect(page.getByText('Enviado', { exact: true })).toHaveCount(2);
+			await expect(page.getByRole('button', { name: /Cobrar la cuota 1/ })).toHaveCount(0);
 		});
 	});
 });

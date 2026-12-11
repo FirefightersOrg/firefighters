@@ -192,6 +192,15 @@
 }
 
 @media print {
+	/* Keep each short date on one line so method cells do not force tall payment rows. */
+	.doc-payment-date {
+		white-space: nowrap;
+	}
+	.doc-payments th,
+	.doc-payments td {
+		padding-block: 2px;
+	}
+
 	.doc-toolbar {
 		display: none;
 	}

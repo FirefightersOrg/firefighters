@@ -4,10 +4,8 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 import { isRedirect } from '@sveltejs/kit';
 import { createAdminManagedUser } from '$lib/server/services/user-admin';
 import { createBuyer, createCollector } from '$lib/server/services/parties';
-import {
-	attachCollectorPayment,
-	rejectCollectorPayment
-} from '$lib/server/services/collector-payments';
+import { rejectDeclaredCash } from '$lib/server/services/cash-movements';
+import { attachConfirmedPayments } from '$lib/server/services/settlements';
 import { submissionStatusLabel } from '$lib/portal/labels';
 import { closeSettlement } from '$lib/server/services/settlements';
 import { unprocessedSubmittedMessage } from '$lib/copy';
@@ -200,18 +198,37 @@ async function paymentRow(id: string) {
 	if (error) throw new Error(error.message);
 	return data as any;
 }
-async function latestDraftId(saleId: string, amount: number) {
-	const { data } = await admin.client
-		.from('payments')
-		.select('id')
+async function latestCashId(saleId: string, amount: number) {
+	const { data, error } = await admin.client
+		.from('movement_allocations')
+		.select('movement_id,received_movements!inner(gross_amount)')
 		.eq('sale_id', saleId)
-		.eq('amount', amount)
-		.eq('submitted_by_collector', true)
+		.eq('received_movements.gross_amount', amount)
 		.order('created_at', { ascending: false })
+		.order('id')
 		.limit(1)
 		.single();
-	return data!.id as string;
+	if (error) throw new Error(error.message);
+	return data!.movement_id as string;
 }
+async function movementRow(id: string) {
+	const { data, error } = await admin.client
+		.from('received_movements')
+		.select('*')
+		.eq('id', id)
+		.single();
+	if (error) throw new Error(error.message);
+	return data as any;
+}
+async function confirmCash(id: string) {
+	const { data, error } = await admin.client.rpc('movement_confirm', {
+		p_movement_id: id,
+		p_request_id: rid(`confirm-${id}`)
+	});
+	if (error) throw new Error(error.message);
+	return data.payment_ids[0] as string;
+}
+
 const formFields = (installmentId: string, amount: string, extra: Record<string, string> = {}) => ({
 	installmentId,
 	amount,
@@ -278,18 +295,17 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 	let settlementId: string;
 	let includedId: string;
 
-	it('collector A submits: a draft that counts for nothing yet', async () => {
+	it('collector A submits cash: an identified movement without a payment yet', async () => {
 		const result = await register(collectorA, saleA, formFields(installmentsA[0], '100,00'));
 		expect(result).toEqual({ redirect: `/portal/${campaignId}/ventas/${saleA}?enviado=1` });
-		includedId = await latestDraftId(saleA, 100);
-		expect(await paymentRow(includedId)).toMatchObject({
-			status: 'draft',
-			settlement_id: null,
+		includedId = await latestCashId(saleA, 100);
+		expect(await movementRow(includedId)).toMatchObject({
+			status: 'identified',
+			custody: 'collector',
 			collector_id: collectorAId,
 			created_by: collectorA.profile.id,
-			submitted_by_collector: true,
 			collector_note: 'Cobrado en mano',
-			payment_date: today()
+			paid_at_precision: 'date_only'
 		});
 		const { data: installment } = await admin.client
 			.from('installments')
@@ -318,7 +334,7 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 		]);
 		expect(data.reserved).toEqual({ [installmentsA[0]]: '100.00' });
 		expect(data.payments).toEqual([]);
-		expect(data.sale).toMatchObject({ paidAmount: '0.00', pendingAmount: '0.00' });
+		expect(data.sale).toMatchObject({ paidAmount: '0.00', pendingAmount: '100.00' });
 	});
 
 	it('refuses overpaying, counting drafts, and future dates', async () => {
@@ -340,9 +356,9 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 		const result = await register(collectorB, saleA, formFields(installmentsA[1], '10'));
 		expect(result).toMatchObject({ status: 404 });
 		const { count } = await admin.client
-			.from('payments')
+			.from('received_movements')
 			.select('id', { count: 'exact', head: true })
-			.eq('sale_id', saleA)
+			.eq('campaign_id', campaignId)
 			.eq('collector_id', collectorAId);
 		expect(count).toBe(1);
 		// And B cannot reach the RPCs that belong to the operator either.
@@ -367,7 +383,10 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 			p_payment_id: includedId
 		});
 		expect(error?.code).toBe('42501');
-		expect(await paymentRow(includedId)).toMatchObject({ status: 'draft', amount: 100 });
+		expect(await movementRow(includedId)).toMatchObject({
+			status: 'identified',
+			gross_amount: 100
+		});
 	});
 
 	it('operator includes it, closes the settlement and the payment is confirmed with its ledger', async () => {
@@ -380,9 +399,10 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 		const ctx = { requestId: rid('attach'), permissions: admin.permissions };
 		const before = await admin.client.rpc('settlement_totals', { p_settlement_id: settlementId });
 		expect(Number(before.data[0].total_amount)).toBe(0);
-		await attachCollectorPayment(admin.client, { settlementId, paymentId: includedId }, ctx);
+		includedId = await confirmCash(includedId);
+		await attachConfirmedPayments(admin.client, settlementId, [includedId], ctx);
 		expect(await paymentRow(includedId)).toMatchObject({
-			status: 'pending_in_settlement',
+			status: 'confirmed',
 			settlement_id: settlementId
 		});
 		const during = await admin.client.rpc('settlement_totals', { p_settlement_id: settlementId });
@@ -420,29 +440,23 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 	});
 
 	it('a closed settlement no longer accepts submissions', async () => {
-		await register(collectorA, saleA, formFields(installmentsA[1], '30'));
-		const draft = await latestDraftId(saleA, 30);
 		await expect(
-			attachCollectorPayment(
-				admin.client,
-				{ settlementId, paymentId: draft },
-				{ requestId: rid('late'), permissions: admin.permissions }
-			)
+			attachConfirmedPayments(admin.client, settlementId, [includedId], {
+				requestId: rid('late'),
+				permissions: admin.permissions
+			})
 		).rejects.toMatchObject({ kind: 'conflict' });
-		expect((await paymentRow(draft)).status).toBe('draft');
 	});
 
 	it('operator rejects with a reason: the collector sees it and the balance is released', async () => {
-		const draft = await latestDraftId(saleA, 30);
-		await rejectCollectorPayment(
+		await register(collectorA, saleA, formFields(installmentsA[1], '30'));
+		const draft = await latestCashId(saleA, 30);
+		await rejectDeclaredCash(
 			admin.client,
-			{ paymentId: draft, reason: 'No llegó la transferencia' },
+			{ movementId: draft, reason: 'No llegó la transferencia' },
 			{ requestId: rid('reject'), permissions: admin.permissions }
 		);
-		expect(await paymentRow(draft)).toMatchObject({
-			status: 'annulled',
-			annulment_reason: 'No llegó la transferencia'
-		});
+		expect(await movementRow(draft)).toMatchObject({ status: 'not_applicable' });
 		const data = await load(pageEvent(collectorA, saleA, 'load'));
 		const rejected = data.submissions.find((s: any) => s.id === draft);
 		expect(submissionStatusLabel(rejected.status)).toBe('Rechazado');
@@ -454,9 +468,9 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 		const retry = await register(collectorA, saleA, formFields(installmentsA[1], '100,00'));
 		expect(retry).toEqual({ redirect: `/portal/${campaignId}/ventas/${saleA}?enviado=1` });
 		await expect(
-			rejectCollectorPayment(
+			rejectDeclaredCash(
 				admin.client,
-				{ paymentId: draft, reason: 'otra vez' },
+				{ movementId: draft, reason: 'otra vez' },
 				{ requestId: rid('reject2'), permissions: admin.permissions }
 			)
 		).rejects.toMatchObject({ kind: 'conflict' });
@@ -467,10 +481,11 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 		await register(collectorA, saleA, fields);
 		await register(collectorA, saleA, fields);
 		const { count } = await admin.client
-			.from('payments')
+			.from('received_movements')
 			.select('id', { count: 'exact', head: true })
-			.eq('sale_id', saleA)
-			.eq('amount', 50);
+			.eq('campaign_id', campaignId)
+			.eq('collector_id', collectorAId)
+			.eq('gross_amount', 50);
 		expect(count).toBe(1);
 	});
 
@@ -490,13 +505,12 @@ describe('SAN-156: unprocessed collector submissions block the settlement close'
 	it('collector submits -> close fails with the Spanish message -> operator rejects -> close succeeds', async () => {
 		// A has leftover drafts (previous tests); B has its own, which must never block A.
 		const { data: pending } = await admin.client
-			.from('payments')
-			.select('id,amount')
+			.from('received_movements')
+			.select('id,gross_amount')
 			.eq('collector_id', collectorAId)
 			.eq('campaign_id', campaignId)
-			.eq('status', 'draft')
-			.eq('submitted_by_collector', true)
-			.order('amount', { ascending: false });
+			.eq('status', 'identified')
+			.order('gross_amount', { ascending: false });
 		expect(pending!.length).toBeGreaterThanOrEqual(2);
 		const [toInclude, ...toReject] = pending!.map((p) => p.id as string);
 		const settlementId = await rpcId(admin.client, 'settlement_open', {
@@ -506,7 +520,8 @@ describe('SAN-156: unprocessed collector submissions block the settlement close'
 			p_request_id: rid('san156-settlement')
 		});
 		const ctx = { requestId: rid('san156'), permissions: admin.permissions };
-		await attachCollectorPayment(admin.client, { settlementId, paymentId: toInclude }, ctx);
+		const confirmed = await confirmCash(toInclude);
+		await attachConfirmedPayments(admin.client, settlementId, [confirmed], ctx);
 
 		const dashboard = await admin.client.rpc('dashboard_submitted_payments', {
 			p_campaign_id: campaignId
@@ -532,7 +547,11 @@ describe('SAN-156: unprocessed collector submissions block the settlement close'
 		expect(still!.status).toBe('open');
 
 		for (const paymentId of toReject)
-			await rejectCollectorPayment(admin.client, { paymentId, reason: 'No se recibió' }, ctx);
+			await rejectDeclaredCash(
+				admin.client,
+				{ movementId: paymentId, reason: 'No se recibió' },
+				ctx
+			);
 		await closeSettlement(admin.client, { settlementId }, ctx);
 		const { data: closed } = await admin.client
 			.from('settlements')
@@ -542,10 +561,10 @@ describe('SAN-156: unprocessed collector submissions block the settlement close'
 		expect(closed!.status).toBe('closed');
 		// B's draft was never part of this and is still waiting.
 		const { count } = await admin.client
-			.from('payments')
+			.from('received_movements')
 			.select('id', { count: 'exact', head: true })
 			.eq('collector_id', (await collectorBRow()).id)
-			.eq('status', 'draft');
+			.eq('status', 'identified');
 		expect(count).toBe(1);
 	});
 });

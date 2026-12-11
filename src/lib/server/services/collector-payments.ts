@@ -7,8 +7,8 @@ import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 import { SettlementServiceError } from './settlements';
 
 /**
- * Collector-submitted payments (SAN-147). The collector registers a collection as a draft; it only counts once an
- * operator includes it in a settlement that is then closed. The collector is NEVER an input: the RPC resolves it
+ * Collector-submitted payments (SAN-147). Cash creates a received movement; transfers create a claim.
+ * Cash counts after manual confirmation, independently of settlement close. The collector is NEVER an input: the RPC resolves it
  * from the session. Errors are translated to neutral Spanish here (the database messages are English).
  */
 
@@ -24,7 +24,11 @@ export const submitCollectorPaymentSchema = z.object({
 	amount: money,
 	paymentMethod: z.enum(PAYMENT_METHODS),
 	paymentDate: z.string().date().optional(),
-	note: z.string().trim().max(COLLECTOR_NOTE_MAX).optional()
+	note: z
+		.string()
+		.trim()
+		.refine((s) => [...s].length <= COLLECTOR_NOTE_MAX)
+		.optional()
 });
 export const attachCollectorPaymentSchema = z.object({ settlementId: uuid, paymentId: uuid });
 export const rejectCollectorPaymentSchema = z.object({
@@ -92,18 +96,18 @@ async function rpc<T>(client: SupabaseClient, name: string, args: Record<string,
 	return result.data as T;
 }
 
-/** Collector: register a collection of one installment. Returns the draft payment id. */
+/** Collector: register a collection of one installment. Returns a cash movement id or a transfer claim id. */
 export async function submitCollectorPayment(
 	client: SupabaseClient,
 	input: SubmitCollectorPaymentInput,
 	ctx: CollectorPaymentContext
 ) {
+	requireAll(ctx.permissions, 'payment.create_own');
 	const p = submitCollectorPaymentSchema.safeParse(input);
 	if (!p.success)
 		throw new SettlementServiceError('validation', 'Datos del cobro inválidos.', {
 			cause: p.error
 		});
-	requireAll(ctx.permissions, 'payment.create_own');
 	return rpc<string>(client, 'portal_payment_submit', {
 		p_sale_id: p.data.saleId,
 		p_amount: p.data.amount,

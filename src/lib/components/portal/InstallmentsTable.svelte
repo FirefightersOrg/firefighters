@@ -24,7 +24,7 @@
 		// On a phone the state and what is in a settlement are part of the second line.
 		{ key: 'status', header: 'Estado', stack: 'hidden' },
 		{ key: 'amount', header: 'Monto', align: 'right', stack: 'hidden' },
-		{ key: 'pendingAmount', header: 'Pendiente de rendición', align: 'right', stack: 'hidden' },
+		{ key: 'pendingAmount', header: 'Pendiente de confirmación', align: 'right', stack: 'hidden' },
 		...(actions
 			? [{ key: 'actions', header: 'Acciones', stack: 'secondary' } satisfies TableColumn<Row>]
 			: [])
@@ -48,7 +48,7 @@
 			<span class="ml-1 inline-flex flex-wrap items-center gap-x-2 align-middle min-[720px]:hidden">
 				<StatusBadge kind="installment" status={row.status} />
 				{#if hasPending(row)}
-					<span>{formatMoney(row.pendingAmount, { decimals: 'always' })} en rendición</span>
+					<span>{formatMoney(row.pendingAmount, { decimals: 'always' })} pendiente</span>
 				{/if}
 			</span>
 		{:else if column.key === 'amount'}
