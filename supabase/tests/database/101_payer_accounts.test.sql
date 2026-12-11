@@ -1,12 +1,12 @@
 -- SAN-212 (S1-11): payer accounts, suggestions (CUIL / DNI / known link), learning, privacy, purge.
 begin;
-select plan(102);
+select plan(123);
 insert into auth.users(id,email) select ('a2120000-0000-0000-0000-00000000000'||n)::uuid,'san212-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2120000-0000-0000-0000-00000000000'||n)::uuid,('a2120000-0000-0000-0000-00000000000'||n)::uuid,'SAN212','san212-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2120000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'admin'))v(n,name) join public.roles r on r.name=v.name;
 create temp table ids(k text primary key,id uuid not null);
 insert into ids select p||'_'||k,gen_random_uuid() from unnest(array['buy','bond','sale','plan','i1','i2','i3','i4','i5','i6']) p, unnest(array['ped','t','d','da','db','dc','e','f']) k;
-insert into ids select k,gen_random_uuid() from unnest(array['c','ca','cb','m_ing','m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m_e','m_co']) k;
+insert into ids select k,gen_random_uuid() from unnest(array['c','ca','cb','m_ing','m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m4','m_e','m_co']) k;
 create function pg_temp.id(text) returns uuid language sql stable as $$select id from ids where k=$1$$;
 create function pg_temp.act(int) returns text language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2120000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
 grant execute on function pg_temp.id(text),pg_temp.act(int) to authenticated;
@@ -33,7 +33,7 @@ select pg_temp.mk('dc',null,'22233344',6);
 select pg_temp.mk('e',null,'3123456',7);
 select pg_temp.mk('f','27031234569','3123456',8);
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision)
-select pg_temp.id(k),'manual','san212-'||k,'transfer',case when k in ('m_dup0','m_none') then 777 when k='m3' then 50 else 100 end,now(),'instant' from unnest(array['m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m_e','m_co'])k;
+select pg_temp.id(k),'manual','san212-'||k,'transfer',case when k in ('m_dup0','m_none') then 777 when k='m3' then 50 else 100 end,now(),'instant' from unnest(array['m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m4','m_e','m_co'])k;
 
 -- check digit helper mirrors isCuitCheckDigitWrong
 select is((select public.is_cuit_check_digit_wrong('27301112225')),false,'valid check digit');
@@ -52,6 +52,19 @@ select is((select collector_id from public.received_movements where source_ref='
 select ok((select not (payload ? 'payer') and payload_hash ~ '^[0-9a-f]{64}$' from public.ingestion_events where source_ref='san212-ing'),'raw payer data redacted from the stored payload, hash kept');
 select is((public.movement_ingest('manual','san212-ing',100,'ARS',now()-interval '1 hour','instant','in',null,null,null,null,jsonb_build_object('payer',jsonb_build_object('tax_id','27-30111222-4','holder_name','Titular T')),'{}'::jsonb,'unverified','transfer',null,null,'req-ing'))->>'replay','true','replay of the redacted delivery stays idempotent');
 select lives_ok($$select public.movement_ingest('manual','san212-flat',100,'ARS',now()-interval '2 hours','instant','in',null,null,null,null,'{"payer_cuil":"20111111116","note":"x"}'::jsonb,'{}'::jsonb,'unverified','transfer',null,null,'req-flat')$$,'flat payer keys are accepted');
+-- redaction on corroboration, and a purged payer is never recreated
+select lives_ok($$select public.movement_ingest('manual','san212-co-1',33,'ARS',now()-interval '3 hours','instant','in','CORR212','BOMBEROS',null,null,jsonb_build_object('payer',jsonb_build_object('tax_id','20333333336')),'{}'::jsonb,'unverified','transfer',null,null,'req-co-1')$$,'creation with payer data');
+select lives_ok($$select public.movement_ingest('manual','san212-co-0',33,'ARS',now()-interval '3 hours','instant','in','CORR212B','BOMBEROS',null,null,'{}'::jsonb,'{}'::jsonb,'unverified','transfer',null,null,'req-co-0')$$,'creation without payer data');
+select lives_ok($$select public.movement_ingest('bank_statement','san212-co-0b',33,'ARS',now()-interval '3 hours','instant','in','CORR212B','BOMBEROS',null,null,jsonb_build_object('payer',jsonb_build_object('tax_id','20444444444','cbu','0000000000000000000000')),'{}'::jsonb,'authenticated','transfer',null,null,'req-co-0b')$$,'corroboration brings payer data');
+select ok((select m.payer_account_id is not null and pa.tax_id='20444444444' and not (e.payload ? 'payer') from public.received_movements m join public.payer_accounts pa on pa.id=m.payer_account_id join public.ingestion_events e on e.source_ref='san212-co-0b' where m.operation_number='CORR212B'),'corroboration attaches the payer and redacts the payload');
+select pg_temp.act(4);
+set local role authenticated;
+select lives_ok($$select public.payer_purge((select payer_account_id from public.received_movements where operation_number='CORR212'),'Suppression','purge-co')$$,'purge the payer of the first movement');
+reset role;
+select lives_ok($$select public.movement_ingest('bank_statement','san212-co-2',33,'ARS',now()-interval '3 hours','instant','in','CORR212','BOMBEROS',null,null,jsonb_build_object('payer',jsonb_build_object('tax_id','20333333336','holder_name','Titular')),'{}'::jsonb,'authenticated','transfer',null,null,'req-co-2')$$,'corroboration after the purge');
+select is((select count(*) from public.payer_accounts where tax_id='20333333336'),0::bigint,'a purged payer is not recreated by a corroboration');
+select is((select count(*) from public.ingestion_events e join public.received_movements m on m.id=e.movement_id where m.operation_number='CORR212' and (e.payload ? 'payer')),0::bigint,'no payer data left in any event of the movement');
+select is((select count(*) from public.payer_accounts where holder_name='Titular'),0::bigint,'no payer data stored again');
 select ok((select e.payload = '{"note":"x"}'::jsonb and exists (select 1 from public.received_movements m join public.payer_accounts pa on pa.id=m.payer_account_id where m.id=e.movement_id and pa.tax_id='20111111116') from public.ingestion_events e where e.source_ref='san212-flat'),'flat keys moved to payer_accounts and redacted');
 
 -- rule 3: the DNI inside the CUIL = buyers.document_number
@@ -138,6 +151,17 @@ select is((select count(*) from public.movement_claim_conflict_signals(pg_temp.i
 select is((select count(*) from public.movement_claim_conflict_signals(pg_temp.id('m_t'),pg_temp.id('cb'))),0::bigint,'no payer, no signal');
 select is((select count(*) from public.movement_claim_conflict_signals((select id from public.received_movements where source_ref='san212-ing'),pg_temp.id('cb')) where signal='payer_cuil_other_collector_buyer' and buyer_id=pg_temp.id('buy_t')),1::bigint,'the CUIL signal now reads the payer account');
 
+-- confirmations in tranches count each tranche once
+select pg_temp.act(1);
+set local role authenticated;
+select lives_ok($$select public.movement_set_payer(pg_temp.id('m4'),'20123456786',null,null,null,'set-m4')$$,'payer for the tranches movement');
+select lives_ok($$select public.movement_allocate(pg_temp.id('m4'),pg_temp.id('sale_da'),jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('i1_da'),'amount',50)),'alloc-m4a')$$,'first tranche allocated');
+select lives_ok($$select public.movement_confirm(pg_temp.id('m4'),'confirm-m4a')$$,'first tranche confirmed');
+select lives_ok($$select public.movement_allocate(pg_temp.id('m4'),pg_temp.id('sale_dc'),jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('i1_dc'),'amount',50)),'alloc-m4b')$$,'second tranche allocated');
+select lives_ok($$select public.movement_confirm(pg_temp.id('m4'),'confirm-m4b')$$,'second tranche confirmed');
+reset role;
+select is((select array_agg(l.confirmed_count order by l.buyer_id) from public.payer_account_buyers l join public.received_movements m on m.payer_account_id=l.payer_account_id where m.id=pg_temp.id('m4') and l.buyer_id in (pg_temp.id('buy_da'),pg_temp.id('buy_dc'))),array[1,1],'each tranche counted once (the first buyer is not counted again)');
+
 -- 7 digit DNI, personal prefix only, CUIL = tax_id implies the DNI (no double count)
 select pg_temp.act(1);
 set local role authenticated;
@@ -187,12 +211,22 @@ select lives_ok($$select public.movement_confirm(pg_temp.id('m3'),'confirm-m3')$
 reset role;
 select ok((select l.status='revoked' and l.confirmed_count=2 from public.payer_account_buyers l join public.received_movements m on m.payer_account_id=l.payer_account_id where m.id=pg_temp.id('m3') and l.buyer_id=pg_temp.id('buy_ped')),'re-confirming after an unlink keeps the link revoked and does not bump the count');
 
+-- request_id idempotency of link / unlink / purge
+select pg_temp.act(2);
+set local role authenticated;
+select lives_ok($$select public.payer_unlink((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup0')),pg_temp.id('buy_db'),'Wrong buyer','unlink-db')$$,'unlink the duplicates link');
+select lives_ok($$select public.payer_link((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup0')),pg_temp.id('buy_db'),'link-db')$$,'a delayed replay of the original link request does not fail');
+select lives_ok($$select public.payer_unlink((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup0')),pg_temp.id('buy_db'),'Wrong buyer','unlink-db')$$,'unlink replays by request id');
+reset role;
+select is((select status from public.payer_account_buyers where payer_account_id=(select payer_account_id from public.received_movements where id=pg_temp.id('m_dup0')) and buyer_id=pg_temp.id('buy_db')),'revoked','the replayed link did not reactivate the revoked link');
+select is((select count(*) from public.audit_log where action='payer.link' and request_id='link-db'),1::bigint,'the replay wrote no audit row');
 -- purge
 insert into public.ingestion_events(source,source_ref,payload,payload_hash,movement_id) values('manual','san212-dup-ev','{"payer":{"tax_id":"20222333444"},"payer_cuil":"20222333444","k":1}',repeat('a',64),pg_temp.id('m_dup'));
 select pg_temp.act(4);
 set local role authenticated;
 select lives_ok($$select public.payer_purge((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup')),'Suppression request','purge-dup')$$,'admin purges an account');
 select throws_ok($$select public.payer_purge((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup')),'again','purge-again')$$,'22023',null,'already purged');
+select lives_ok($$select public.payer_purge((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup')),'Suppression request','purge-dup')$$,'a purge replay by request id returns without error');
 select throws_ok($$select public.payer_link((select pm.payer_account_id from public.received_movements pm where pm.id=pg_temp.id('m_dup')),pg_temp.id('buy_da'),'link-purged')$$,'22023',null,'purged account cannot be linked');
 reset role;
 select ok((select pa.status='purged' and pa.tax_id is null and pa.cbu is null and pa.alias is null and pa.holder_name is null and pa.dni_from_tax_id is null and pa.purged_at is not null from public.payer_accounts pa join public.received_movements m on m.payer_account_id=pa.id where m.id=pg_temp.id('m_dup')),'purge nulls identifiers and name');

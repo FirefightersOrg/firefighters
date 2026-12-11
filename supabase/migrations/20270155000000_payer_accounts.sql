@@ -5,8 +5,9 @@
 -- BEFORE the callers lock installments, so nothing that runs after an installment lock may take a stronger
 -- lock on that row. movement_confirm locks installments and only then records the link: it never locks the
 -- payer row explicitly (the link upsert takes a FOR KEY SHARE through the FK, compatible with NO KEY UPDATE).
--- FOR UPDATE on a payer row is used only by payer_link / payer_unlink / payer_purge, which lock no
--- installment (purge locks the payer's movements first, then the payer). Link rows are locked in buyer id order.
+-- payer_link / payer_unlink / payer_purge take FOR NO KEY UPDATE (FOR UPDATE would wait on the KEY SHARE of a
+-- confirmation that waits on the link row: a deadlock); they lock no installment (purge locks the payer's
+-- movements first, then the payer; its final UPDATE nulls key columns, but by then it holds no installment). Link rows are locked in buyer id order.
 
 -- Mirror of isCuitCheckDigitWrong (src/lib/domain/parties.ts): only an 11 digit value can be wrong.
 create function public.is_cuit_check_digit_wrong(p_value text) returns boolean
@@ -215,15 +216,18 @@ declare m public.received_movements; v_sale uuid; v_collector uuid; v_count int;
 begin
   select * into m from public.received_movements where id=p_movement_id for update;
   if not found or m.needs_review then return; end if;
-  if m.concept is not null then
-    -- Lock all potentially matching installments in one global order before measuring balances.
-    perform 1 from public.installments i join public.payment_plans pp on pp.id=i.payment_plan_id
-      join public.sales s on s.id=pp.sale_id join public.campaigns c on c.id=s.campaign_id
-      where c.status='active' and s.status in ('active','pending') and i.status <> 'annulled'
-        and exists (select 1 from public.bond_numbers bn where bn.bond_id=s.bond_id and bn.released_at is null
+  -- Lock the UNION of every installment this function may read (concept candidates and the top payer
+  -- candidates) once, in id order, before measuring any balance. Two ingests then never lock overlapping
+  -- sets in different orders, whether or not the concept rule matches.
+  perform 1 from public.installments i join public.payment_plans pp on pp.id=i.payment_plan_id
+    join public.sales s on s.id=pp.sale_id join public.campaigns c on c.id=s.campaign_id
+    where c.status='active' and s.status in ('active','pending') and i.status <> 'annulled'
+      and ((m.concept is not null and exists (select 1 from public.bond_numbers bn where bn.bond_id=s.bond_id and bn.released_at is null
           and exists (select 1 from regexp_matches(m.concept,'[0-9]+','g') r
-            where coalesce(nullif(ltrim(r[1],'0'),''),'0')=bn.number_value::text))
-      order by i.id for update of i;
+            where coalesce(nullif(ltrim(r[1],'0'),''),'0')=bn.number_value::text)))
+        or s.buyer_id = any(coalesce((select array_agg(x.buyer_id) from public.movement_payer_candidates_internal(m.id) x where x.candidate_rank <= 5),'{}'::uuid[])))
+    order by i.id for update of i;
+  if m.concept is not null then
     select count(*), (array_agg(id order by id))[1] into v_count,v_sale from (
       select distinct s.id from public.sales s join public.campaigns c on c.id=s.campaign_id
       join public.payment_plans pp on pp.sale_id=s.id join public.installments i on i.payment_plan_id=pp.id
@@ -329,8 +333,13 @@ begin
     raise exception 'invalid request id' using errcode='22023';
   end if;
   if not exists (select 1 from public.buyers where id=p_buyer_id) then raise exception 'buyer not found' using errcode='P0002'; end if;
-  select * into p from public.payer_accounts where id=p_payer_account_id for update;
+  -- NO KEY UPDATE: link/unlink/purge do not change the key, and a stronger lock would deadlock with the
+  -- KEY SHARE that payer_learn_links (inside movement_confirm) takes through the link FK.
+  select * into p from public.payer_accounts where id=p_payer_account_id for no key update;
   if not found then raise exception 'payer account not found' using errcode='P0002'; end if;
+  -- A replay of a request that already ran returns before the state is validated.
+  if exists (select 1 from public.audit_log where action='payer.link' and entity_type='payer_account' and entity_id=p_payer_account_id::text
+      and request_id=p_request_id and actor_user_id is not distinct from v_actor and new_value->>'buyer_id'=p_buyer_id::text) then return; end if;
   if p.status <> 'active' then raise exception 'payer account is purged' using errcode='22023'; end if;
   select * into v_old from public.payer_account_buyers where payer_account_id=p_payer_account_id and buyer_id=p_buyer_id for update;
   if found then
@@ -354,7 +363,9 @@ begin
   if v_reason is null or length(v_reason)>1000 or nullif(btrim(p_request_id),'') is null or p_request_id <> btrim(p_request_id) or length(p_request_id)>1000 then
     raise exception 'invalid reason or request id' using errcode='22023';
   end if;
-  perform 1 from public.payer_accounts where id=p_payer_account_id for update;
+  perform 1 from public.payer_accounts where id=p_payer_account_id for no key update;
+  if exists (select 1 from public.audit_log where action='payer.unlink' and entity_type='payer_account' and entity_id=p_payer_account_id::text
+      and request_id=p_request_id and actor_user_id is not distinct from v_actor and new_value->>'buyer_id'=p_buyer_id::text) then return; end if;
   select * into v_old from public.payer_account_buyers where payer_account_id=p_payer_account_id and buyer_id=p_buyer_id for update;
   if not found or v_old.status <> 'active' then raise exception 'active link not found' using errcode='P0002'; end if;
   update public.payer_account_buyers set status='revoked', revoked_by=v_actor, revoked_at=now()
@@ -376,8 +387,10 @@ begin
   end if;
   -- movement(s) first, then the payer (lock order)
   perform 1 from public.received_movements where payer_account_id=p_payer_account_id order by id for update;
-  select * into p from public.payer_accounts where id=p_payer_account_id for update;
+  select * into p from public.payer_accounts where id=p_payer_account_id for no key update;
   if not found then raise exception 'payer account not found' using errcode='P0002'; end if;
+  if exists (select 1 from public.audit_log where action='payer.purge' and entity_type='payer_account' and entity_id=p_payer_account_id::text
+      and request_id=p_request_id and actor_user_id is not distinct from v_actor) then return; end if;
   if p.status = 'purged' then raise exception 'payer account already purged' using errcode='22023'; end if;
   update public.movement_allocations set status='released', released_by=v_actor, released_at=now(), release_reason='Payer purged'
     where method='payer_account_suggestion' and status='suggested'
@@ -395,22 +408,23 @@ begin
 end $$;
 
 -- Called by movement_confirm after the payments exist: records or reinforces payer <-> buyer links
--- for the buyers whose bonds were paid. A revoked link is left revoked (never suggested again).
-create function public.payer_learn_links(p_movement_id uuid, p_actor uuid) returns void
+-- for the buyers of the payments created by THIS confirmation only (a movement confirmed in tranches
+-- does not count earlier tranches again). A revoked link is left revoked (never suggested again).
+create function public.payer_learn_links(p_movement_id uuid, p_actor uuid, p_payment_ids uuid[]) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v_payer uuid; r record;
 begin
   select pa.id into v_payer from public.received_movements m join public.payer_accounts pa on pa.id=m.payer_account_id
     where m.id=p_movement_id and pa.status='active';
   if v_payer is null then return; end if;
-  for r in select distinct buyer_id from public.payments where received_movement_id=p_movement_id and status='confirmed' and buyer_id is not null order by buyer_id loop
+  for r in select distinct buyer_id from public.payments where id = any(p_payment_ids) and received_movement_id=p_movement_id and status='confirmed' and buyer_id is not null order by buyer_id loop
     insert into public.payer_account_buyers(payer_account_id,buyer_id,linked_by,confirmed_count,last_confirmed_at)
     values(v_payer,r.buyer_id,p_actor,1,now())
     on conflict (payer_account_id,buyer_id) do update set confirmed_count=public.payer_account_buyers.confirmed_count+1, last_confirmed_at=now()
       where public.payer_account_buyers.status='active';
   end loop;
 end $$;
-revoke all on function public.payer_learn_links(uuid,uuid) from public, anon, authenticated, service_role;
+revoke all on function public.payer_learn_links(uuid,uuid,uuid[]) from public, anon, authenticated, service_role;
 
 revoke all on function public.movement_set_payer(uuid,text,text,text,text,text), public.movement_payer_candidates(uuid),
   public.payer_link(uuid,uuid,text), public.payer_unlink(uuid,uuid,text,text), public.payer_purge(uuid,text,text)
@@ -462,18 +476,6 @@ begin
     values(p_source,p_source_ref,p_gross_amount,p_currency,p_paid_at,p_paid_at_precision,p_direction,v_operation,v_account,p_provider_fee,case when p_provider_fee is not null then p_gross_amount-p_provider_fee end,nullif(btrim(p_concept),''),p_verification,case when p_verification <> 'unverified' then now() end,p_method,p_collector_id,case when p_source = 'collector_cash' then 'collector' else 'bomberos' end,p_created_by)
     returning * into m;
     v_created := true;
-    -- Optional third-party payer data of the source (6.3): kept only in payer_accounts.
-    -- Then the raw copy is redacted from the stored payload (the hash was computed from the original
-    -- payload, so replays stay idempotent; the payload no longer holds third-party data).
-    if p_payload is not null and (jsonb_typeof(p_payload->'payer') = 'object' or p_payload ?| array['payer_cuil','payer_cuit','payer_tax_id']) then
-      v_payer := public.payer_account_upsert(
-        coalesce(p_payload->'payer'->>'tax_id', p_payload->>'payer_cuil', p_payload->>'payer_cuit', p_payload->>'payer_tax_id'),
-        p_payload->'payer'->>'cbu', p_payload->'payer'->>'alias', p_payload->'payer'->>'holder_name');
-      if v_payer is not null then
-        update public.received_movements set payer_account_id = v_payer where id = m.id returning * into m;
-      end if;
-      update public.ingestion_events set payload = payload - 'payer' - 'payer_cuil' - 'payer_cuit' - 'payer_tax_id' where id = e.id;
-    end if;
   else
     old_m := m;
     v_conflict := m.gross_amount is distinct from p_gross_amount or (m.paid_at at time zone 'America/Argentina/Buenos_Aires')::date is distinct from (p_paid_at at time zone 'America/Argentina/Buenos_Aires')::date;
@@ -483,6 +485,21 @@ begin
       needs_review = m.needs_review or v_conflict,
       review_reason = case when v_conflict then coalesce(m.review_reason,'Conflicting amount or Buenos Aires payment date') else m.review_reason end
     where id = m.id returning * into m;
+  end if;
+  -- Optional third-party payer data of the source (6.3), for creations AND corroborations: kept only in
+  -- payer_accounts; the raw copy is redacted from the stored payload (the hash was computed from the
+  -- original payload, so replays stay idempotent). A movement that already has an account (purged or not) is
+  -- never given another one: a purged account is not recreated and none of its data is stored again.
+  if p_payload is not null and (jsonb_typeof(p_payload->'payer') = 'object' or p_payload ?| array['payer_cuil','payer_cuit','payer_tax_id']) then
+    if m.payer_account_id is null then -- a movement that already has an account (even a purged one) never gets another
+      v_payer := public.payer_account_upsert(
+        coalesce(p_payload->'payer'->>'tax_id', p_payload->>'payer_cuil', p_payload->>'payer_cuit', p_payload->>'payer_tax_id'),
+        p_payload->'payer'->>'cbu', p_payload->'payer'->>'alias', p_payload->'payer'->>'holder_name');
+      if v_payer is not null then
+        update public.received_movements set payer_account_id = v_payer where id = m.id returning * into m;
+      end if;
+    end if;
+    update public.ingestion_events set payload = payload - 'payer' - 'payer_cuil' - 'payer_cuit' - 'payer_tax_id' where id = e.id;
   end if;
   -- The event must point at the movement BEFORE the claim matcher runs: the conflict signals read the payer from it.
   update public.ingestion_events set movement_id = m.id, status = 'processed', processed_at = now() where id = e.id;
@@ -576,7 +593,7 @@ begin
   end loop;
   update public.bonds b set financial_status_snapshot=public.bond_financial_status_from_installments(b.id)
     where b.id in (select bond_id from public.sales where id in (select sale_id from public.movement_allocations where movement_id=m.id and payment_id in (select value::text::uuid from jsonb_array_elements_text(v_ids))));
-  perform public.payer_learn_links(m.id,v_actor);
+  perform public.payer_learn_links(m.id,v_actor,coalesce((select array_agg(value::uuid) from jsonb_array_elements_text(v_ids)),'{}'::uuid[]));
   v_result := jsonb_build_object('movement_id',m.id,'status',public.movement_recompute_status(m.id),'payment_ids',v_ids);
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,request_id)
     values(v_actor,'movement.confirm','received_movement',m.id::text,to_jsonb(m),v_result,p_request_id);
