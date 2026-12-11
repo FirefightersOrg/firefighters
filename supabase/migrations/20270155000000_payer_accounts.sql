@@ -294,6 +294,9 @@ begin
     where movement_id=m.id and method='payer_account_suggestion' and status='suggested';
   get diagnostics v_released = row_count;
   update public.received_movements set payer_account_id=v_payer where id=m.id;
+  -- Late payer data re-evaluates a pending weak claim proposal (S1-9, 5.2 step 3): a payer linked to a buyer
+  -- of another collector releases it and asks for a person.
+  perform public.movement_claim_reevaluate_weak(m.id);
   perform public.movement_suggest_payer(m.id);
   select count(*) into v_n from public.movement_allocations where movement_id=m.id and method='payer_account_suggestion' and status='suggested';
   v_result := jsonb_build_object('movement_id',m.id,'has_payer',v_payer is not null,'suggestions',v_n);
@@ -432,7 +435,7 @@ revoke all on function public.movement_set_payer(uuid,text,text,text,text,text),
 grant execute on function public.movement_set_payer(uuid,text,text,text,text,text), public.movement_payer_candidates(uuid),
   public.payer_link(uuid,uuid,text), public.payer_unlink(uuid,uuid,text,text), public.payer_purge(uuid,text,text) to authenticated;
 
--- Latest definition: 20270154 (claim matcher, operation-number advisory lock, event linked before matching) + payer data of the source.
+-- Latest definition: 20270154 (claim matcher, source discrepancy, weak re-evaluation) + payer data of the source.
 create or replace function public.movement_ingest(
   p_source text, p_source_ref text, p_gross_amount numeric, p_currency text,
   p_paid_at timestamptz, p_paid_at_precision text, p_direction text,
@@ -483,6 +486,7 @@ begin
       verification = case when array_position(v_levels,p_verification) > array_position(v_levels,m.verification) then p_verification else m.verification end,
       verified_at = case when array_position(v_levels,p_verification) > array_position(v_levels,m.verification) then now() else m.verified_at end,
       needs_review = m.needs_review or v_conflict,
+      review_discrepancy = m.review_discrepancy or v_conflict,
       review_reason = case when v_conflict then coalesce(m.review_reason,'Conflicting amount or Buenos Aires payment date') else m.review_reason end
     where id = m.id returning * into m;
   end if;
@@ -507,6 +511,9 @@ begin
     perform public.movement_identify_deterministic(m.id);
     perform public.movement_claims_match_open(m.id, p_request_id);
     select * into m from public.received_movements where id = m.id;
+  else
+    -- Late payer data (a corroboration) re-evaluates the pending weak claim proposals.
+    if public.movement_claim_reevaluate_weak(m.id) then select * into m from public.received_movements where id = m.id; end if;
   end if;
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,request_id)
   values(p_created_by,case when v_created then 'movement.create' else 'movement.corroborate' end,'received_movement',m.id::text,case when v_created then null else to_jsonb(old_m) end,case when v_created then to_jsonb(m) || jsonb_build_object('allocations', (select coalesce(jsonb_agg(to_jsonb(a) order by a.id),'[]'::jsonb) from public.movement_allocations a where a.movement_id=m.id)) else to_jsonb(m) end,p_request_id);

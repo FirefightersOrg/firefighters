@@ -1,12 +1,12 @@
 -- SAN-212 (S1-11): payer accounts, suggestions (CUIL / DNI / known link), learning, privacy, purge.
 begin;
-select plan(123);
+select plan(128);
 insert into auth.users(id,email) select ('a2120000-0000-0000-0000-00000000000'||n)::uuid,'san212-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2120000-0000-0000-0000-00000000000'||n)::uuid,('a2120000-0000-0000-0000-00000000000'||n)::uuid,'SAN212','san212-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2120000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'admin'))v(n,name) join public.roles r on r.name=v.name;
 create temp table ids(k text primary key,id uuid not null);
-insert into ids select p||'_'||k,gen_random_uuid() from unnest(array['buy','bond','sale','plan','i1','i2','i3','i4','i5','i6']) p, unnest(array['ped','t','d','da','db','dc','e','f']) k;
-insert into ids select k,gen_random_uuid() from unnest(array['c','ca','cb','m_ing','m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m4','m_e','m_co']) k;
+insert into ids select p||'_'||k,gen_random_uuid() from unnest(array['buy','bond','sale','plan','i1','i2','i3','i4','i5','i6']) p, unnest(array['ped','t','d','da','db','dc','e','f','w']) k;
+insert into ids select k,gen_random_uuid() from unnest(array['c','ca','cb','m_ing','m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m4','m_e','m_co','m_w']) k;
 create function pg_temp.id(text) returns uuid language sql stable as $$select id from ids where k=$1$$;
 create function pg_temp.act(int) returns text language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2120000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
 grant execute on function pg_temp.id(text),pg_temp.act(int) to authenticated;
@@ -15,12 +15,12 @@ insert into public.campaigns(id,name,simple_bond_value,installment_count,install
 update public.campaigns set status='active' where id=pg_temp.id('c');
 insert into public.collectors(id,display_name) values(pg_temp.id('ca'),'SAN212 A'),(pg_temp.id('cb'),'SAN212 B');
 -- One buyer with a live sale of four installments of 50 per key.
-create function pg_temp.mk(k text, tax text, doc text, n int) returns void language plpgsql as $$
+create function pg_temp.mk(k text, tax text, doc text, n int, col text default 'ca') returns void language plpgsql as $$
 begin
   insert into public.buyers(id,type,first_name,tax_id,document_number) values(pg_temp.id('buy_'||k),'individual','SAN212 '||k,tax,doc);
   insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values(pg_temp.id('bond_'||k),pg_temp.id('c'),'simple','printed',1,200,'available');
   insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values(pg_temp.id('c'),pg_temp.id('bond_'||k),n,'base');
-  insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(pg_temp.id('sale_'||k),pg_temp.id('c'),pg_temp.id('bond_'||k),pg_temp.id('buy_'||k),pg_temp.id('ca'),'installments',300,'b2120000-0000-0000-0000-000000000001');
+  insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(pg_temp.id('sale_'||k),pg_temp.id('c'),pg_temp.id('bond_'||k),pg_temp.id('buy_'||k),pg_temp.id(col),'installments',300,'b2120000-0000-0000-0000-000000000001');
   insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('plan_'||k),pg_temp.id('sale_'||k),6,300);
   insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('i'||g||'_'||k),pg_temp.id('plan_'||k),g,date '2026-01-01'+g*30,50 from generate_series(1,6) g;
 end $$;
@@ -32,8 +32,9 @@ select pg_temp.mk('db','20222333444',null,5);
 select pg_temp.mk('dc',null,'22233344',6);
 select pg_temp.mk('e',null,'3123456',7);
 select pg_temp.mk('f','27031234569','3123456',8);
+select pg_temp.mk('w',null,null,9,'cb');
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision)
-select pg_temp.id(k),'manual','san212-'||k,'transfer',case when k in ('m_dup0','m_none') then 777 when k='m3' then 50 else 100 end,now(),'instant' from unnest(array['m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m4','m_e','m_co'])k;
+select pg_temp.id(k),'manual','san212-'||k,'transfer',case when k in ('m_dup0','m_none') then 777 when k='m3' then 50 else 100 end,now(),'instant' from unnest(array['m1','m2','m_t','m_d','m_dup0','m_dup','m_none','m3','m4','m_e','m_co','m_w'])k;
 
 -- check digit helper mirrors isCuitCheckDigitWrong
 select is((select public.is_cuit_check_digit_wrong('27301112225')),false,'valid check digit');
@@ -161,6 +162,23 @@ select lives_ok($$select public.movement_allocate(pg_temp.id('m4'),pg_temp.id('s
 select lives_ok($$select public.movement_confirm(pg_temp.id('m4'),'confirm-m4b')$$,'second tranche confirmed');
 reset role;
 select is((select array_agg(l.confirmed_count order by l.buyer_id) from public.payer_account_buyers l join public.received_movements m on m.payer_account_id=l.payer_account_id where m.id=pg_temp.id('m4') and l.buyer_id in (pg_temp.id('buy_da'),pg_temp.id('buy_dc'))),array[1,1],'each tranche counted once (the first buyer is not counted again)');
+
+-- late payer data re-evaluates a weak claim proposal (S1-9)
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values
+  (pg_temp.id('m_w'),'installment',pg_temp.id('sale_w'),pg_temp.id('i1_w'),pg_temp.id('plan_w'),50,'proposed','collector_claim_window'),
+  (pg_temp.id('m_w'),'installment',pg_temp.id('sale_w'),pg_temp.id('i2_w'),pg_temp.id('plan_w'),50,'proposed','collector_claim_window');
+insert into public.movement_claims(claimed_by,collector_id,claimed_amount,claimed_paid_at,sale_id,installments,status,match_kind,movement_id,match_note,matched_at,request_id)
+values('b2120000-0000-0000-0000-000000000001',pg_temp.id('cb'),100,now(),pg_temp.id('sale_w'),
+  jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('i1_w'),'amount',50),jsonb_build_object('installment_id',pg_temp.id('i2_w'),'amount',50)),
+  'matched','amount_window',pg_temp.id('m_w'),'proposed',now(),'san212-weak');
+select is((select status from public.received_movements where id=pg_temp.id('m_w')),'identified','weak claim proposal without payer data');
+select pg_temp.act(1);
+set local role authenticated;
+select lives_ok($$select public.movement_set_payer(pg_temp.id('m_w'),'27301112224',null,null,null,'set-w')$$,'payer of a buyer of another collector set afterwards');
+reset role;
+select ok((select needs_review from public.received_movements where id=pg_temp.id('m_w')),'the weak claim now needs a person');
+select is((select count(*) from public.movement_allocations where movement_id=pg_temp.id('m_w') and method='collector_claim_window' and status='proposed'),0::bigint,'the weak proposal is released');
+select is((select match_note from public.movement_claims where request_id='san212-weak'),'needs_review','the claim records the review');
 
 -- 7 digit DNI, personal prefix only, CUIL = tax_id implies the DNI (no double count)
 select pg_temp.act(1);
