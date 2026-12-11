@@ -83,6 +83,10 @@ create unique index movement_claims_movement_collector_key on public.movement_cl
 create index movement_claims_open_idx on public.movement_claims(status, created_at) where status in ('open','conflict');
 create index movement_claims_movement_idx on public.movement_claims(movement_id) where movement_id is not null;
 
+-- A discrepancy reported by a source (amount or date differ on corroboration) is tracked apart from the claim
+-- reasons, so resolving a claim conflict can never clear it (SAN-210 review).
+alter table public.received_movements add column review_discrepancy boolean not null default false;
+
 create function public.movement_claims_guard() returns trigger language plpgsql set search_path = '' as $$
 begin
   if (new.id,new.claimed_by,new.collector_id,new.operation_number,new.claimed_amount,new.claimed_paid_at,new.sale_id,new.installments,new.request_id)
@@ -256,6 +260,33 @@ begin
 end $$;
 revoke all on function public.movement_claims_match_open(uuid, text) from public, anon, authenticated, service_role;
 
+-- Re-evaluates the pending WEAK proposals of a movement when payer data arrives late (a corroboration by another
+-- source, or S1-11's movement_set_payer). If the payer now looks like a buyer of another collector, the weak
+-- proposal is released and the movement needs a person (5.2 step 3). Internal: callers hold no lock requirement,
+-- the function locks the movement first and then its claims by id. Returns true when something was flagged.
+create function public.movement_claim_reevaluate_weak(p_movement_id uuid) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare m public.received_movements; c public.movement_claims; v_actor uuid := public.current_profile_id(); v_flagged boolean := false;
+begin
+  select * into m from public.received_movements where id = p_movement_id for update;
+  if not found then return false; end if;
+  for c in select * from public.movement_claims where movement_id = m.id and status = 'matched' and match_kind = 'amount_window' and match_note = 'proposed'
+    order by id for update loop
+    if exists (select 1 from public.movement_claim_conflict_signals(m.id, c.collector_id)) then
+      update public.movement_allocations set status = 'released', released_by = coalesce(v_actor, c.claimed_by), released_at = now(),
+        release_reason = 'Weak claim re-evaluated: payer data arrived'
+        where movement_id = m.id and sale_id = c.sale_id and status = 'proposed' and payment_id is null and method = 'collector_claim_window';
+      update public.movement_claims set match_note = 'needs_review' where id = c.id;
+      perform public.movement_claim_flag(m.id, (public.movement_claim_review_reasons())[2]);
+      insert into public.audit_log(actor_user_id,action,entity_type,entity_id,new_value)
+      values (v_actor,'movement_claim.reevaluate','movement_claim',c.id::text,jsonb_build_object('movement_id',m.id,'outcome','needs_review'));
+      v_flagged := true;
+    end if;
+  end loop;
+  return v_flagged;
+end $$;
+revoke all on function public.movement_claim_reevaluate_weak(uuid) from public, anon, authenticated, service_role;
+
 create function public.movement_claim_view(p_claim_id uuid) returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('claim_id', id, 'status', case status when 'conflict' then 'in_review' else status end)
   from public.movement_claims where id = p_claim_id
@@ -306,6 +337,14 @@ begin
   -- Serialises with movement_ingest on the same operation number: neither side can commit without seeing the
   -- other. Window claims (no operation number) take no lock: the open-claims report is their safety net.
   if v_op is not null then perform pg_advisory_xact_lock(hashtextextended('op:' || v_op, 210)); end if;
+  -- Lock order movement -> sale (movement_confirm): the candidate movements are locked BEFORE the claim insert,
+  -- whose foreign key takes KEY SHARE on the sale. The matcher then finds them already locked.
+  if v_op is not null then
+    perform 1 from public.received_movements where operation_number = v_op and direction = 'in' order by id for update;
+  else
+    perform 1 from public.received_movements where method = 'transfer' and direction = 'in' and status = 'unidentified' and gross_amount = p_claimed_amount
+      and paid_at between p_claimed_paid_at - public.movement_claim_window() and p_claimed_paid_at + public.movement_claim_window() order by id for update;
+  end if;
   begin
     insert into public.movement_claims(claimed_by,collector_id,operation_number,claimed_amount,claimed_paid_at,sale_id,installments,request_id)
     values (v_actor,v_collector,v_op,p_claimed_amount,p_claimed_paid_at,p_sale_id,v_items,p_request_id) returning * into c;
@@ -408,7 +447,9 @@ begin
     where movement_id = p_movement_id and status = 'proposed' and payment_id is null and method in ('collector_claim','collector_claim_window')
       and sale_id is distinct from (select sale_id from public.movement_claims where id = p_claim_id);
   -- Only the review raised by the claim flow is cleared; an unrelated review_reason survives.
-  update public.received_movements set needs_review = false, review_reason = null
+  -- A discrepancy reported by a source (review_discrepancy) is never cleared here: it keeps needs_review.
+  update public.received_movements set needs_review = review_discrepancy,
+    review_reason = case when review_discrepancy then 'Conflicting amount or Buenos Aires payment date' end
     where id = p_movement_id and review_reason = any(public.movement_claim_review_reasons());
   if p_claim_id is not null then
     select * into c from public.movement_claims where id = p_claim_id;
@@ -517,6 +558,7 @@ begin
       verification = case when array_position(v_levels,p_verification) > array_position(v_levels,m.verification) then p_verification else m.verification end,
       verified_at = case when array_position(v_levels,p_verification) > array_position(v_levels,m.verification) then now() else m.verified_at end,
       needs_review = m.needs_review or v_conflict,
+      review_discrepancy = m.review_discrepancy or v_conflict,
       review_reason = case when v_conflict then coalesce(m.review_reason,'Conflicting amount or Buenos Aires payment date') else m.review_reason end
     where id = m.id returning * into m;
   end if;
@@ -526,8 +568,36 @@ begin
     perform public.movement_identify_deterministic(m.id);
     perform public.movement_claims_match_open(m.id, p_request_id);
     select * into m from public.received_movements where id = m.id;
+  else
+    -- Late payer data (a corroboration) re-evaluates the pending weak claim proposals.
+    if public.movement_claim_reevaluate_weak(m.id) then select * into m from public.received_movements where id = m.id; end if;
   end if;
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,request_id)
   values(p_created_by,case when v_created then 'movement.create' else 'movement.corroborate' end,'received_movement',m.id::text,case when v_created then null else to_jsonb(old_m) end,case when v_created then to_jsonb(m) || jsonb_build_object('allocations', (select coalesce(jsonb_agg(to_jsonb(a) order by a.id),'[]'::jsonb) from public.movement_allocations a where a.movement_id=m.id)) else to_jsonb(m) end,p_request_id);
   return jsonb_build_object('movement_id',m.id,'event_id',e.id,'created',v_created,'replay',false,'needs_review',m.needs_review);
+end $$;
+
+-- Latest movement_review_clear (20270149): a person clearing the review also clears the source discrepancy.
+create or replace function public.movement_review_clear(p_movement_id uuid, p_reason text, p_request_id text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_actor uuid := public.current_profile_id();
+  v_old public.received_movements;
+  v_new public.received_movements;
+  v_reason text := nullif(btrim(p_reason), '');
+begin
+  if not coalesce(public.has_permission('movement.identify'), false) then
+    raise exception 'permission denied: movement.identify is required' using errcode = '42501';
+  end if;
+  if v_reason is null or length(v_reason) > 1000 or nullif(btrim(p_request_id), '') is null
+     or p_request_id <> btrim(p_request_id) or length(p_request_id) > 1000 then
+    raise exception 'invalid reason or request id' using errcode = '22023';
+  end if;
+  select * into v_old from public.received_movements where id = p_movement_id for update;
+  if not found then raise exception 'movement not found' using errcode = 'P0002'; end if;
+  if not v_old.needs_review then raise exception 'movement does not require review' using errcode = '22023'; end if;
+  update public.received_movements set needs_review = false, review_reason = null, review_discrepancy = false
+    where id = p_movement_id returning * into v_new;
+  insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,reason,request_id)
+  values(v_actor,'movement.review_clear','received_movement',p_movement_id::text,to_jsonb(v_old),to_jsonb(v_new),v_reason,p_request_id);
 end $$;
