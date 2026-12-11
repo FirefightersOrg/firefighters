@@ -6,7 +6,7 @@ import type { SettlementPrintSource } from '$lib/server/documents/settlement-del
 import type { PaymentCertificateSource } from '$lib/server/documents/payment-certificate';
 
 const paymentRows =
-	'id,amount::text,payment_method,payment_date,status,created_at,settlement_id,collectors(display_name),settlements(settlement_number),sales!inner(buyers(first_name,last_name,business_name),bonds!inner(bond_numbers(number_value,number_kind,source_base_number_id))),payment_installments(amount_applied::text,installments(installment_number))';
+	'id,amount::text,payment_method,payment_date,paid_at,rendered_at,status,created_at,settlement_id,collectors(display_name),settlements(settlement_number),sales!inner(buyers(first_name,last_name,business_name),bonds!inner(bond_numbers(number_value,number_kind,source_base_number_id))),payment_installments(amount_applied::text,installments(installment_number))';
 const buyer = (
 	value: { first_name: string; last_name: string; business_name: string | null } | null
 ) => value?.business_name || [value?.first_name, value?.last_name].filter(Boolean).join(' ') || '—';
@@ -51,17 +51,35 @@ export async function getSettlementPrint(
 		.maybeSingle()
 		.overrideTypes<any, { merge: false }>();
 	if (error || !settlement) return { data: null, error };
-	// Known print limitations (SAN-65): only currently confirmed payments are listed for
-	// non-open settlements, while totals remain the closing snapshot. Later annulments
-	// can make the row sum differ. This query also inherits PostgREST's row cap (1000).
-	// See docs/documents.md before using these notes for historical reconciliation.
-	const { data: rows, error: paymentsError } = await supabase
-		.from('payments')
-		.select(paymentRows)
-		.eq('settlement_id', settlementId)
-		.in('status', settlement.status === 'open' ? ['pending_in_settlement'] : ['confirmed'])
-		.overrideTypes<any[], { merge: false }>();
-	if (paymentsError) return { data: null, error: paymentsError };
+	// Closed totals are snapshots, so later annulments can make the visible rows differ (SAN-65).
+	const rows: any[] = [];
+	for (let from = 0; ; from += 500) {
+		const { data, error: paymentsError } = await supabase
+			.from('payments')
+			.select(paymentRows)
+			.eq('settlement_id', settlementId)
+			.in(
+				'status',
+				settlement.status === 'open' ? ['pending_in_settlement', 'confirmed'] : ['confirmed']
+			)
+			.order('payment_date')
+			.order('id')
+			.range(from, from + 499)
+			.overrideTypes<any[], { merge: false }>();
+		if (paymentsError) return { data: null, error: paymentsError };
+		rows.push(...(data ?? []));
+		if (!data || data.length < 500) break;
+	}
+	const operations = new Map<string, string | null>();
+	for (let from = 0; ; from += 500) {
+		const { data, error: operationsError } = await supabase
+			.rpc('settlement_print_operations', { p_settlement_id: settlementId })
+			.order('payment_id')
+			.range(from, from + 499);
+		if (operationsError) return { data: null, error: operationsError };
+		for (const row of data ?? []) operations.set(row.payment_id, row.operation_number);
+		if (!data || data.length < 500) break;
+	}
 	let totals = {
 		cash: settlement.total_cash,
 		transfer: settlement.total_transfer,
@@ -114,6 +132,10 @@ export async function getSettlementPrint(
 					buyer: p.buyer,
 					installments: p.installments,
 					method: p.method,
+					operationNumber:
+						row.payment_method === 'transfer' ? (operations.get(row.id) ?? null) : null,
+					paidAt: row.paid_at ?? row.payment_date,
+					renderedAt: row.rendered_at,
 					amount: p.amount
 				};
 			})

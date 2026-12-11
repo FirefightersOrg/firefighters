@@ -193,3 +193,92 @@ export async function closeSettlement(
 		p_request_id: ctx.requestId ?? null
 	});
 }
+
+export interface AttachablePayment {
+	payment_id: string;
+	sale_id: string;
+	bond_number: number | null;
+	method: 'cash' | 'transfer';
+	amount: number;
+	payment_date: string;
+	paid_at: string;
+	confirmed_at: string;
+	operation_number: string | null;
+	age_days: number;
+	estimated_commission: number;
+	received_movement_id: string;
+}
+export interface SettlementPaymentResult {
+	settlement_id: string;
+	payment_ids: string[];
+}
+export async function attachablePayments(
+	client: SupabaseClient,
+	settlementId: string,
+	ctx: SettlementRequestContext
+) {
+	requirePermission(ctx.permissions, 'settlement.view');
+	if (!uuid.safeParse(settlementId).success)
+		throw new SettlementServiceError('validation', 'Datos de la rendición inválidos.');
+	const payments: AttachablePayment[] = [];
+	for (let from = 0; ; from += 500) {
+		let result;
+		try {
+			result = await client
+				.rpc('settlement_attachable_payments', { p_settlement_id: settlementId })
+				.order('payment_date')
+				.order('payment_id')
+				.range(from, from + 499);
+		} catch (cause) {
+			throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE, { cause });
+		}
+		if (result.error) throw mapSettlementRpcError(result.error);
+		const page = (result.data ?? []) as AttachablePayment[];
+		payments.push(...page);
+		if (page.length < 500) return payments;
+	}
+}
+export async function attachConfirmedPayments(
+	client: SupabaseClient,
+	settlementId: string,
+	paymentIds: string[],
+	ctx: SettlementRequestContext
+) {
+	requirePermission(ctx.permissions, 'settlement.update_open');
+	requirePermission(ctx.permissions, 'payment.create');
+	if (
+		!uuid.safeParse(settlementId).success ||
+		!z.array(uuid).min(1).safeParse(paymentIds).success ||
+		!ctx.requestId?.trim()
+	)
+		throw new SettlementServiceError('validation', 'Datos de la rendición inválidos.');
+	return rpc<SettlementPaymentResult>(client, 'settlement_attach_confirmed_payments', {
+		p_settlement_id: settlementId,
+		p_payment_ids: paymentIds,
+		p_request_id: ctx.requestId
+	});
+}
+export async function detachConfirmedPayment(
+	client: SupabaseClient,
+	settlementId: string,
+	paymentId: string,
+	reason: string,
+	ctx: SettlementRequestContext
+) {
+	requirePermission(ctx.permissions, 'settlement.update_open');
+	const cleanReason = reason.trim();
+	if (
+		!uuid.safeParse(settlementId).success ||
+		!uuid.safeParse(paymentId).success ||
+		!cleanReason ||
+		[...cleanReason].length > 1000 ||
+		!ctx.requestId?.trim()
+	)
+		throw new SettlementServiceError('validation', 'Datos de la rendición inválidos.');
+	return rpc<SettlementPaymentResult>(client, 'settlement_detach_confirmed_payment', {
+		p_settlement_id: settlementId,
+		p_payment_id: paymentId,
+		p_reason: cleanReason,
+		p_request_id: ctx.requestId
+	});
+}

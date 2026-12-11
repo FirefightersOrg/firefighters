@@ -38,6 +38,31 @@ const document = {
 	]
 };
 describe('settlement delivery note print page', () => {
+	it('renders payment and settlement dates and transfer operation', () => {
+		const body = render(Page, {
+			props: {
+				data: {
+					document: {
+						...document,
+						payments: [
+							{ ...document.payments[0], paidAt: '01/12/2026', renderedAt: '02/12/2026' },
+							{
+								...document.payments[0],
+								method: 'Transferencia',
+								operationNumber: 'ABC123',
+								paidAt: '01/12/2026',
+								renderedAt: '02/12/2026'
+							}
+						]
+					}
+				},
+				params: {}
+			} as unknown as PageProps
+		}).body;
+		expect(body).toContain('Operación ABC123');
+		expect(body).toContain('Pagado el 01/12/2026');
+		expect(body).toContain('Rendido el 02/12/2026');
+	});
 	it('renders all required fields twice including payment rows and signatures', () => {
 		const body = render(Page, {
 			props: { data: { document }, params: {} } as unknown as PageProps
