@@ -1,5 +1,5 @@
 /** Main navigation of the signed-in app shell: entries depend on the person's permissions. */
-export type MainNavPath = '/campaigns' | '/portal';
+export type MainNavPath = '/campaigns' | '/portal' | '/configuracion/movimientos';
 
 export interface MainNavItem {
 	label: string;
@@ -10,7 +10,12 @@ export interface MainNavItem {
 
 export const MAIN_NAV: readonly MainNavItem[] = [
 	{ label: 'Campañas', path: '/campaigns', permission: 'campaign.view' },
-	{ label: 'Mi portal', path: '/portal', permission: 'bond.view_own' }
+	{ label: 'Mi portal', path: '/portal', permission: 'bond.view_own' },
+	{
+		label: 'Config. de movimientos',
+		path: '/configuracion/movimientos',
+		permission: 'movement.settings'
+	}
 ];
 
 /** Entries the holder of `permissions` may see; `current` marks the section of `pathname`. */

@@ -1,0 +1,94 @@
+-- SAN-217 (S1-16): movement settings (thresholds and windows), audited, one row, wired to the claim window.
+begin;
+select plan(47);
+insert into auth.users(id,email) select ('a2170000-0000-0000-0000-00000000000'||n)::uuid,'san217-'||n||'@example.com' from generate_series(1,4)n;
+insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2170000-0000-0000-0000-00000000000'||n)::uuid,('a2170000-0000-0000-0000-00000000000'||n)::uuid,'SAN217','san217-'||n||'@example.com','active' from generate_series(1,4)n;
+insert into public.user_roles(user_id,role_id) select ('b2170000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'admin'),(2,'treasurer'),(3,'collector'),(4,'operator'))v(n,name) join public.roles r on r.name=v.name;
+create function pg_temp.act(int) returns text language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2170000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
+grant execute on function pg_temp.act(int) to authenticated, anon;
+
+-- Structure, defaults, grants.
+select is((select count(*) from public.movement_settings),1::bigint,'one seeded row');
+select is((select row(claim_expiry_days,cash_max_days_without_settlement,match_window_hours,amount_tolerance) from public.movement_settings)::text,row(7,30,24,0.00::numeric(12,2))::text,'defaults keep the current behaviour');
+select throws_ok($$insert into public.movement_settings(id) values (false)$$,'23514',null,'the id must be true');
+select throws_ok($$insert into public.movement_settings(id) values (true)$$,'23505',null,'a second row is impossible');
+select throws_ok($$delete from public.movement_settings$$,'23001',null,'delete forbidden');
+select throws_ok($$truncate public.movement_settings$$,'23001',null,'truncate forbidden');
+select throws_ok($$update public.movement_settings set claim_expiry_days = 0$$,'23514',null,'claim expiry below 1 rejected');
+select throws_ok($$update public.movement_settings set cash_max_days_without_settlement = 366$$,'23514',null,'cash days above 365 rejected');
+select throws_ok($$update public.movement_settings set match_window_hours = 169$$,'23514',null,'window above 168 hours rejected');
+select throws_ok($$update public.movement_settings set amount_tolerance = -1$$,'23514',null,'negative tolerance rejected');
+select throws_ok($$update public.movement_settings set created_at = now() - interval '1 day'$$,null,null,'created_at is immutable');
+select ok((select relrowsecurity from pg_class where oid='public.movement_settings'::regclass),'RLS enabled');
+select is(public.movement_claim_window(),interval '24 hours','claim window defaults to 24 hours');
+select is(public.movement_claim_expiry_days(),7,'claim expiry reader');
+select is(public.movement_amount_tolerance(),0.00::numeric,'tolerance reader');
+select is((select count(*) from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('movement_claim_window','movement_claim_expiry_days','movement_amount_tolerance','movement_settings_get','movement_settings_update') and p.prosecdef and p.proconfig @> array['search_path=""']),5::bigint,'all functions security definer with empty search_path');
+select ok(not has_function_privilege('anon','public.movement_settings_get()','execute') and not has_function_privilege('anon','public.movement_settings_update(integer,integer,integer,numeric,text,text)','execute'),'anon cannot execute');
+select ok(has_function_privilege('authenticated','public.movement_settings_get()','execute') and has_function_privilege('authenticated','public.movement_settings_update(integer,integer,integer,numeric,text,text)','execute'),'authenticated can execute the RPCs');
+select ok(not has_function_privilege('authenticated','public.movement_claim_window()','execute') and not has_function_privilege('service_role','public.movement_claim_window()','execute') and not has_function_privilege('authenticated','public.movement_claim_expiry_days()','execute') and not has_function_privilege('authenticated','public.movement_amount_tolerance()','execute'),'internal readers are not executable by API roles');
+select ok(not has_table_privilege('anon','public.movement_settings','select') and not has_table_privilege('authenticated','public.movement_settings','insert') and not has_table_privilege('authenticated','public.movement_settings','update') and not has_table_privilege('service_role','public.movement_settings','update'),'table is read-only for API roles');
+
+-- Permissions.
+set local role anon;
+select throws_ok($$select public.movement_settings_get()$$,'42501',null,'anon cannot read');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,null,'r-anon')$$,'42501',null,'anon cannot update');
+reset role;
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.movement_settings_get()$$,'42501',null,'collector cannot read');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,null,'r-col')$$,'42501',null,'collector cannot update');
+select is((select count(*) from public.movement_settings),0::bigint,'collector sees no row through RLS');
+reset role;
+select pg_temp.act(2); set local role authenticated;
+select is((public.movement_settings_get())->>'match_window_hours','24','treasurer (movement.view) can read');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,null,'r-tre')$$,'42501',null,'treasurer cannot update');
+select is((select count(*) from public.movement_settings),1::bigint,'treasurer reads the row');
+reset role;
+select pg_temp.act(4); set local role authenticated;
+select throws_ok($$select public.movement_settings_update(5,20,12,0,null,'r-op')$$,'42501',null,'operator cannot update');
+reset role;
+
+-- Admin updates: validation, audit, idempotency.
+select pg_temp.act(1); set local role authenticated;
+select throws_ok($$select public.movement_settings_update(0,20,12,0,null,'r-v1')$$,'22023',null,'expiry 0 rejected');
+select throws_ok($$select public.movement_settings_update(5,366,12,0,null,'r-v2')$$,'22023',null,'cash days 366 rejected');
+select throws_ok($$select public.movement_settings_update(5,20,0,0,null,'r-v3')$$,'22023',null,'window 0 rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0.005,null,'r-v4')$$,'22023',null,'sub-cent tolerance rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,101,null,'r-v5')$$,'22023',null,'tolerance above 100 rejected');
+select throws_ok($$select public.movement_settings_update(null,20,12,0,null,'r-v6')$$,'22023',null,'null value rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,null,' ')$$,'22023',null,'blank request id rejected');
+select is((select count(*) from public.audit_log where action='movement_settings.update'),0::bigint,'rejected calls leave no audit row');
+select is((public.movement_settings_update(5,20,2,0.50,'Prueba','r-ok'))->>'match_window_hours','2','admin updates');
+reset role;
+select is((select row(claim_expiry_days,cash_max_days_without_settlement,match_window_hours,amount_tolerance,updated_by) from public.movement_settings)::text,row(5,20,2,0.50::numeric(12,2),'b2170000-0000-0000-0000-000000000001'::uuid)::text,'values and actor stored');
+select ok((select old_value->>'match_window_hours'='24' and new_value->>'match_window_hours'='2' and reason='Prueba' and actor_user_id='b2170000-0000-0000-0000-000000000001' from public.audit_log where action='movement_settings.update' and request_id='r-ok'),'audit row with old, new, reason, actor and request id');
+select pg_temp.act(1); set local role authenticated;
+select is((public.movement_settings_update(9,9,9,9,null,'r-ok'))->>'match_window_hours','2','replay returns the first result');
+reset role;
+select is((select count(*) from public.audit_log where action='movement_settings.update' and request_id='r-ok'),1::bigint,'replay writes no second audit row');
+select is((select claim_expiry_days from public.movement_settings),5,'replay changes nothing');
+select is(public.movement_claim_window(),interval '2 hours','claim window follows the setting');
+
+-- The claim match follows the window: a movement 3 hours before the claimed time.
+insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode,starts_at,ends_at) values('c2170000-0000-0000-0000-000000000001','SAN217',300,6,50,'base_number',now()-interval '1 day',now()+interval '1 year');
+update public.campaigns set status='active' where id='c2170000-0000-0000-0000-000000000001';
+insert into public.collectors(id,display_name,user_profile_id) values('d2170000-0000-0000-0000-000000000001','SAN217','b2170000-0000-0000-0000-000000000003');
+insert into public.buyers(id,type,first_name) values('e2170000-0000-0000-0000-000000000001','individual','SAN217');
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values('f2170000-0000-0000-0000-000000000001','c2170000-0000-0000-0000-000000000001','simple','printed',1,300,'available');
+insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values('c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000001',1,'base');
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values('a3170000-0000-0000-0000-000000000001','c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000001','e2170000-0000-0000-0000-000000000001','d2170000-0000-0000-0000-000000000001','installments',300,'b2170000-0000-0000-0000-000000000001');
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values('a4170000-0000-0000-0000-000000000001','a3170000-0000-0000-0000-000000000001',6,300);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select ('a5170000-0000-0000-0000-00000000000'||n)::uuid,'a4170000-0000-0000-0000-000000000001',n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values('a6170000-0000-0000-0000-000000000001','manual','san217-w','transfer',50,now()-interval '3 hours','instant');
+select pg_temp.act(3); set local role authenticated;
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000001","amount":50}]'::jsonb,null,50,now(),'claim-narrow')->>'status','open','2 hour window: a movement 3 hours away does not match');
+reset role;
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.movement_settings_update(5,20,6,0.50,null,'r-wide')$$,'admin widens the window to 6 hours');
+reset role;
+select pg_temp.act(3); set local role authenticated;
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000002","amount":50}]'::jsonb,null,50,now(),'claim-wide')->>'status','matched','6 hour window: the same movement matches');
+reset role;
+
+select * from finish();
+rollback;
