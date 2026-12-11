@@ -5,7 +5,10 @@ import {
 	correctPaymentMethod,
 	reassociateTransfer,
 	reassociateTransferSchema,
-	mapPaymentCorrectionRpcError
+	mapPaymentCorrectionRpcError,
+	movementRevertImpact,
+	paymentCorrectionImpact,
+	revertMovement
 } from './payment-corrections';
 
 const id = '00000000-0000-4000-8000-000000000001';
@@ -119,5 +122,126 @@ describe('payment corrections', () => {
 		await expect(
 			annulPayment({ rpc: vi.fn().mockRejectedValue(new Error('offline')) } as never, input, ctx)
 		).rejects.toMatchObject({ kind: 'internal' });
+	});
+});
+
+describe('movement corrections (SAN-211)', () => {
+	const movementId = '00000000-0000-4000-8000-000000000002';
+	const impact = [
+		{
+			side: 'source',
+			payment_id: id,
+			draw_id: movementId,
+			draw_name: 'Sorteo de marzo',
+			payment_cutoff_at: '2027-03-01T02:59:59+00:00',
+			roster_id: id,
+			roster_status: 'frozen',
+			bond_id: movementId,
+			number_value: 10,
+			eligible: true,
+			awards: [
+				{
+					award_id: id,
+					prize_id: movementId,
+					prize_name: 'Primer premio',
+					prize_status: 'awarded',
+					award_status: 'awarded'
+				}
+			],
+			action: 'review_prize'
+		}
+	];
+	const revertCtx = { requestId: 'san211', permissions: ['movement.revert'] };
+
+	it('previews the draw impact of a correction and of a reversal', async () => {
+		const rpc = vi.fn().mockResolvedValue({ data: impact, error: null });
+		await expect(paymentCorrectionImpact({ rpc } as never, id, ctx)).resolves.toEqual(impact);
+		expect(rpc).toHaveBeenCalledWith('payment_correction_impact', {
+			p_payment_id: id,
+			p_new_sale_id: null
+		});
+		await paymentCorrectionImpact({ rpc } as never, id, ctx, movementId);
+		expect(rpc).toHaveBeenLastCalledWith('payment_correction_impact', {
+			p_payment_id: id,
+			p_new_sale_id: movementId
+		});
+		await expect(movementRevertImpact({ rpc } as never, movementId, revertCtx)).resolves.toEqual(
+			impact
+		);
+		expect(rpc).toHaveBeenLastCalledWith('movement_revert_impact', { p_movement_id: movementId });
+	});
+
+	it('fails closed without the matching permission and on invalid ids', async () => {
+		const rpc = vi.fn();
+		expect(() => movementRevertImpact({ rpc } as never, movementId, ctx)).toThrow(
+			expect.objectContaining({ kind: 'permission' })
+		);
+		expect(() =>
+			revertMovement(
+				{ rpc } as never,
+				{ movementId, reason: 'x' },
+				{ ...revertCtx, permissions: null }
+			)
+		).toThrow(expect.objectContaining({ kind: 'internal' }));
+		expect(() => paymentCorrectionImpact({ rpc } as never, 'nope', ctx)).toThrow(
+			expect.objectContaining({ kind: 'validation' })
+		);
+		expect(() =>
+			revertMovement({ rpc } as never, { movementId, reason: '   ' }, revertCtx)
+		).toThrow(expect.objectContaining({ kind: 'validation' }));
+		expect(rpc).not.toHaveBeenCalled();
+	});
+
+	it('reverts a movement with its reason and request id', async () => {
+		const result = {
+			movement_id: movementId,
+			status: 'reverted',
+			annulled_payment_ids: [id],
+			impact,
+			stale_draw_ids: []
+		};
+		const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
+		await expect(
+			revertMovement({ rpc } as never, { movementId, reason: ' Contracargo ' }, revertCtx)
+		).resolves.toEqual(result);
+		expect(rpc).toHaveBeenCalledWith('movement_revert', {
+			p_movement_id: movementId,
+			p_reason: 'Contracargo',
+			p_request_id: 'san211'
+		});
+	});
+
+	it('rejects an unexpected RPC shape instead of trusting it', async () => {
+		const rpc = vi.fn().mockResolvedValue({ data: [{ draw_id: 'x' }], error: null });
+		await expect(paymentCorrectionImpact({ rpc } as never, id, ctx)).rejects.toMatchObject({
+			kind: 'internal'
+		});
+	});
+
+	it.each([
+		[
+			'22023',
+			'a movement payment keeps the movement method: annul or revert it',
+			'validation',
+			/medio de pago del movimiento/
+		],
+		[
+			'22023',
+			'the movement already has a live payment for that sale',
+			'validation',
+			/pago vigente/
+		],
+		['22023', 'movement is already reverted', 'conflict', /ya está revertido/],
+		[
+			'55000',
+			'detach the movement payments from the open settlement before reverting it',
+			'conflict',
+			/rendición abierta/
+		]
+	])('maps %s "%s" to Spanish', async (code, message, kind, text) => {
+		const rpc = vi.fn().mockResolvedValue({ data: null, error: { code, message } });
+		await expect(
+			revertMovement({ rpc } as never, { movementId, reason: 'Contracargo' }, revertCtx)
+		).rejects.toMatchObject({ kind, message: expect.stringMatching(text) });
 	});
 });

@@ -93,20 +93,20 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 
 ### Received movements
 
-| Permission                                  | Description                                                         |
-| ------------------------------------------- | ------------------------------------------------------------------- |
-| `movement.view`                             | See the received-money inbox and movements (no payer data).         |
-| `movement.create`                           | Enter a received movement manually.                                 |
-| `movement.identify`                         | Allocate, release, resolve conflicts and claims.                    |
-| `movement.confirm`                          | Confirm identified movements into payments.                         |
-| `movement.reject`                           | Return and not-applicable dispositions; reject declared cash.       |
-| `movement.revert`                           | Revert a movement (reversal or chargeback).                         |
-| `movement.claim_own`                        | Collector claims a transfer for an own sale.                        |
-| `movement.view_own`                         | Collector sees own cash in custody, claims and statuses.            |
-| `movement.override_eligibility_date`        | Override a cash payment's draw eligibility date with a reason.      |
-| `movement.override_eligibility_date_closed` | Override that date when the payment's settlement is already closed. |
-| `movement.settings`                         | Thresholds and windows of the received-money flow.                  |
-| `ingestion.view`                            | See raw ingestion events and verification results.                  |
+| Permission                                  | Description                                                                                        |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `movement.view`                             | See the received-money inbox and movements (no payer data).                                        |
+| `movement.create`                           | Enter a received movement manually.                                                                |
+| `movement.identify`                         | Allocate, release, resolve conflicts and claims.                                                   |
+| `movement.confirm`                          | Confirm identified movements into payments.                                                        |
+| `movement.reject`                           | Return and not-applicable dispositions; reject declared cash.                                      |
+| `movement.revert`                           | Revert a movement (reversal or chargeback): `movement_revert`, `movement_revert_impact` (SAN-211). |
+| `movement.claim_own`                        | Collector claims a transfer for an own sale.                                                       |
+| `movement.view_own`                         | Collector sees own cash in custody, claims and statuses.                                           |
+| `movement.override_eligibility_date`        | Override a cash payment's draw eligibility date with a reason.                                     |
+| `movement.override_eligibility_date_closed` | Override that date when the payment's settlement is already closed.                                |
+| `movement.settings`                         | Thresholds and windows of the received-money flow.                                                 |
+| `ingestion.view`                            | See raw ingestion events and verification results.                                                 |
 
 ### Payers
 
