@@ -134,6 +134,8 @@ independent permission gates, campaign isolation, normalization, limits, grants 
 | `movement_allocations` | `movement.view`  | No API role |
 | `movement_claims`      | `movement.view`  | No API role |
 | `ingestion_events`     | `ingestion.view` | No API role |
+| `payer_accounts`       | `payer.view`     | No API role |
+| `payer_account_buyers` | `payer.view`     | No API role |
 
 Collectors have no direct access (claims go through `movement_claim_submit`, `movement_claim_withdraw` and `movement_claim_my_list`, SAN-210). The internal status recomputation helper has no API EXECUTE grant.
 
