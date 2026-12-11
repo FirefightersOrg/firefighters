@@ -306,11 +306,15 @@ describe('mainNavItems', () => {
 				?.label
 		).toBe('Mi portal');
 	});
-	it('lists the movement settings only with movement.settings', () => {
-		expect(mainNavItems(['campaign.view', 'movement.view'], '/campaigns')).toHaveLength(1);
-		const items = mainNavItems(['movement.settings'], '/configuracion/movimientos');
-		expect(items.map((item) => [item.path, item.current])).toEqual([
-			['/configuracion/movimientos', true]
+	it('lists the movement settings with movement.view or movement.settings', () => {
+		expect(mainNavItems(['campaign.view'], '/campaigns').map((item) => item.label)).toEqual([
+			'Campañas'
 		]);
+		for (const code of ['movement.view', 'movement.settings']) {
+			const items = mainNavItems([code], '/configuracion/movimientos');
+			expect(items.map((item) => [item.label, item.path, item.current])).toEqual([
+				['Configuración de movimientos', '/configuracion/movimientos', true]
+			]);
+		}
 	});
 });

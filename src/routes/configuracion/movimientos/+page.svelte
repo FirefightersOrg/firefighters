@@ -65,7 +65,7 @@
 		<div class="flex flex-col gap-5">
 			<Field
 				label={FIELDS[0].label}
-				hint="Un reclamo abierto por más días que este valor se informa para cerrarlo a mano (entre 1 y 365)."
+				hint="Se guarda para el vencimiento de reclamos, que todavía no lo usa (entre 1 y 365)."
 				error={errors.claimExpiryDays?.[0]}
 				required
 			>
@@ -78,7 +78,7 @@
 			</Field>
 			<Field
 				label={FIELDS[1].label}
-				hint="El efectivo en poder de un cobrador que supera esta antigüedad figura como vencido en «A rendir» (entre 1 y 365)."
+				hint="Se guarda para el control del efectivo en «A rendir», que todavía no lo usa (entre 1 y 365)."
 				error={errors.cashMaxDaysWithoutSettlement?.[0]}
 				required
 			>
@@ -104,7 +104,7 @@
 			</Field>
 			<Field
 				label={FIELDS[3].label}
-				hint="Diferencia en pesos por debajo de la cual los centavos se toman como identificación y no como excedente (entre 0 y 100, por ejemplo 0,50)."
+				hint="Se guarda para la identificación por centavos, que todavía no lo usa (entre 0 y 100, por ejemplo 0,50)."
 				error={errors.amountTolerance?.[0]}
 				required
 			>

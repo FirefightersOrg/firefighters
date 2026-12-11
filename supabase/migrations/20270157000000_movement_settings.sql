@@ -5,6 +5,8 @@
 --   claim_expiry_days: a claim open longer than this is reported for manual expiry (no scheduler in Stage 1).
 --   cash_max_days_without_settlement: cash held by a collector longer than this is overdue in "A rendir".
 --   match_window_hours: amount + date/time window of a weak claim match (movement_claim_match).
+--   Readers today: only match_window_hours (movement_claim_window, used by movement_claim_match). The other three
+--   are stored for the flows that will read them (claim expiry report/expiry, S1-8 cash ageing, Q4 tolerance).
 --   amount_tolerance: remainder (in pesos) below which the "unique cents" tag is not an overpayment (Q4).
 --     0 until a consumer exists; no function reads it yet.
 create table public.movement_settings (

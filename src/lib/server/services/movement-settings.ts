@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MovementSettings, MovementSettingsInput } from '$lib/schemas/movement-settings';
 
 export const MOVEMENT_SETTINGS_MESSAGES = {
-	permission: 'No tenés permiso para cambiar estos valores.',
+	permission: 'Sin permiso para cambiar estos valores.',
 	invalid: 'Algún valor está fuera del rango permitido.',
 	internal: 'No se pudo completar la operación. Volver a intentar.'
 } as const;

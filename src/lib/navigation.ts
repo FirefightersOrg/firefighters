@@ -4,17 +4,17 @@ export type MainNavPath = '/campaigns' | '/portal' | '/configuracion/movimientos
 export interface MainNavItem {
 	label: string;
 	path: MainNavPath;
-	/** Permission required to see the entry. */
-	permission: string;
+	/** Permission required to see the entry; a list means any of them. */
+	permission: string | readonly string[];
 }
 
 export const MAIN_NAV: readonly MainNavItem[] = [
 	{ label: 'Campañas', path: '/campaigns', permission: 'campaign.view' },
 	{ label: 'Mi portal', path: '/portal', permission: 'bond.view_own' },
 	{
-		label: 'Config. de movimientos',
+		label: 'Configuración de movimientos',
 		path: '/configuracion/movimientos',
-		permission: 'movement.settings'
+		permission: ['movement.view', 'movement.settings']
 	}
 ];
 
@@ -23,7 +23,9 @@ export function mainNavItems(
 	permissions: readonly string[],
 	pathname: string
 ): { label: string; path: MainNavPath; current: boolean }[] {
-	return MAIN_NAV.filter((item) => permissions.includes(item.permission)).map((item) => ({
+	return MAIN_NAV.filter((item) =>
+		[item.permission].flat().some((code) => permissions.includes(code))
+	).map((item) => ({
 		label: item.label,
 		path: item.path,
 		current: pathname === item.path || pathname.startsWith(`${item.path}/`)
