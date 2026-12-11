@@ -1,0 +1,265 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+	allocateMovement,
+	buenosAiresInstant,
+	clearReview,
+	confirmMovement,
+	createManualMovement,
+	disposeMovement,
+	lookupSale,
+	mapMovementError,
+	readInbox,
+	readMovement,
+	releaseAllocation,
+	resolveClaims
+} from './movements';
+
+const id = '00000000-0000-4000-8000-000000000001';
+const other = '00000000-0000-4000-8000-000000000002';
+const all = [
+	'movement.view',
+	'movement.create',
+	'movement.identify',
+	'movement.confirm',
+	'movement.reject'
+];
+const ctx = (permissions: readonly string[] | null = all) => ({
+	requestId: 'req-213',
+	permissions
+});
+const client = (data: unknown = null, error: unknown = null) =>
+	({ rpc: vi.fn().mockResolvedValue({ data, error }) }) as never as {
+		rpc: ReturnType<typeof vi.fn>;
+	};
+
+describe('movement services: permissions fail closed before any RPC', () => {
+	it.each([
+		[
+			'readInbox',
+			(c: never, x: ReturnType<typeof ctx>) => readInbox(c, id, 'pending', 1, x),
+			'movement.view'
+		],
+		[
+			'readMovement',
+			(c: never, x: ReturnType<typeof ctx>) => readMovement(c, id, x),
+			'movement.view'
+		],
+		[
+			'lookupSale',
+			(c: never, x: ReturnType<typeof ctx>) => lookupSale(c, id, '7', x),
+			'movement.identify'
+		],
+		[
+			'createManualMovement',
+			(c: never, x: ReturnType<typeof ctx>) =>
+				createManualMovement(c, { amount: '10', paidDate: '2026-12-01' }, x),
+			'movement.create'
+		],
+		[
+			'confirmMovement',
+			(c: never, x: ReturnType<typeof ctx>) => confirmMovement(c, id, x),
+			'movement.confirm'
+		],
+		[
+			'disposeMovement',
+			(c: never, x: ReturnType<typeof ctx>) =>
+				disposeMovement(c, { movementId: id, kind: 'not_applicable', amount: '5', reason: 'x' }, x),
+			'movement.reject'
+		]
+	])('%s needs %s', async (_name, run, permission) => {
+		const c = client();
+		await expect(run(c as never, ctx(all.filter((p) => p !== permission)))).rejects.toMatchObject({
+			kind: 'permission'
+		});
+		await expect(run(c as never, ctx(null))).rejects.toMatchObject({ kind: 'internal' });
+		expect(c.rpc).not.toHaveBeenCalled();
+	});
+});
+
+describe('movement readers', () => {
+	it('reads one inbox page with counts and the total', async () => {
+		const rpc = vi
+			.fn()
+			.mockResolvedValueOnce({
+				data: [{ movement_id: id, gross_amount: '1500.50', remainder: '0', total_count: 26 }],
+				error: null
+			})
+			.mockResolvedValueOnce({ data: { pending: 26 }, error: null });
+		const result = await readInbox({ rpc } as never, id, 'unidentified', 2, ctx());
+		expect(rpc).toHaveBeenNthCalledWith(1, 'movement_inbox', {
+			p_campaign_id: id,
+			p_filter: 'unidentified',
+			p_limit: 25,
+			p_offset: 25
+		});
+		expect(result.total).toBe(26);
+		expect(result.items[0]).toMatchObject({ gross_amount: 1500.5, remainder: 0 });
+		expect(result.counts).toEqual({ pending: 26 });
+	});
+
+	it('looks a sale up by bond number and returns null when no sale covers it', async () => {
+		const c = client(null);
+		await expect(lookupSale(c as never, id, ' 77 ', ctx())).resolves.toBeNull();
+		expect(c.rpc).toHaveBeenCalledWith('movement_sale_lookup', {
+			p_campaign_id: id,
+			p_bond_number: 77
+		});
+		await expect(lookupSale(c as never, id, 'abc', ctx())).rejects.toMatchObject({
+			kind: 'validation'
+		});
+	});
+});
+
+describe('movement actions', () => {
+	it('enters a manual transfer with its Buenos Aires instant, or date only without a time', async () => {
+		const c = client({ movement_id: id, created: true, replay: false });
+		await expect(
+			createManualMovement(
+				c as never,
+				{ amount: '1500', paidDate: '2026-12-01', paidTime: '14:30', operationNumber: 'op-12 34' },
+				ctx()
+			)
+		).resolves.toEqual({ movementId: id, created: true });
+		expect(c.rpc).toHaveBeenCalledWith(
+			'movement_create_manual',
+			expect.objectContaining({
+				p_gross_amount: 1500,
+				p_paid_at: '2026-12-01T14:30:00-03:00',
+				p_paid_at_precision: 'instant',
+				p_method: 'transfer',
+				p_operation_number: 'OP1234',
+				p_request_id: 'req-213'
+			})
+		);
+		await createManualMovement(c as never, { amount: '10', paidDate: '2026-12-01' }, ctx());
+		expect(c.rpc).toHaveBeenLastCalledWith(
+			'movement_create_manual',
+			expect.objectContaining({
+				p_paid_at: buenosAiresInstant('2026-12-01'),
+				p_paid_at_precision: 'date_only',
+				p_operation_number: null
+			})
+		);
+	});
+
+	it('reads amounts in Argentine format, in exact cents', async () => {
+		const c = client({ movement_id: id, created: true, replay: false });
+		for (const [typed, sent] of [
+			['60.000', 60000],
+			['19,99', 19.99],
+			['1.234,50', 1234.5],
+			['19.99', 19.99],
+			['$ 1.10', 1.1]
+		] as const) {
+			await createManualMovement(c as never, { amount: typed, paidDate: '2026-12-01' }, ctx());
+			expect(c.rpc).toHaveBeenLastCalledWith(
+				'movement_create_manual',
+				expect.objectContaining({ p_gross_amount: sent })
+			);
+		}
+	});
+
+	it('says when the operation number already existed instead of creating another', async () => {
+		const c = client({ movement_id: id, created: false, replay: false });
+		await expect(
+			createManualMovement(c as never, { amount: '10', paidDate: '2026-12-01' }, ctx())
+		).resolves.toEqual({ movementId: id, created: false });
+	});
+
+	it('refuses a future payment, a zero amount and three decimals without a write', async () => {
+		const c = client();
+		for (const input of [
+			{ amount: '10', paidDate: '2999-01-01' },
+			{ amount: '0', paidDate: '2026-12-01' },
+			{ amount: '1,005', paidDate: '2026-12-01' },
+			{ amount: '1,234.56', paidDate: '2026-12-01' },
+			{ amount: '10000000000', paidDate: '2026-12-01' }
+		])
+			await expect(createManualMovement(c as never, input, ctx())).rejects.toMatchObject({
+				kind: 'validation'
+			});
+		expect(c.rpc).not.toHaveBeenCalled();
+	});
+
+	it('serializes allocations, confirmation, release, review and conflict resolution', async () => {
+		const c = client({ status: 'confirmed', payment_ids: [other] });
+		await allocateMovement(
+			c as never,
+			{ movementId: id, saleId: other, items: [{ installmentId: other, amount: '20.5' }] },
+			ctx()
+		);
+		expect(c.rpc).toHaveBeenLastCalledWith('movement_allocate', {
+			p_movement_id: id,
+			p_sale_id: other,
+			p_items: [{ installment_id: other, amount: 20.5 }],
+			p_request_id: 'req-213'
+		});
+		await expect(confirmMovement(c as never, id, ctx())).resolves.toEqual({
+			status: 'confirmed',
+			paymentIds: [other]
+		});
+		await releaseAllocation(c as never, { allocationId: other, reason: ' Otro bono ' }, ctx());
+		expect(c.rpc).toHaveBeenLastCalledWith('movement_allocation_release', {
+			p_allocation_id: other,
+			p_reason: 'Otro bono',
+			p_request_id: 'req-213'
+		});
+		await clearReview(c as never, { movementId: id, reason: 'Revisado' }, ctx());
+		await resolveClaims(c as never, { movementId: id, claimId: null, reason: 'Ninguno' }, ctx());
+		expect(c.rpc).toHaveBeenLastCalledWith('movement_claim_resolve', {
+			p_movement_id: id,
+			p_claim_id: null,
+			p_reason: 'Ninguno',
+			p_request_id: 'req-213'
+		});
+	});
+
+	it('rejects duplicate installments and a return without its reference', async () => {
+		const c = client();
+		await expect(
+			allocateMovement(
+				c as never,
+				{
+					movementId: id,
+					saleId: other,
+					items: [
+						{ installmentId: other, amount: '1' },
+						{ installmentId: other, amount: '2' }
+					]
+				},
+				ctx()
+			)
+		).rejects.toMatchObject({ kind: 'validation' });
+		await expect(
+			disposeMovement(
+				c as never,
+				{ movementId: id, kind: 'return', amount: '5', reason: 'x' },
+				ctx()
+			)
+		).rejects.toMatchObject({ kind: 'validation' });
+		expect(c.rpc).not.toHaveBeenCalled();
+	});
+});
+
+describe('mapMovementError', () => {
+	it.each([
+		['42501', 'permission denied', 'permission', /permiso/],
+		['P0002', 'movement not found', 'not_found', /No se encontró/],
+		['22023', 'movement cannot be confirmed', 'validation', /no se puede confirmar/],
+		['22023', 'invalid installment or amount exceeds open balance', 'validation', /supera/],
+		['23514', 'allocation exceeds movement', 'validation', /superan el importe/],
+		[
+			'55000',
+			'confirmed cash requires an audited correction',
+			'conflict',
+			/se corrige desde el pago/
+		],
+		['40P01', 'deadlock detected', 'conflict', /Volver a cargar/],
+		['XX000', 'boom', 'internal', /.+/]
+	])('%s %s', (code, message, kind, text) => {
+		expect(mapMovementError({ code, message })).toMatchObject({
+			kind,
+			message: expect.stringMatching(text)
+		});
+	});
+});

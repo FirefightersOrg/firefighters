@@ -59,7 +59,19 @@ const EXPECTED: Record<StatusKind, readonly string[]> = {
 		'annulled'
 	],
 	winningNumber: ['pending_review', 'eligible_winner', 'not_eligible', 'no_match'],
-	prizeAward: ['awarded', 'delivered', 'annulled']
+	prizeAward: ['awarded', 'delivered', 'annulled'],
+	// supabase/migrations/20270147000000_received_movements.sql and 20270154000000_movement_claims.sql
+	movement: [
+		'unidentified',
+		'identified',
+		'partially_applied',
+		'confirmed',
+		'not_applicable',
+		'returned',
+		'reverted'
+	],
+	allocation: ['suggested', 'proposed', 'applied', 'released'],
+	claim: ['open', 'matched', 'conflict', 'withdrawn', 'expired']
 };
 
 describe('STATUS_MAP', () => {

@@ -36,6 +36,7 @@ export type CampaignSectionRoute =
 	| '/campaigns/[id]/deliveries'
 	| '/campaigns/[id]/sales'
 	| '/campaigns/[id]/settlements'
+	| '/campaigns/[id]/movimientos'
 	| '/campaigns/[id]/collectors'
 	| '/campaigns/[id]/buyers'
 	| '/campaigns/[id]/draws'
@@ -51,6 +52,7 @@ export type CampaignSectionKey =
 	| 'deliveries'
 	| 'sales'
 	| 'settlements'
+	| 'movements'
 	| 'collectors'
 	| 'buyers'
 	| 'draws'
@@ -116,6 +118,14 @@ export const CAMPAIGN_SECTIONS: readonly CampaignSection[] = [
 			'settlement.close',
 			'settlement.correct'
 		]
+	},
+	{
+		key: 'movements',
+		label: 'Movimientos recibidos',
+		tabLabel: 'Movimientos',
+		route: '/campaigns/[id]/movimientos',
+		group: 'operation',
+		anyOf: ['movement.view']
 	},
 	{
 		key: 'collectors',
@@ -198,6 +208,7 @@ export const CAMPAIGN_TAB_PRIORITY: readonly CampaignSectionKey[] = [
 	'bonds',
 	'sales',
 	'settlements',
+	'movements',
 	'deliveries',
 	'draws',
 	'reports',

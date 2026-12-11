@@ -61,6 +61,7 @@ test.describe.serial('campaign shell', () => {
 			['Entregas', 'deliveries'],
 			['Ventas', 'sales'],
 			['Rendiciones', 'settlements'],
+			['Movimientos recibidos', 'movimientos'],
 			['Cobradores', 'collectors'],
 			['Compradores', 'buyers'],
 			['Sorteos', 'draws'],

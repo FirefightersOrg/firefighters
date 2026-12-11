@@ -29,6 +29,7 @@ const ROLES: Record<string, string[]> = {
 		'commission.view',
 		'draw.create',
 		'draw.view',
+		'movement.view',
 		'report.export',
 		'report.view_financial',
 		'report.view_operational',
@@ -48,6 +49,7 @@ const ROLES: Record<string, string[]> = {
 		'collector.view',
 		'draw.load_winner',
 		'draw.view',
+		'movement.view',
 		'payment.create',
 		'report.export',
 		'report.view_operational',
@@ -68,6 +70,7 @@ const ROLES: Record<string, string[]> = {
 		'draw.freeze_roster',
 		'draw.load_winner',
 		'draw.view',
+		'movement.view',
 		'payment.create',
 		'report.export',
 		'report.view_financial',
@@ -112,7 +115,7 @@ describe('campaignNav: sections by role', () => {
 		['admin', []],
 		['operator', ['commissions', 'audit']],
 		['treasurer', []],
-		['read-only', ['settlements', 'draws', 'audit']],
+		['read-only', ['settlements', 'movements', 'draws', 'audit']],
 		[
 			'collector',
 			[
@@ -120,6 +123,7 @@ describe('campaignNav: sections by role', () => {
 				'deliveries',
 				'sales',
 				'settlements',
+				'movements',
 				'collectors',
 				'buyers',
 				'draws',
@@ -153,6 +157,7 @@ describe('campaignNav: sections by role', () => {
 				'settlement.correct'
 			]
 		],
+		['movements', ['movement.view']],
 		['collectors', ['collector.view', 'collector.manage']],
 		['buyers', ['buyer.view', 'buyer.manage']],
 		[
