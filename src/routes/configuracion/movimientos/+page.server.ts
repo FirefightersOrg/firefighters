@@ -60,6 +60,14 @@ export const actions: Actions = {
 		if (!hasPermissionIn(locals.permissions, 'movement.settings')) {
 			return failure(403, MOVEMENT_SETTINGS_MESSAGES.permission, values);
 		}
+		// The tolerance has no consumer yet: it is never taken from the form, the stored value is kept.
+		try {
+			const current = await getMovementSettings(locals.supabase, { requestId: locals.requestId });
+			values.amountTolerance = current.amountTolerance;
+		} catch (err) {
+			if (!(err instanceof MovementSettingsError)) throw err;
+			return failure(err.status, err.message, values);
+		}
 		const parsed = movementSettingsSchema.safeParse(values);
 		if (!parsed.success) {
 			const errors: Record<string, string[]> = {};

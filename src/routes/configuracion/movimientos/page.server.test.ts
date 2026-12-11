@@ -117,8 +117,8 @@ describe('/configuracion/movimientos', () => {
 			expect(result.status).toBe(403);
 			expect(rpc).not.toHaveBeenCalled();
 		});
-		it('returns field errors and does not call the database on invalid input', async () => {
-			const { supabase, rpc } = mockSupabase();
+		it('returns field errors and does not update on invalid input', async () => {
+			const { supabase, rpc } = mockSupabase({ rpc: { data: RAW, error: null } });
 			const result = (await actions.default(
 				actionEvent(makeLocals({ supabase, permissions: ['movement.settings'] }), {
 					...valid,
@@ -127,12 +127,16 @@ describe('/configuracion/movimientos', () => {
 			)) as unknown as ActionFailure;
 			expect(result.status).toBe(400);
 			expect(result.data.errors).toHaveProperty('matchWindowHours');
-			expect(rpc).not.toHaveBeenCalled();
+			expect(rpc).not.toHaveBeenCalledWith('movement_settings_update', expect.anything());
 		});
 		it('saves through movement_settings_update with the request id', async () => {
 			const { supabase, rpc } = mockSupabase({ rpc: { data: RAW, error: null } });
+			// A tampered tolerance is ignored: the stored value (RAW: 0.5) is sent unchanged.
 			const result = await actions.default(
-				actionEvent(makeLocals({ supabase, permissions: ['movement.settings'] }), valid)
+				actionEvent(makeLocals({ supabase, permissions: ['movement.settings'] }), {
+					...valid,
+					amountTolerance: '99'
+				})
 			);
 			expect(result).toMatchObject({ success: true });
 			expect(rpc).toHaveBeenCalledWith('movement_settings_update', {

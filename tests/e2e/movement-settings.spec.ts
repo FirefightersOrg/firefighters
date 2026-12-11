@@ -24,20 +24,19 @@ test('admin edits the movement settings, the values persist and the page is acce
 	await expect(page.getByText('Revisar los campos marcados.').first()).toBeVisible();
 
 	await page.getByLabel('Ventana de coincidencia (horas)').fill('12');
-	await page.getByLabel('Tolerancia de centavos ($)').fill('0,50');
+	await expect(page.getByLabel('Tolerancia de centavos ($)')).toHaveJSProperty('readOnly', true);
 	await page.getByRole('button', { name: 'Guardar' }).click();
 	await expect(page.getByText('Configuración guardada.')).toBeVisible();
 
 	await open(page, '/configuracion/movimientos');
 	await expect(page.getByLabel('Ventana de coincidencia (horas)')).toHaveValue('12');
-	await expect(page.getByLabel('Tolerancia de centavos ($)')).toHaveValue('0,50');
+	await expect(page.getByLabel('Tolerancia de centavos ($)')).toHaveValue('0,00');
 
 	const results = await new AxeBuilder({ page }).analyze();
 	expect(results.violations).toEqual([]);
 
 	// Restore the defaults for the other specs.
 	await page.getByLabel('Ventana de coincidencia (horas)').fill('24');
-	await page.getByLabel('Tolerancia de centavos ($)').fill('0');
 	await page.getByLabel('Motivo').fill('Restaurar valores');
 	await page.getByRole('button', { name: 'Guardar' }).click();
 	await expect(page.getByText('Configuración guardada.')).toBeVisible();

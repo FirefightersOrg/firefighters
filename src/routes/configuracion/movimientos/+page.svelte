@@ -102,18 +102,13 @@
 					readonly={!data.canEdit}
 				/>
 			</Field>
-			<Field
-				label={FIELDS[3].label}
-				hint="Se guarda para la identificación por centavos, que todavía no lo usa (entre 0 y 100, por ejemplo 0,50)."
-				error={errors.amountTolerance?.[0]}
-				required
-			>
+			<Field label={FIELDS[3].label} hint="Todavía no se usa. Se habilita más adelante.">
+				<!-- No name: never submitted. The action keeps the stored value. -->
 				<TextInput
-					name="amountTolerance"
 					inputmode="decimal"
 					prefix="$"
-					value={shown('amountTolerance', saved.amountTolerance.replace('.', ','))}
-					readonly={!data.canEdit}
+					value={saved.amountTolerance.replace('.', ',')}
+					readonly
 				/>
 			</Field>
 			{#if data.canEdit}
