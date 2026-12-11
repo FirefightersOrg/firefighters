@@ -1048,7 +1048,7 @@ select throws_ok(
     public.payment_installments, public.collector_ledger_entries,
     public.payments, public.settlements, public.settlement_corrections, public.payment_plans, public.sales,
     public.draw_roster_entries, public.winning_numbers, public.prize_awards, public.prize_delivery_reversals,
-    public.movement_allocations, public.ingestion_events, public.received_movements$$,
+    public.movement_claims, public.movement_allocations, public.ingestion_events, public.received_movements$$,
   '23001', null,
   'truncate: bonds and bond_numbers (owner)'
 );
