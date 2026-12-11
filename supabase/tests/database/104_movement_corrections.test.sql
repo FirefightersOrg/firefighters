@@ -1,5 +1,5 @@
 begin;
-select plan(57);
+select plan(62);
 set local time zone 'America/Argentina/Buenos_Aires';
 insert into auth.users(id,email) select ('a2110000-0000-0000-0000-00000000000'||n)::uuid,'san211-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
@@ -7,7 +7,7 @@ select ('b2110000-0000-0000-0000-00000000000'||n)::uuid,('a2110000-0000-0000-000
 insert into public.user_roles(user_id,role_id) select ('b2110000-0000-0000-0000-00000000000'||v.n)::uuid,r.id
 from (values(1,'admin'),(2,'treasurer'),(3,'operator'),(4,'collector'))v(n,name) join public.roles r on r.name=v.name;
 create temp table ids(k text primary key,id uuid not null default gen_random_uuid());
-insert into ids(k) select unnest(array['c','ca','buyer','d1','d2','prize','win','award']);
+insert into ids(k) select unnest(array['c','ca','buyer','d1','d2','prize','win','award','revert-role']);
 create function pg_temp.id(text) returns uuid language sql stable as $$select id from ids where k=$1$$;
 create function pg_temp.day() returns date language sql stable as $$select (now() at time zone 'America/Argentina/Buenos_Aires')::date$$;
 create function pg_temp.act(int) returns void language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2110000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
@@ -168,6 +168,35 @@ select public.draw_generate_roster(pg_temp.id('d1'),'211-roster-1b');
 select is((select jsonb_array_length(public.movement_revert(pg_temp.id('m2'),'Contracargo','211-revert-m2')->'stale_draw_ids')),1,'reversal returns the stale generated roster');
 reset role;
 select is((select status from public.payments where id=pg_temp.id('r2p')),'annulled','replacement annulled by the reversal');
+-- A replacement inherits its root's times (Santi #237): s9 -> s2 -> s9 after a generated roster still lists the roster.
+select pg_temp.act(1); set local role authenticated;
+select public.draw_generate_roster(pg_temp.id('d1'),'211-roster-1c');
+insert into ids values('m7-s9-a',public.payment_reassociate_transfer((select id from public.payments where received_movement_id=pg_temp.id('m7') and sale_id=pg_temp.id('s9') and status='confirmed'),
+  pg_temp.id('s2'),pg_temp.apps('i2'),'Bono equivocado','211-chain-1'));
+insert into ids values('m7-s9-b',public.payment_reassociate_transfer(pg_temp.id('m7-s9-a'),pg_temp.id('s9'),pg_temp.apps('i9'),'Era el primero','211-chain-2'));
+select is((select count(*)::int from jsonb_array_elements(public.payment_correction_impact(pg_temp.id('m7-s9-b'))) x
+  where (x->>'draw_id')::uuid=pg_temp.id('d1') and x->>'side'='source'),1,'a replacement created after the roster is listed through its root payment');
+reset role;
+-- Any status can be reverted (Santi #237): a returned movement releases its disposition.
+insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision)
+values('manual','211-m8','transfer',100,pg_temp.day()::timestamp,'date_only'),('manual','211-m9','transfer',100,pg_temp.day()::timestamp,'date_only');
+insert into ids select substr(source_ref,5),id from public.received_movements where source_ref in ('211-m8','211-m9');
+select pg_temp.act(1); set local role authenticated;
+select public.movement_dispose(pg_temp.id('m8'),'return',null,'Pago ajeno','TRF-1','211-return-m8');
+select is(public.movement_revert(pg_temp.id('m8'),'Contracargo','211-revert-m8')->>'status','reverted','a returned movement can be reverted');
+select is(public.movement_revert(pg_temp.id('m9'),'Rebotada','211-revert-m9')->>'status','reverted','a movement without payments can be reverted');
+reset role;
+select is((select count(*)::int from public.movement_allocations where movement_id=pg_temp.id('m8') and status<>'released'),0,'the reverted movement keeps no live disposition');
+-- movement.revert without payment.annul is told up front when the movement has payments.
+insert into public.roles(id,name,description) values(pg_temp.id('revert-role'),'san211-revert-only','Test role');
+insert into public.role_permissions(role_id,permission_id) select pg_temp.id('revert-role'),id from public.permissions where code='movement.revert';
+insert into auth.users(id,email) values('a2110000-0000-0000-0000-000000000005','san211-5@example.com');
+insert into public.profiles(id,auth_user_id,full_name,email,status) values('b2110000-0000-0000-0000-000000000005','a2110000-0000-0000-0000-000000000005','Corr 5','san211-5@example.com','active');
+insert into public.user_roles(user_id,role_id) values('b2110000-0000-0000-0000-000000000005',pg_temp.id('revert-role'));
+select pg_temp.act(5); set local role authenticated;
+select throws_ok($$select public.movement_revert(pg_temp.id('m7'),'Contracargo','211-deny-no-annul')$$,'42501',
+  'permission denied: reverting a movement with payments also requires payment.annul','movement.revert alone cannot annul payments');
+reset role;
 -- A payment attached to an open settlement must be detached first.
 select pg_temp.transfer('m6','s8');
 set local role authenticated;

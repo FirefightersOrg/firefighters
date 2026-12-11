@@ -108,7 +108,9 @@ begin
       if not exists (
         select 1 from public.installments i join public.payment_plans pp on pp.id=i.payment_plan_id
         where i.id=(x->>'installment_id')::uuid and pp.sale_id=v_sale.id and pp.status='active'
-          -- Live payments and unpaid proposed allocations both reserve the destination (3.2).
+          -- Live payments and unpaid proposed allocations both reserve the destination (3.2). Unlike
+          -- payment_installments_guard_insert, this counts the payment's own movement proposals too: they are
+          -- money still to be confirmed onto that installment, and movement_confirm would refuse them later.
           and i.status<>'annulled' and (x->>'amount_applied')::numeric<=public.movement_installment_open(i.id)
       ) then raise exception 'invalid destination installment or insufficient remaining amount' using errcode='invalid_parameter_value'; end if;
     end loop;
@@ -242,6 +244,14 @@ language sql stable security definer set search_path = '' as $$
     select 'source'::text side,p.id payment_id,d.id draw_id,d.name draw_name,d.payment_cutoff_at,r.id roster_id,r.status roster_status,
       e.bond_id,e.number_value,e.eligible
     from public.payments p
+    cross join lateral (
+      with recursive chain(id,replaces,created_at,confirmed_at,depth) as (
+        select p.id,p.replaces_payment_id,p.created_at,p.confirmed_at,0
+        union all
+        select x.id,x.replaces_payment_id,x.created_at,x.confirmed_at,c.depth+1
+        from chain c join public.payments x on x.id=c.replaces where c.depth<100
+      ) select created_at,confirmed_at from chain order by depth desc limit 1
+    ) o
     join public.sales s on s.id=p.sale_id
     join physical ph on ph.effective_bond_id=s.bond_id
     join public.draws d on d.campaign_id=p.campaign_id and d.annulled_at is null
@@ -249,7 +259,8 @@ language sql stable security definer set search_path = '' as $$
     join public.draw_roster_entries e on e.draw_roster_id=r.id and e.bond_id=ph.physical_bond_id and e.eligible
     where p.id=any(p_payment_ids)
       and public.draw_payment_before_cutoff(p.status,coalesce(p.counts_from_date,p.payment_date),d.payment_cutoff_at)
-      and p.created_at<=r.generated_at and (p.confirmed_at is null or p.confirmed_at<=r.generated_at)
+      -- A replacement (reassociation chain) covers what the original covered: use the root payment's times.
+      and o.created_at<=r.generated_at and (o.confirmed_at is null or o.confirmed_at<=r.generated_at)
       and exists (select 1 from public.payment_installments pi join public.installments i on i.id=pi.installment_id
         where pi.payment_id=p.id and (d.draw_type in ('final','extraordinary_full_payment')
           or i.installment_number<=case when d.draw_type='consolation'
@@ -341,6 +352,11 @@ begin
   if not exists (select 1 from public.received_movements where id=p_movement_id) then
     raise exception 'movement not found' using errcode='P0002';
   end if;
+  -- Each live payment is annulled through payment_apply_correction, which requires payment.annul: say so up front.
+  if not coalesce(public.has_permission('payment.annul'),false) and exists (select 1 from public.payments
+    where received_movement_id=p_movement_id and status not in ('annulled','adjusted')) then
+    raise exception 'permission denied: reverting a movement with payments also requires payment.annul' using errcode='42501';
+  end if;
   -- Settlement -> movement -> payment (S1-7 attach order); payment_apply_correction relocks the same rows.
   perform 1 from public.settlements where id in (select settlement_id from public.payments
     where received_movement_id=p_movement_id and status not in ('annulled','adjusted')) order by id for update;
@@ -366,8 +382,10 @@ begin
   foreach v_id in array v_payments loop
     perform public.payment_apply_correction('annul',v_id,null,null,null,v_reason,p_request_id);
   end loop;
+  -- Any status may be reverted (Santi, #237): returned, not applicable or without payments. Applied return and
+  -- not-applicable dispositions are released too, so nothing stays applied on a reverted movement.
   update public.movement_allocations set status='released',released_by=v_actor,released_at=now(),release_reason=v_reason
-    where movement_id=m.id and status in ('suggested','proposed');
+    where movement_id=m.id and (status in ('suggested','proposed') or (status='applied' and kind in ('return','not_applicable')));
   update public.received_movements set reversed_at=now(),reversed_by=v_actor,reversal_reason=v_reason where id=m.id;
   select coalesce(array_agg(distinct (x->>'draw_id')::uuid),'{}') into v_stale
     from jsonb_array_elements(v_impact) x where x->>'roster_status'='generated';
