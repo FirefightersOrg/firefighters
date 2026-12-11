@@ -17,13 +17,14 @@ test('admin edits the movement settings, the values persist and the page is acce
 	await expect(page.getByLabel('Ventana de coincidencia (horas)')).toBeVisible();
 
 	// Invalid value: the summary names the field and nothing is saved.
+	await expect(page.getByLabel('Motivo')).toHaveJSProperty('required', true);
+	await page.getByLabel('Motivo').fill('Prueba E2E');
 	await page.getByLabel('Ventana de coincidencia (horas)').fill('0');
 	await page.getByRole('button', { name: 'Guardar' }).click();
 	await expect(page.getByText('Revisar los campos marcados.').first()).toBeVisible();
 
 	await page.getByLabel('Ventana de coincidencia (horas)').fill('12');
 	await page.getByLabel('Tolerancia de centavos ($)').fill('0,50');
-	await page.getByLabel('Motivo (opcional)').fill('Prueba E2E');
 	await page.getByRole('button', { name: 'Guardar' }).click();
 	await expect(page.getByText('Configuración guardada.')).toBeVisible();
 
@@ -37,6 +38,7 @@ test('admin edits the movement settings, the values persist and the page is acce
 	// Restore the defaults for the other specs.
 	await page.getByLabel('Ventana de coincidencia (horas)').fill('24');
 	await page.getByLabel('Tolerancia de centavos ($)').fill('0');
+	await page.getByLabel('Motivo').fill('Restaurar valores');
 	await page.getByRole('button', { name: 'Guardar' }).click();
 	await expect(page.getByText('Configuración guardada.')).toBeVisible();
 });

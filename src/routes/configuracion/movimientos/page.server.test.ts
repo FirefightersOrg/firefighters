@@ -48,7 +48,7 @@ describe('/configuracion/movimientos', () => {
 				amountTolerance: '0.50',
 				reason: 'Ajuste'
 			});
-			expect(movementSettingsSchema.parse({ ...valid, reason: '  ' }).reason).toBeNull();
+			expect(movementSettingsSchema.safeParse({ ...valid, reason: '  ' }).success).toBe(false);
 		});
 		it.each([
 			['claimExpiryDays', '0'],
@@ -58,7 +58,9 @@ describe('/configuracion/movimientos', () => {
 			['matchWindowHours', ''],
 			['amountTolerance', '101'],
 			['amountTolerance', '0,005'],
-			['amountTolerance', '-1']
+			['amountTolerance', '-1'],
+			['reason', ''],
+			['reason', 'x'.repeat(1001)]
 		])('rejects %s = %j', (field, value) => {
 			expect(movementSettingsSchema.safeParse({ ...valid, [field]: value }).success).toBe(false);
 		});

@@ -35,8 +35,8 @@ export const movementSettingsSchema = z.object({
 	reason: z
 		.string()
 		.trim()
-		.max(1000, 'El motivo es demasiado largo.')
-		.transform((s) => (s === '' ? null : s))
+		.min(1, 'Motivo: indicar el motivo del cambio.')
+		.max(1000, 'Motivo: es demasiado largo.')
 });
 
 export type MovementSettingsInput = z.infer<typeof movementSettingsSchema>;

@@ -63,13 +63,13 @@ create function public.movement_settings_update(p_claim_expiry_days integer, p_c
 language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := public.current_profile_id(); o public.movement_settings; v_old jsonb; v_new jsonb;
-  v_reason text := nullif(btrim(p_reason), '');
+  v_reason text := nullif(btrim(p_reason, E' \t\r\n'), '');
 begin
   if not coalesce(public.has_permission('movement.settings'), false) then
     raise exception 'permission denied: movement.settings is required' using errcode = '42501';
   end if;
   if nullif(btrim(p_request_id), '') is null or p_request_id <> btrim(p_request_id) or length(p_request_id) > 1000
-     or (v_reason is not null and length(v_reason) > 1000) then
+     or v_reason is null or length(v_reason) > 1000 then
     raise exception 'invalid reason or request id' using errcode = '22023';
   end if;
   if p_claim_expiry_days is null or p_claim_expiry_days not between 1 and 365

@@ -117,7 +117,12 @@
 				/>
 			</Field>
 			{#if data.canEdit}
-				<Field label={FIELDS[4].label} error={errors.reason?.[0]} optional>
+				<Field
+					label={FIELDS[4].label}
+					hint="Queda registrado en la auditoría junto con los valores anteriores y nuevos."
+					error={errors.reason?.[0]}
+					required
+				>
 					<Textarea name="reason" rows={2} value={shown('reason', '')} />
 				</Field>
 			{/if}
