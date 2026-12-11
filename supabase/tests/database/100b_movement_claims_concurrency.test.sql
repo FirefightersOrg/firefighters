@@ -1,12 +1,12 @@
 begin;
-select plan(5);
+select plan(8);
 -- SAN-210: a claim submission and the ingest of its movement serialise on the operation number.
 reset role;
 create extension if not exists dblink with schema extensions;
 create temp table r210(k text primary key,v text not null);
 create function pg_temp.rv(k text) returns text language sql stable as $$select v from r210 where r210.k=$1$$;
 insert into r210 select k,gen_random_uuid()::text from unnest(array['auth','profile','campaign','collector','bond','buyer','sale','plan','inst','buyer_sale'])k;
-select extensions.dblink_connect(c,format('host=%s port=%s dbname=%s user=postgres password=postgres',coalesce(host(inet_server_addr()),'127.0.0.1'),coalesce(inet_server_port(),5432),current_database())) from unnest(array['c210_setup','c210_a','c210_b'])c;
+select extensions.dblink_connect(c,format('host=%s port=%s dbname=%s user=postgres password=postgres',coalesce(host(inet_server_addr()),'127.0.0.1'),coalesce(inet_server_port(),5432),current_database())) from unnest(array['c210_setup','c210_a','c210_b','c210_c'])c;
 create function pg_temp.rx(c text,q text) returns void language plpgsql as $$begin perform extensions.dblink_exec(c,q);end$$;
 create function pg_temp.rf(c text,q text) returns text language sql as $$select v from extensions.dblink(c,q) as t(v text)$$;
 create function pg_temp.rwait(pid int) returns boolean language plpgsql as $$begin for i in 1..200 loop if exists(select 1 from pg_stat_activity where pg_stat_activity.pid=$1 and wait_event_type='Lock') then return true;end if;perform pg_sleep(0.02);end loop;return false;end$$;
@@ -24,7 +24,7 @@ select pg_temp.rx('c210_setup',format($q$
  insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(%8$L,%7$L,1,100);
  insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(%9$L,%8$L,1,'2026-01-01',100);
 $q$,pg_temp.rv('auth'),pg_temp.rv('profile'),pg_temp.rv('collector'),pg_temp.rv('campaign'),pg_temp.rv('bond'),pg_temp.rv('buyer'),pg_temp.rv('sale'),pg_temp.rv('plan'),pg_temp.rv('inst')));
-insert into r210 values('pid_b',pg_temp.rf('c210_b','select pg_backend_pid()::text'));
+insert into r210 values('pid_b',pg_temp.rf('c210_b','select pg_backend_pid()::text')),('pid_a',pg_temp.rf('c210_a','select pg_backend_pid()::text'));
 select pg_temp.rx('c210_a',format('set role authenticated; set request.jwt.claims=%L',jsonb_build_object('sub',pg_temp.rv('auth'),'role','authenticated')::text));
 create function pg_temp.run210() returns setof text language plpgsql as $$
 declare s text;
@@ -40,6 +40,22 @@ begin
  return next is(pg_temp.rf('c210_setup',$q$select count(*)::text from public.movement_allocations a join public.received_movements m on m.id=a.movement_id where m.source_ref='race210-mv' and a.method='collector_claim' and a.status='proposed'$q$),'1','concurrency: the allocation was proposed');
 end$$;
 select * from pg_temp.run210();
+-- Lock order movement -> sale: a claim submission must not hold the sale (FK KEY SHARE) while waiting for a movement
+-- that movement_confirm holds and is about to take the same sale FOR UPDATE.
+select pg_temp.rx('c210_setup',$q$insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values('manual','race210b-mv','transfer',100,now(),'instant','RACE210B','BOMBEROS')$q$);
+create function pg_temp.run210b() returns setof text language plpgsql as $$
+declare s text;
+begin
+ perform pg_temp.rx('c210_c','begin');
+ perform pg_temp.rf('c210_c',$q$select '1' from public.received_movements where source_ref='race210b-mv' for update$q$);
+ perform extensions.dblink_send_query('c210_a',format($q$select public.movement_claim_submit(%L,jsonb_build_array(jsonb_build_object('installment_id',%L,'amount',100)),'RACE210B',null,null,'race210b-claim')->>'status'$q$,pg_temp.rv('sale'),pg_temp.rv('inst')));
+ return next ok(pg_temp.rwait(pg_temp.rv('pid_a')::int),'lock order: the claim waits for the movement before touching the sale');
+ s:=pg_temp.rf('c210_c',format($q$select '1' from public.sales where id=%L for update$q$,pg_temp.rv('sale')));
+ return next is(s,'1','lock order: the confirm side takes the sale without a deadlock');
+ perform pg_temp.rx('c210_c','commit');
+ return next is(pg_temp.rr('c210_a'),'matched','lock order: the claim completes after the movement is released');
+end$$;
+select * from pg_temp.run210b();
 select pg_temp.rx('c210_setup',format($q$
  begin;
  alter table public.audit_log disable trigger user;
@@ -55,10 +71,10 @@ select pg_temp.rx('c210_setup',format($q$
  alter table public.collectors disable trigger user;
  alter table public.campaigns disable trigger user;
  delete from public.audit_log where request_id like 'race210%%' or actor_user_id=%2$L;
- delete from public.movement_allocations where movement_id in (select id from public.received_movements where source_ref='race210-mv');
- delete from public.movement_claims where request_id='race210-claim';
- delete from public.ingestion_events where source_ref='race210-mv';
- delete from public.received_movements where source_ref='race210-mv';
+ delete from public.movement_allocations where movement_id in (select id from public.received_movements where source_ref like 'race210%%');
+ delete from public.movement_claims where request_id like 'race210%%';
+ delete from public.ingestion_events where source_ref like 'race210%%';
+ delete from public.received_movements where source_ref like 'race210%%';
  delete from public.installments where payment_plan_id=%3$L;
  delete from public.payment_plans where id=%3$L;
  delete from public.sales where campaign_id=%4$L;
@@ -83,6 +99,6 @@ select pg_temp.rx('c210_setup',format($q$
  alter table public.campaigns enable trigger user;
  commit;
 $q$,pg_temp.rv('auth'),pg_temp.rv('profile'),pg_temp.rv('plan'),pg_temp.rv('campaign'),pg_temp.rv('buyer'),pg_temp.rv('collector')));
-select extensions.dblink_disconnect(c) from unnest(array['c210_setup','c210_a','c210_b'])c;
+select extensions.dblink_disconnect(c) from unnest(array['c210_setup','c210_a','c210_b','c210_c'])c;
 select * from finish();
 rollback;

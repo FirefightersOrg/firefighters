@@ -117,7 +117,9 @@ export function mockSupabase(
 	// Like PostgREST's builder, the rpc result is awaitable and also accepts `.range()` (paged reads).
 	const rpc = vi.fn().mockImplementation(() => {
 		const result = Promise.resolve(options.rpc ?? { data: null, error: null });
-		return Object.assign(result, { range: vi.fn(() => result) });
+		const builder = Object.assign(result, { range: vi.fn(() => result), order: vi.fn() });
+		builder.order.mockReturnValue(builder);
+		return builder;
 	});
 	return {
 		supabase: { from, rpc } as unknown as SupabaseClient,

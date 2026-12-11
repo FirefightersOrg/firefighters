@@ -360,3 +360,5 @@ uses the bond list's single-match redirect; other results open their record thro
 SAN-206 RPCs: `movement_allocate`, `movement_allocation_release` and `movement_review_clear` require `movement.identify`; `movement_dispose` requires `movement.reject`. The deterministic identification helper is internal and has no API grant.
 
 Manual movement confirmation requires `movement.confirm`. Confirming a pending sale in the same transaction also requires `sale.create`.
+
+Listing attachable confirmed movement payments requires `settlement.view`. Attaching requires both `settlement.update_open` and `payment.create`; detaching requires `settlement.update_open` and a reason. The list includes the movement identifier, operation number, payment and confirmation dates, and estimated commission. Settlement readers can also see the operation number of transfers attached to that settlement in its delivery note, without access to the movement inbox.

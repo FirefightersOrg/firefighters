@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+	attachConfirmedPayments,
+	attachablePayments,
+	detachConfirmedPayment,
 	addPaymentToSettlement,
 	addPaymentToSettlementSchema,
 	closeSettlement,
@@ -9,6 +12,61 @@ import {
 } from './settlements';
 const id = '00000000-0000-4000-8000-000000000001';
 describe('settlement services', () => {
+	it('pages attachable payments beyond the PostgREST row limit', async () => {
+		const rows = Array.from({ length: 1001 }, (_, i) => ({ payment_id: String(i) }));
+		const ranges: number[][] = [];
+		const rpc = vi.fn(() => {
+			const query = {
+				order: vi.fn(),
+				range: vi.fn(async (from: number, to: number) => {
+					ranges.push([from, to]);
+					return { data: rows.slice(from, to + 1), error: null };
+				})
+			};
+			query.order.mockReturnValue(query);
+			return query;
+		});
+		const result = await attachablePayments({ rpc } as never, id, {
+			permissions: ['settlement.view']
+		});
+		expect(result).toHaveLength(1001);
+		expect(ranges).toEqual([
+			[0, 499],
+			[500, 999],
+			[1000, 1499]
+		]);
+	});
+
+	it('maps SQLSTATEs for confirmed settlement operations', async () => {
+		for (const [code, status] of [
+			['42501', 403],
+			['22023', 400],
+			['P0002', 404],
+			['55000', 409],
+			['23514', 400]
+		] as const) {
+			const result = Promise.resolve({ data: null, error: { code } });
+			const builder = Object.assign(result, { order: vi.fn(), range: vi.fn(() => result) });
+			builder.order.mockReturnValue(builder);
+			const client = { rpc: vi.fn().mockReturnValue(builder) } as never;
+			await expect(
+				attachablePayments(client, id, { permissions: ['settlement.view'] })
+			).rejects.toMatchObject({ status });
+			await expect(
+				attachConfirmedPayments(client, id, [id], {
+					permissions: ['settlement.update_open', 'payment.create'],
+					requestId: 'req'
+				})
+			).rejects.toMatchObject({ status });
+			await expect(
+				detachConfirmedPayment(client, id, id, 'reason', {
+					permissions: ['settlement.update_open'],
+					requestId: 'req'
+				})
+			).rejects.toMatchObject({ status });
+		}
+	});
+
 	it('counts annulment reasons like PostgreSQL char_length, not UTF-16 units', () => {
 		expect(
 			removePaymentFromSettlementSchema.safeParse({

@@ -1,5 +1,5 @@
 begin;
-select plan(108);
+select plan(121);
 insert into auth.users(id,email) select ('a2100000-0000-0000-0000-00000000000'||n)::uuid,'san210-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2100000-0000-0000-0000-00000000000'||n)::uuid,('a2100000-0000-0000-0000-00000000000'||n)::uuid,'SAN210','san210-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2100000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'collector'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -283,5 +283,36 @@ select pg_temp.act(1); set local role authenticated;
 select throws_ok($$select public.movement_claim_resolve('a2100000-0000-0000-0000-0000000000f1',pg_temp.cl('claim-r-a'),'x','res-fail')$$,'22023',null,'resolve refuses a claim that cannot be applied');
 reset role;
 select is((select status from public.movement_claims where request_id='claim-r-a'),'conflict','failed resolve changes nothing');
+
+-- Review 1: a source discrepancy survives resolving a claim conflict.
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values('a2100000-0000-0000-0000-0000000000f3','manual','san210-ds','transfer',50,now(),'instant','OPDS','BOMBEROS');
+select pg_temp.act(2); set local role authenticated;
+select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d2:50'),'OPDS',null,null,'claim-ds-a');
+select pg_temp.act(3);
+select public.movement_claim_submit(pg_temp.id('sC'),pg_temp.items('k1:50'),'OPDS',null,null,'claim-ds-b');
+reset role;
+select is((select review_reason from public.received_movements where id='a2100000-0000-0000-0000-0000000000f3'),'Two claims for the same movement','claim conflict reason set');
+select lives_ok($$select public.movement_ingest('email','san210-ds-2',51,'ARS',now(),'instant','in','OPDS','BOMBEROS',null,null,'{}'::jsonb,'{}'::jsonb,'authenticated','transfer',null,null,'ingest-ds-2')$$,'discrepant corroboration arrives');
+select is((select review_discrepancy from public.received_movements where id='a2100000-0000-0000-0000-0000000000f3'),true,'discrepancy tracked apart from the claim reason');
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.movement_claim_resolve('a2100000-0000-0000-0000-0000000000f3',pg_temp.cl('claim-ds-a'),'ok','res-ds')$$,'resolve the claim conflict');
+reset role;
+select is((select needs_review::text||'/'||review_reason from public.received_movements where id='a2100000-0000-0000-0000-0000000000f3'),'true/Conflicting amount or Buenos Aires payment date','still needs_review because of the bank discrepancy');
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.movement_review_clear('a2100000-0000-0000-0000-0000000000f3','revisado','clear-ds')$$,'a person clears the review');
+reset role;
+select is((select needs_review::text||'/'||review_discrepancy::text from public.received_movements where id='a2100000-0000-0000-0000-0000000000f3'),'false/false','clearing also clears the discrepancy');
+
+-- Review 2: late payer data re-evaluates a pending weak proposal (through the real ingest).
+select pg_temp.act(2); set local role authenticated;
+select is(public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d3:47'),null,47,now(),'claim-reev')->>'status','open','weak claim waits');
+reset role;
+select public.movement_ingest('manual','san210-reev-1',47,'ARS',now(),'instant','in','REEV1','BOMBEROS',null,null,'{}'::jsonb,'{}'::jsonb,'unverified','transfer',null,null,'ingest-reev-1');
+select is((select a.method from public.movement_allocations a join public.received_movements m on m.id=a.movement_id where m.operation_number='REEV1' and a.status='proposed'),'collector_claim_window','weak proposal made without payer data');
+select public.movement_ingest('email','san210-reev-2',47,'ARS',now(),'instant','in','REEV1','BOMBEROS',null,null,'{"payer_cuil":"20-12345678-9"}'::jsonb,'{}'::jsonb,'authenticated','transfer',null,null,'ingest-reev-2');
+select is((select needs_review from public.received_movements where operation_number='REEV1'),true,'late payer data sets needs_review');
+select is((select count(*) from public.movement_allocations a join public.received_movements m on m.id=a.movement_id where m.operation_number='REEV1' and a.status='proposed'),0::bigint,'the weak proposal was released');
+select is((select match_note from public.movement_claims where request_id='claim-reev'),'needs_review','claim note updated');
+select ok(not has_function_privilege('authenticated','public.movement_claim_reevaluate_weak(uuid)','EXECUTE'),'reevaluate helper is internal');
 select * from finish();
 rollback;

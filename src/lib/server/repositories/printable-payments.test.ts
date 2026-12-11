@@ -25,6 +25,47 @@ describe('printable payments repository', () => {
 		expect(result.data?.payment.legend).toBeNull();
 	});
 
+	it('reads more than a thousand settlement payments in ordered pages', async () => {
+		const rows = Array.from({ length: 1001 }, (_, i) => ({
+			id: String(i),
+			amount: '1.00',
+			payment_method: 'cash',
+			payment_date: '2026-11-18'
+		}));
+		const { supabase, chains } = mockSupabase({
+			tables: {
+				settlements: {
+					data: {
+						settlement_number: 1,
+						status: 'closed',
+						opened_at: '',
+						closed_at: '',
+						total_cash: '1001',
+						total_transfer: '0',
+						total_amount: '1001',
+						commission_amount: '0',
+						commission_paid_amount: '0',
+						net_to_firefighters: '1001',
+						collector_balance_at_close: '0'
+					},
+					error: null
+				},
+				payments: [
+					{ data: rows.slice(0, 500), error: null },
+					{ data: rows.slice(500, 1000), error: null },
+					{ data: rows.slice(1000), error: null }
+				]
+			}
+		});
+		const result = await getSettlementPrint(supabase, 'campaign', 'settlement');
+		expect(result.data?.payments).toHaveLength(1001);
+		expect(chains.payments.map((chain) => chain.range.mock.calls[0])).toEqual([
+			[0, 499],
+			[500, 999],
+			[1000, 1499]
+		]);
+	});
+
 	it.each(['closed', 'annulled', 'corrected'])(
 		'preserves closing snapshot totals for %s notes even when current rows differ',
 		async (status) => {
@@ -59,7 +100,9 @@ describe('printable payments repository', () => {
 			expect(result.data?.payments).toHaveLength(1);
 			expect(result.data?.payments[0].amount).toBe('100.00');
 			expect(chains.payments[0].in).toHaveBeenCalledWith('status', ['confirmed']);
-			expect(rpc).not.toHaveBeenCalled();
+			expect(rpc).toHaveBeenCalledWith('settlement_print_operations', {
+				p_settlement_id: 'settlement'
+			});
 		}
 	);
 });

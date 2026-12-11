@@ -73,7 +73,12 @@
 							<td data-label="Bono"><span class="doc-bond">{payment.bond}</span></td>
 							<td data-label="Comprador">{payment.buyer}</td>
 							<td data-label="Cuotas pagadas">{payment.installments}</td>
-							<td data-label="Medio de pago">{payment.method}</td>
+							<td data-label="Medio de pago">
+								{payment.method}
+								{#if payment.operationNumber}<div>Operación {payment.operationNumber}</div>{/if}
+								{#if payment.paidAt}<div>Pagado el {payment.paidAt}</div>{/if}
+								{#if payment.renderedAt}<div>Rendido el {payment.renderedAt}</div>{/if}
+							</td>
 							<td class="num" data-label="Importe">{payment.amount}</td>
 						</tr>
 					{/each}
