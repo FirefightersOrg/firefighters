@@ -1,6 +1,12 @@
 -- SAN-209: collector cash is received money. See docs/received-money-design.md 4.4.
 -- The permission and admin/treasurer grants already exist in 20270146000000.
 -- registered_at already has its server default, immutable guard and collector_cash CHECK (147).
+-- Santi (#236): once the payment's settlement is closed, only admin overrides a cash eligibility date.
+insert into public.permissions (code, description) values
+  ('movement.override_eligibility_date_closed', 'Override the draw eligibility date of cash in a closed settlement.');
+insert into public.role_permissions (role_id, permission_id)
+select r.id, p.id from public.roles r join public.permissions p on p.code = 'movement.override_eligibility_date_closed'
+where r.name = 'admin';
 alter table public.received_movements add column collector_note text
   check (collector_note = btrim(collector_note) and char_length(collector_note) between 1 and 500);
 
@@ -257,15 +263,21 @@ begin
   where p.sale_id = p_sale_id and public.is_own_collector(s.collector_id) and p.submitted_by_collector
   union all
   select coalesce((select p.id from public.payments p where p.received_movement_id=m.id and p.sale_id=p_sale_id and p.status='confirmed' order by p.id limit 1),m.id),(m.paid_at at time zone 'America/Argentina/Buenos_Aires')::date,
-    sum(a.amount),m.method,public.portal_cash_status(m.id,p_sale_id),
+    coalesce(sum(a.amount) filter (where a.status in ('proposed','applied')),m.gross_amount),m.method,public.portal_cash_status(m.id,p_sale_id),
     (select d.reason from public.movement_allocations d where d.movement_id=m.id
       and d.kind='not_applicable' and d.status in ('proposed','applied') order by d.identified_at,d.id limit 1),
-    m.collector_note,m.created_at,array_agg(distinct i.installment_number order by i.installment_number)
+    m.collector_note,m.created_at,coalesce(
+      array_agg(distinct i.installment_number order by i.installment_number) filter (where a.status in ('proposed','applied')),
+      array_agg(distinct i.installment_number order by i.installment_number))
   from public.received_movements m join public.movement_allocations a on a.movement_id=m.id and a.kind='installment'
   join public.installments i on i.id=a.installment_id join public.sales s on s.id=a.sale_id
   where s.id=p_sale_id and public.is_own_collector(s.collector_id) and m.source='collector_cash'
     and m.collector_id=s.collector_id
   group by m.id
+  -- Released rows never add up (a release and a new allocation would count twice). With nothing live on this sale,
+  -- the declaration stays listed only while it is not live on another sale (reassigned money shows there).
+  having bool_or(a.status in ('proposed','applied')) or not exists (select 1 from public.movement_allocations o
+    where o.movement_id=m.id and o.kind='installment' and o.status in ('proposed','applied') and o.sale_id<>p_sale_id)
   union all
   select c.id,(c.claimed_paid_at at time zone 'America/Argentina/Buenos_Aires')::date,
     c.claimed_amount,'transfer',case when c.status in ('withdrawn','expired') then 'annulled'
@@ -407,8 +419,10 @@ begin
 end $function$
 ;
 
--- Latest database definition from 20270149000000_movement_allocations_rpc.sql.
-CREATE OR REPLACE FUNCTION public.movement_dispose(p_movement_id uuid, p_kind text, p_amount numeric, p_reason text, p_refund_reference text, p_request_id text)
+-- Latest database definition of movement_dispose from 20270149000000_movement_allocations_rpc.sql, split in two:
+-- the internal body has no permission check, so rejecting a pending sale (sale.create) can discard its declared
+-- cash without movement.reject (Santi, #236). The public RPC keeps requiring movement.reject.
+create function public.movement_dispose_internal(p_movement_id uuid, p_kind text, p_amount numeric, p_reason text, p_refund_reference text, p_request_id text)
  RETURNS uuid
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -417,7 +431,6 @@ AS $function$
 declare m public.received_movements; a public.movement_allocations; v_actor uuid := public.current_profile_id();
   v_reason text := nullif(btrim(p_reason),''); v_ref text := nullif(btrim(p_refund_reference),''); v_amount numeric; v_allocation uuid; v_existing uuid;
 begin
-  if not coalesce(public.has_permission('movement.reject'),false) then raise exception 'permission denied: movement.reject is required' using errcode='42501'; end if;
   if p_kind is null or p_kind not in ('return','not_applicable') or v_reason is null or length(v_reason)>1000
      or length(v_ref)>1000 or (p_kind='return' and v_ref is null)
      or nullif(btrim(p_request_id),'') is null or p_request_id <> btrim(p_request_id) or length(p_request_id)>1000 then
@@ -457,6 +470,19 @@ begin
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,new_value,reason,request_id)
     values(v_actor,case when p_kind='return' then 'movement.return' else 'movement.not_applicable' end,'movement_allocation',a.id::text,to_jsonb(a),v_reason,p_request_id);
   return a.id;
+end $function$
+;
+revoke all on function public.movement_dispose_internal(uuid,text,numeric,text,text,text) from public,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.movement_dispose(p_movement_id uuid, p_kind text, p_amount numeric, p_reason text, p_refund_reference text, p_request_id text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if not coalesce(public.has_permission('movement.reject'),false) then raise exception 'permission denied: movement.reject is required' using errcode='42501'; end if;
+  return public.movement_dispose_internal(p_movement_id,p_kind,p_amount,p_reason,p_refund_reference,p_request_id);
 end $function$
 ;
 
@@ -522,7 +548,7 @@ begin
     for v_movement in select m.id from public.received_movements m where m.source='collector_cash'
       and exists (select 1 from public.movement_allocations a where a.movement_id=m.id and a.sale_id=p_sale_id
         and a.kind='installment' and a.status='proposed') order by m.id loop
-      perform public.movement_dispose(v_movement,'not_applicable',null,v_reason,null,p_request_id);
+      perform public.movement_dispose_internal(v_movement,'not_applicable',null,v_reason,null,p_request_id);
     end loop;
     -- Initial transfer claims close with the rejected sale; they never create a payment here.
     for v_movement in select c.id from public.movement_claims c where c.sale_id=p_sale_id and c.status='open' order by c.id loop
@@ -555,12 +581,32 @@ begin
 end $function$
 ;
 
+-- Latest database definition from 20270134000000_portal_sale_submit.sql. The global order is movement -> payments:
+-- lock the sale's cash movements and claim movements (as sale_review_internal does) before its payments.
+CREATE OR REPLACE FUNCTION public.sale_reject_collector_submission(p_sale_id uuid, p_reason text, p_request_id text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  perform public.bond_require_actor('sale.create');
+  perform 1 from public.received_movements m where (m.source='collector_cash' and exists (
+    select 1 from public.movement_allocations a where a.movement_id=m.id and a.sale_id=p_sale_id
+      and a.kind='installment' and a.status='proposed'))
+    or m.id in (select c.movement_id from public.movement_claims c where c.sale_id=p_sale_id and c.status in ('matched','conflict'))
+    order by m.id for update;
+  perform id from public.payments where sale_id=p_sale_id order by id for update;
+  perform public.sale_review_internal(p_sale_id,true,p_reason,p_request_id);
+end $function$
+;
+
 create function public.payment_override_eligibility_date(p_payment_id uuid,p_new_date date,p_reason text,p_request_id text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := public.current_profile_id(); p public.payments; m public.received_movements;
   v_reason text := nullif(btrim(p_reason),''); v_old date; v_flag text; v_result jsonb;
-  d public.draws; r public.draw_rosters; v_stale uuid[] := '{}';
+  d public.draws; r public.draw_rosters; v_stale uuid[] := '{}'; v_settlement uuid; v_settlement_status text;
 begin
   if not coalesce(public.has_permission('movement.override_eligibility_date'),false) then
     raise exception 'permission denied: movement.override_eligibility_date is required' using errcode='42501';
@@ -569,14 +615,27 @@ begin
     or nullif(btrim(p_request_id),'') is null or p_request_id<>btrim(p_request_id) or char_length(p_request_id)>1000 then
     raise exception 'invalid reason, date or request id' using errcode='22023';
   end if;
+  -- Settlement -> payment order: share-lock the payment's settlement first, so it cannot close meanwhile.
+  select settlement_id into v_settlement from public.payments where id=p_payment_id;
+  if v_settlement is not null then
+    select status into v_settlement_status from public.settlements where id=v_settlement for share;
+  end if;
   select * into p from public.payments where id=p_payment_id for update;
   if not found then raise exception 'payment not found' using errcode='P0002'; end if;
+  if p.settlement_id is distinct from v_settlement then
+    raise exception 'payment settlement changed, retry' using errcode='40001';
+  end if;
   select new_value into v_result from public.audit_log where action='payment.override_eligibility_date'
     and entity_id=p_payment_id::text and request_id=p_request_id order by created_at,id limit 1;
   if found then return v_result; end if;
   select * into m from public.received_movements where id=p.received_movement_id;
   if m.id is null or m.source<>'collector_cash' or p.payment_method<>'cash' or p.status<>'confirmed' then
     raise exception 'only confirmed collector cash has an eligibility override' using errcode='55000';
+  end if;
+  -- Santi (#236): while the settlement is open the current permission applies; once closed, only admin.
+  if v_settlement_status in ('closed','corrected')
+    and not coalesce(public.has_permission('movement.override_eligibility_date_closed'),false) then
+    raise exception 'permission denied: only an admin can override cash in a closed settlement' using errcode='42501';
   end if;
   if p_new_date<p.payment_date or p_new_date>(m.registered_at at time zone 'America/Argentina/Buenos_Aires')::date then
     raise exception 'eligibility date must be between declaration and registration' using errcode='22023';
@@ -649,7 +708,7 @@ language sql stable security definer set search_path = '' as $$
     case when exists(select 1 from public.movement_allocations a where a.movement_id=m.id and a.status='applied') then 'Confirmado' else 'Enviado' end,
     array(select distinct bn.number_value from public.movement_allocations a
       join public.sales s on s.id=a.sale_id join public.bond_numbers bn on bn.bond_id=s.bond_id and bn.number_kind='base'
-      where a.movement_id=m.id and a.kind='installment' order by bn.number_value),ca.number_digits,
+      where a.movement_id=m.id and a.kind='installment' and a.status in ('proposed','applied') order by bn.number_value),ca.number_digits,
     (now() at time zone 'America/Argentina/Buenos_Aires')::date-(m.registered_at at time zone 'America/Argentina/Buenos_Aires')::date > public.movement_cash_overdue_days()
   from public.received_movements m join public.collectors c on c.id=m.collector_id
   join public.campaigns ca on ca.id=m.campaign_id

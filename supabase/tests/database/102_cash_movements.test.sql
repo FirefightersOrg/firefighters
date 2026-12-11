@@ -1,5 +1,5 @@
 begin;
-select plan(124);
+select plan(134);
 set local time zone 'America/Argentina/Buenos_Aires';
 insert into auth.users(id,email) select ('a2090000-0000-0000-0000-00000000000'||n)::uuid,'san209-'||n||'@example.com' from generate_series(1,6)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
@@ -7,7 +7,7 @@ select ('b2090000-0000-0000-0000-00000000000'||n)::uuid,('a2090000-0000-0000-000
 insert into public.user_roles(user_id,role_id) select ('b2090000-0000-0000-0000-00000000000'||v.n)::uuid,r.id
 from (values(1,'admin'),(2,'treasurer'),(3,'operator'),(4,'collector'),(5,'collector'),(6,'read-only'))v(n,name) join public.roles r on r.name=v.name;
 create temp table ids(k text primary key,id uuid not null default gen_random_uuid());
-insert into ids(k) select unnest(array['c','ca','cb','buyer','set','draw','frozen','free1','free2','free3','annulledbuyer']);
+insert into ids(k) select unnest(array['c','ca','cb','buyer','set','draw','frozen','free1','free2','free3','free4','annulledbuyer']);
 create function pg_temp.id(text) returns uuid language sql stable as $$select id from ids where k=$1$$;
 create function pg_temp.day() returns date language sql stable as $$select (now() at time zone 'America/Argentina/Buenos_Aires')::date$$;
 create function pg_temp.act(int) returns void language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2090000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
@@ -36,10 +36,10 @@ end $$;
 select pg_temp.fixture(n) from generate_series(1,8)n;
 select pg_temp.fixture(9,true);
 insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value)
-select id,pg_temp.id('c'),'simple','printed',1,100 from ids where k in ('free1','free2','free3');
+select id,pg_temp.id('c'),'simple','printed',1,100 from ids where k in ('free1','free2','free3','free4');
 insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind)
-select pg_temp.id('c'),id,1000+row_number() over(order by k),'base' from ids where k in ('free1','free2','free3');
-update public.bonds set commercial_status='delivered_to_collector',current_collector_id=pg_temp.id('ca') where id in (pg_temp.id('free1'),pg_temp.id('free2'),pg_temp.id('free3'));
+select pg_temp.id('c'),id,1000+row_number() over(order by k),'base' from ids where k in ('free1','free2','free3','free4');
+update public.bonds set commercial_status='delivered_to_collector',current_collector_id=pg_temp.id('ca') where id in (pg_temp.id('free1'),pg_temp.id('free2'),pg_temp.id('free3'),pg_temp.id('free4'));
 
 select pg_temp.act(6); set local role authenticated;
 select throws_ok($$select public.portal_payment_submit(pg_temp.id('s1'),100,'cash',pg_temp.apps('i1'),pg_temp.day(),'209-deny-reader')$$,'42501',null,'reader cannot submit cash');
@@ -173,6 +173,12 @@ select is((select status from public.portal_my_sale_submissions(pg_temp.id('s4')
 select is((select rejection_reason from public.portal_my_sale_submissions(pg_temp.id('s4'))),'No entregado','collector sees rejection reason');
 select is((select count(*)::int from public.portal_my_cash_in_custody() where movement_id=pg_temp.id('reject')),0,'rejected cash leaves custody');
 select is((select status from public.portal_my_sale_submissions(pg_temp.id('s1'))),'confirmed','rendered cash maps to Confirmado');
+-- Santi (#236): once the settlement is closed only admin overrides the eligibility date.
+select pg_temp.act(2);
+select throws_ok($$select public.payment_override_eligibility_date(pg_temp.pay('cash'),pg_temp.day()-2,'Cerrada','209-deny-closed-override')$$,'42501',null,'treasurer cannot override cash in a closed settlement');
+select pg_temp.act(1);
+select is(public.payment_override_eligibility_date(pg_temp.pay('cash'),pg_temp.day()-2,'Cerrada','209-closed-override')->>'counts_from_date',(pg_temp.day()-2)::text,'admin overrides cash in a closed settlement');
+select pg_temp.act(4);
 reset role;
 select is((select count(*)::int from public.movement_allocations where movement_id=pg_temp.id('reject') and kind='installment' and status='released'),1,'rejection releases reservation');
 select is((select count(*)::int from public.audit_log where request_id='209-deny-reject'),0,'rejection denial writes no audit');
@@ -191,6 +197,21 @@ select throws_ok($$select public.settlement_close(pg_temp.id('settlement2'),'209
 select is((select total_amount from public.dashboard_submitted_payments(pg_temp.id('c')) where collector_id=pg_temp.id('ca')),100::numeric,'released cash declaration stays in the submitted queue');
 select lives_ok($$select public.movement_dispose(pg_temp.id('released'),'not_applicable',null,'No entregado',null,'209-dispose-released')$$,'treasury disposes the released declaration');
 select lives_ok($$select public.settlement_close(pg_temp.id('settlement2'),'209-close-2')$$,'close succeeds after disposing the released declaration');
+-- Released allocations never add up: a wrong proposal is released and the same cash is allocated again.
+select pg_temp.act(4);
+insert into ids values('realloc',public.portal_payment_submit(pg_temp.id('s7'),100,'cash',pg_temp.apps('i7'),pg_temp.day(),'209-realloc'));
+select pg_temp.act(1);
+select public.movement_allocation_release((select id from public.movement_allocations where movement_id=pg_temp.id('realloc') and status='proposed'),'Mal cargado','209-realloc-release');
+select public.movement_allocate(pg_temp.id('realloc'),pg_temp.id('s7'),jsonb_build_array(jsonb_build_object('installment_id',pg_temp.id('i7'),'amount',100)),'209-realloc-allocate');
+select pg_temp.act(4);
+select is((select amount from public.portal_my_sale_submissions(pg_temp.id('s7'))),100::numeric,'released and reassigned cash counts once');
+select is((select installment_numbers from public.portal_my_sale_submissions(pg_temp.id('s7'))),array[1],'one row per declaration with its live installments');
+select is((select bond_numbers from public.portal_my_cash_in_custody() where movement_id=pg_temp.id('realloc')),array[70],'custody bond numbers come from live allocations');
+select pg_temp.act(1);
+select public.movement_allocation_release((select id from public.movement_allocations where movement_id=pg_temp.id('realloc') and status='proposed'),'Otro bono','209-realloc-release-2');
+select pg_temp.act(4);
+select is((select amount::text||'/'||status from public.portal_my_sale_submissions(pg_temp.id('s7'))),'100.00/draft','a fully released declaration stays listed with its gross amount');
+select is((select bond_numbers from public.portal_my_cash_in_custody() where movement_id=pg_temp.id('realloc')),'{}'::integer[],'released bond numbers leave custody');
 reset role;
 -- Owner-only historical fixture, public callers cannot provide registered_at.
 insert into public.received_movements(campaign_id,source,source_ref,method,gross_amount,paid_at,registered_at,paid_at_precision,collector_id,custody)
@@ -210,14 +231,16 @@ select throws_ok($$select public.payment_override_eligibility_date(gen_random_uu
 select throws_ok($$select public.payment_override_eligibility_date(pg_temp.pay('transfer-movement'),pg_temp.day()-2,'Transfer','209-deny-transfer-override')$$,'55000',null,'transfer cannot receive cash override');
 select pg_temp.act(4);
 insert into ids values('reject-pending',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free3'),null,'full_payment',p_request_id=>'209-reject-pending',p_new_buyer=>'{"name":"Reject pending","phone":"123"}',p_collect_initial=>true));
+-- Santi (#236): whoever may reject the sale (sale.create) rejects it with its declared cash, without movement.reject.
 select pg_temp.act(3);
-select throws_ok($$select public.sale_reject_collector_submission(pg_temp.id('reject-pending'),'No recibido','209-deny-sale-reject-cash')$$,'42501',null,'sale.create alone cannot reject cash');
+select lives_ok($$select public.sale_reject_collector_submission(pg_temp.id('reject-pending'),'No recibido','209-sale-reject-cash')$$,'sale.create rejects a pending sale and its declared cash atomically');
 reset role;
-select is((select status from public.sales where id=pg_temp.id('reject-pending')),'pending','sale rejection denial preserves pending sale');
-select is((select count(*)::int from public.movement_allocations where sale_id=pg_temp.id('reject-pending') and status='proposed'),1,'sale rejection denial preserves cash proposal');
-select is((select count(*)::int from public.audit_log where request_id in ('209-deny-missing','209-deny-transfer-override','209-deny-sale-reject-cash')),0,'new denials audit-free');
-select pg_temp.act(1); set local role authenticated;
-select lives_ok($$select public.sale_reject_collector_submission(pg_temp.id('reject-pending'),'No recibido','209-sale-reject-cash')$$,'admin rejects pending sale and declaration atomically');
+select is((select status from public.sales where id=pg_temp.id('reject-pending')),'rejected','operator rejection rejects the pending sale');
+select is((select distinct m.status from public.received_movements m join public.movement_allocations a on a.movement_id=m.id
+  where a.sale_id=pg_temp.id('reject-pending') and a.kind='installment'),'not_applicable','declared cash is discarded with the sale');
+select is((select count(*)::int from public.audit_log where request_id='209-sale-reject-cash' and action='movement.not_applicable'),1,'internal cash discard keeps its audit');
+select is((select count(*)::int from public.audit_log where request_id in ('209-deny-missing','209-deny-transfer-override')),0,'new denials audit-free');
+set local role authenticated;
 select pg_temp.act(4);
 select ok(not exists (select 1 from public.portal_my_cash_in_custody() c where to_jsonb(c) ?| array['payer_account_id','buyer_id','payer','buyer_name','phone','address']),'cash custody contract contains no payer or buyer data');
 reset role;
@@ -240,6 +263,21 @@ select is((select status from public.movement_claims where sale_id=pg_temp.id('p
 select is((select count(*)::int from public.movement_allocations where movement_id=pg_temp.id('matched-movement') and status='proposed'),0,'matched proposals released');
 select is((select status from public.received_movements where id=pg_temp.id('matched-movement')),'unidentified','bank movement returns to unidentified');
 select is((select count(*)::int from public.audit_log where request_id='209-sale-reject-matched' and action='movement_claim.withdraw'),1,'claim withdrawal audited');
+-- A claim in conflict is withdrawn the same way.
+select pg_temp.act(4); set local role authenticated;
+insert into ids values('pending-conflict',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free4'),null,'full_payment',p_request_id=>'209-initial-conflict',p_new_buyer=>'{"name":"Conflict","phone":"322"}',p_collect_initial=>true,p_payment_method=>'transfer'));
+reset role;
+insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision)
+values('manual','209-conflict-transfer','transfer',100,pg_temp.day()::timestamp,'date_only');
+-- The claim may have matched the bank movement left unidentified above; either way it ends in conflict.
+update public.movement_claims set status='conflict',match_note='conflict',match_kind=coalesce(match_kind,'amount_window'),matched_at=coalesce(matched_at,now()),
+  movement_id=coalesce(movement_id,(select id from public.received_movements where source='manual' and source_ref='209-conflict-transfer'))
+  where sale_id=pg_temp.id('pending-conflict');
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.sale_reject_collector_submission(pg_temp.id('pending-conflict'),'Transferencia ajena','209-sale-reject-conflict')$$,'admin rejects a pending sale with a claim in conflict');
+reset role;
+select is((select status from public.movement_claims where sale_id=pg_temp.id('pending-conflict')),'withdrawn','conflict claim withdrawn with the sale');
+select is((select count(*)::int from public.audit_log where request_id='209-sale-reject-conflict' and action='movement_claim.withdraw'),1,'conflict claim withdrawal audited');
 select is(public.movement_cash_overdue_days(),30,'cash overdue threshold is the private 30-day constant');
 select ok(not has_table_privilege('service_role','public.received_movements','INSERT'),'service role cannot write cash');
 select ok(not has_table_privilege('authenticated','public.payments','UPDATE'),'direct eligibility update blocked');
