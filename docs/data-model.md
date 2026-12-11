@@ -468,6 +468,7 @@ A collector's typed claim of a transfer ("operation N, or amount X at date/time 
 - Unique: `(claimed_by, request_id)`; one active claim per `(collector_id, operation_number)` and per `(movement_id, collector_id)`.
 - Never deleted; facts immutable; closed claims (`withdrawn`, `expired`) cannot change. Read with `movement.view` only; all writes go through audited SECURITY DEFINER functions (`movement_claim_submit`, `movement_claim_rematch`, `movement_claim_withdraw`, `movement_claim_expire`, `movement_claim_resolve`) and the matcher run by `movement_ingest`.
 - `needs_review` for a weak match comes from `movement_claim_conflict_signals(movement_id, collector_id)` (the single place of the rule; S1-11 extends it with the `payer_account_buyers` check). Collectors never see payer data; a `conflict` claim is shown to them as `in_review`.
+- `received_movements.review_discrepancy` (SAN-210) tracks a bank discrepancy (amount or date differ on corroboration) apart from the claim review reasons: resolving a claim conflict never clears it; only `movement_review_clear` does. `movement_claim_reevaluate_weak(movement_id)` (internal) re-checks the payer signals of pending weak proposals when payer data arrives late; `movement_ingest` calls it on corroboration and S1-11 calls it from `movement_set_payer`.
 - Matching window: 24 hours (constant `movement_claim_window()` until the settings ticket S1-16). Expiry is manual in Stage 1.
 
 ### payments
