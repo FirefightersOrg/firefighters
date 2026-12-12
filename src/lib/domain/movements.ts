@@ -210,3 +210,51 @@ export function canConfirm(detail: MovementDetail): boolean {
 		proposedAllocations(detail).length > 0
 	);
 }
+
+/** What the screen says when a movement is under review and the reason cannot be shown. */
+export const GENERIC_REVIEW_REASON = 'Hay que revisarlo antes de confirmarlo.';
+
+/**
+ * The review reasons the database writes (20270154, 20270155), in Spanish. `payer` marks the ones
+ * that reveal something about who paid: those are shown only with `payer.view`, and everyone else
+ * reads the generic sentence (Santi, review of #239).
+ */
+const REVIEW_REASONS: Record<string, { text: string; payer?: true }> = {
+	'Two claims for the same movement': { text: 'Dos cobradores avisaron esta misma transferencia.' },
+	'Weak claim match: the payer is linked to a buyer of another collector': {
+		text: 'Coincidencia débil: la cuenta de quien paga está vinculada a un comprador de otro cobrador.',
+		payer: true
+	},
+	'Claim disagrees with the existing allocation': {
+		text: 'El aviso del cobrador no coincide con la asignación que ya tenía.'
+	},
+	'Conflicting amount or Buenos Aires payment date': {
+		text: 'El importe o la fecha del aviso no coinciden con la transferencia.'
+	}
+};
+
+/** Spanish text of a review reason; unknown or payer-revealing reasons fall back to the generic one. */
+export function reviewReasonText(reason: string | null, canViewPayer: boolean): string {
+	const known = reason ? REVIEW_REASONS[reason] : undefined;
+	if (!known || (known.payer && !canViewPayer)) return GENERIC_REVIEW_REASON;
+	return known.text;
+}
+
+/** Release reasons the system writes by itself; the ones a person typed are shown as written. */
+const SYSTEM_RELEASE_REASONS: Record<string, { text: string; payer?: true }> = {
+	'Claim conflict': { text: 'Liberada porque otro aviso apunta a esta transferencia.' },
+	'Weak claim re-evaluated: payer data arrived': {
+		text: 'Liberada al llegar los datos de quien paga: la coincidencia débil se revisa de nuevo.',
+		payer: true
+	},
+	'Payer changed': { text: 'Liberada porque cambió la cuenta de quien paga.', payer: true },
+	'Payer purged': { text: 'Liberada porque se borraron los datos de quien paga.', payer: true }
+};
+const GENERIC_RELEASE_REASON = 'Liberada automáticamente para revisarla.';
+
+export function releaseReasonText(reason: string | null, canViewPayer: boolean): string | null {
+	if (!reason) return null;
+	const system = SYSTEM_RELEASE_REASONS[reason];
+	if (!system) return reason;
+	return system.payer && !canViewPayer ? GENERIC_RELEASE_REASON : system.text;
+}

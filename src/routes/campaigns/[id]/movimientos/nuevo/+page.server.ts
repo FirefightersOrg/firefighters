@@ -12,6 +12,13 @@ import {
 } from '$lib/server/services/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The submission key the page put in the form, when it is well formed. */
+function requestKey(form: FormData): string | null {
+	const key = String(form.get('requestKey') ?? '');
+	return UUID.test(key) ? key : null;
+}
+
 /** Manual entry of a transfer (SAN-213). The movement lands in the inbox, unidentified or identified by a rule. */
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	requireCampaignViewer(locals, url);
@@ -23,7 +30,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const today = new Intl.DateTimeFormat('en-CA', {
 		timeZone: 'America/Argentina/Buenos_Aires'
 	}).format(new Date());
-	return { campaign: campaign.data, today };
+	// One key per page load: a double click sends the same key, so the database answers with the
+	// movement it already created (without an operation number nothing else would deduplicate).
+	return { campaign: campaign.data, today, requestKey: crypto.randomUUID() };
 };
 
 export const actions: Actions = {
@@ -54,7 +63,7 @@ export const actions: Actions = {
 				values as Parameters<typeof createManualMovement>[1],
 				{
 					permissions: locals.permissions,
-					requestId: locals.requestId ?? crypto.randomUUID()
+					requestId: requestKey(form) ?? locals.requestId ?? crypto.randomUUID()
 				}
 			));
 		} catch (cause) {

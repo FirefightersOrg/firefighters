@@ -25,6 +25,7 @@
 		MOVEMENT_SOURCE_LABELS,
 		MOVEMENT_VERIFICATION_LABELS,
 		canConfirm,
+		GENERIC_REVIEW_REASON,
 		isPending,
 		proposedAllocations,
 		type MovementAllocation
@@ -137,19 +138,21 @@
 	]}
 />
 
+<!-- One message per action, at the top where the page lands after posting. Alert carries its own
+     role (alert for errors, status otherwise): no live region around it. -->
 {#if form?.message}
-	<div class="mb-5" role="status">
+	<div class="mb-5">
 		<Alert tone={form.success ? 'success' : 'danger'}>{form.message}</Alert>
 	</div>
 {:else if page.url.searchParams.has('existente')}
-	<div class="mb-5" role="status">
+	<div class="mb-5">
 		<Alert tone="info"
 			>Ya había un movimiento con ese número de operación en esa cuenta. No se cargó otro: este es
 			el que existe.</Alert
 		>
 	</div>
 {:else if page.url.searchParams.has('cargado')}
-	<div class="mb-5" role="status">
+	<div class="mb-5">
 		<Alert tone="success"
 			>{live.length
 				? 'Transferencia cargada. El sistema la asignó con una regla: revisarla y confirmarla.'
@@ -168,8 +171,7 @@
 
 		{#if m.needs_review}
 			<Alert tone="warning" title="Este movimiento está en revisión">
-				{m.review_reason ?? 'Hay que revisarlo antes de confirmarlo.'} No se puede confirmar hasta que
-				alguien lo revise.
+				{m.review_reason ?? GENERIC_REVIEW_REASON} No se puede confirmar hasta que alguien lo revise.
 				{#if data.can.identify && !conflicts.length}
 					<form method="POST" action="?/review" class="mt-3 flex flex-col gap-3">
 						<input type="hidden" name="_action" value="review" />
@@ -321,7 +323,6 @@
 							<Textarea name="reason" rows={2} required maxlength={1000} />
 						</Field>
 						<div><Button type="submit">Liberar</Button></div>
-						{#if failed('release')}<p class="text-body-sm text-danger">{form?.message}</p>{/if}
 					</form>
 				</Disclosure>
 			{/if}
@@ -435,8 +436,8 @@
 			<form method="POST" action="?/confirm" class="flex flex-col gap-3">
 				<input type="hidden" name="_action" value="confirm" />
 				<p class="text-body-sm">
-					Confirmar crea el pago de cada venta asignada por {formatMoney(proposed)}. La cuota queda
-					paga y cuenta para el sorteo desde el {formatDate(countsFrom)}.
+					Confirmar crea el pago de cada venta asignada por {formatMoney(proposed)}. El pago se
+					aplica a la cuota y cuenta para el sorteo desde el {formatDate(countsFrom)}.
 				</p>
 				<Button type="submit" variant="primary">Confirmar movimiento</Button>
 			</form>
@@ -515,7 +516,6 @@
 								<Button type="submit" variant={confirmable ? 'secondary' : 'primary'}
 									>Asignar al bono</Button
 								>
-								{#if failed('allocate')}<p class="text-body-sm text-danger">{form?.message}</p>{/if}
 							</form>
 						{/if}
 					{/if}
@@ -537,7 +537,6 @@
 						<Textarea name="reason" rows={2} required maxlength={1000} />
 					</Field>
 					<div><Button type="submit" variant="danger">Rechazar la declaración</Button></div>
-					{#if failed('dispose')}<p class="text-body-sm text-danger">{form?.message}</p>{/if}
 				</form>
 			</Disclosure>
 		{:else if disposable}

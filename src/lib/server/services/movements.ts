@@ -11,6 +11,7 @@ import type {
 	MovementDetail,
 	SaleLookup
 } from '$lib/domain/movements';
+import { releaseReasonText, reviewReasonText } from '$lib/domain/movements';
 import { SettlementServiceError } from './settlements';
 
 /**
@@ -57,14 +58,18 @@ const MESSAGES: [RegExp, string][] = [
 	[/movement does not require review/, 'El movimiento ya no está en revisión.'],
 	[/sale must be active/, 'La venta tiene que estar activa.'],
 	[/allocation campaign mismatch/, 'El movimiento ya está asignado a otra campaña.'],
-	[
-		/operation number requires receiving account/,
-		'Con número de operación hace falta la cuenta que recibió.'
-	],
+	[/invalid sale/, 'La venta no está activa ni pendiente: no admite asignaciones.'],
 	[
 		/a returned movement requires a refund reference/,
 		'La devolución necesita la referencia de la transferencia.'
 	]
+];
+
+const NOT_FOUND: [RegExp, string][] = [
+	[/allocation not found/, 'No se encontró la asignación.'],
+	[/sale .*not found/, 'No se encontró la venta.'],
+	[/claim not found/, 'No se encontró el aviso del cobrador.'],
+	[/payment not found/, 'No se encontró el pago.']
 ];
 
 export function mapMovementError(error: { code?: string; message?: string }) {
@@ -74,12 +79,16 @@ export function mapMovementError(error: { code?: string; message?: string }) {
 		case '42501':
 			return new SettlementServiceError('permission', 'No hay permiso para esta acción.');
 		case 'P0002':
-			return new SettlementServiceError('not_found', 'No se encontró el movimiento.');
+			// Say what is missing: the movement, the sale, the allocation or the notice.
+			return new SettlementServiceError(
+				'not_found',
+				NOT_FOUND.find(([pattern]) => pattern.test(message))?.[1] ?? 'No se encontró el movimiento.'
+			);
 		case '22023':
 		case '23514':
 			return new SettlementServiceError(
 				'validation',
-				known?.[1] ?? 'Revisar el importe, la fecha y el motivo.'
+				known?.[1] ?? 'Algún dato no es válido. Revisar el formulario y volver a intentar.'
 			);
 		case '55000':
 		case '23001':
@@ -168,8 +177,11 @@ export async function readInbox(
 		}),
 		call<InboxCounts>(client, 'movement_inbox_counts', { p_campaign_id: campaignId })
 	]);
+	const canViewPayer = hasPermissionIn(ctx.permissions, 'payer.view');
 	const items = (rows ?? []).map((row) => ({
 		...row,
+		// Never the raw database text: it is English and one reason reveals a payer link.
+		review_reason: row.needs_review ? reviewReasonText(row.review_reason, canViewPayer) : null,
 		total_count: undefined,
 		gross_amount: Number(row.gross_amount),
 		remainder: Number(row.remainder)
@@ -189,7 +201,15 @@ export async function readMovement(
 	});
 	detail.movement.gross_amount = Number(detail.movement.gross_amount);
 	detail.movement.remainder = Number(detail.movement.remainder);
-	for (const allocation of detail.allocations) allocation.amount = Number(allocation.amount);
+	// Never the raw database text: it is English and some reasons reveal a payer link (#239).
+	const canViewPayer = hasPermissionIn(ctx.permissions, 'payer.view');
+	detail.movement.review_reason = detail.movement.needs_review
+		? reviewReasonText(detail.movement.review_reason, canViewPayer)
+		: null;
+	for (const allocation of detail.allocations) {
+		allocation.amount = Number(allocation.amount);
+		allocation.release_reason = releaseReasonText(allocation.release_reason, canViewPayer);
+	}
 	return detail;
 }
 
@@ -237,7 +257,12 @@ export const manualMovementSchema = z.object({
 		.transform((value) => value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
 		.optional(),
 	receivingAccount: z.string().trim().max(200).optional(),
-	concept: z.string().trim().max(500, 'El concepto supera los 500 caracteres.').optional()
+	// The column allows 1..200 characters (20270147); counted as code points, like the database.
+	concept: z
+		.string()
+		.trim()
+		.refine((value) => [...value].length <= 200, 'El concepto admite hasta 200 caracteres.')
+		.optional()
 });
 
 /** Buenos Aires wall time to an ISO instant (Argentina has no daylight saving: UTC-3). */

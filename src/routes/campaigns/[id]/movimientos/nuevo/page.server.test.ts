@@ -77,6 +77,41 @@ describe('manual movement entry route', () => {
 		});
 	});
 
+	it('sends the page key as the request id, so a double click finds the same movement', async () => {
+		vi.mocked(createManualMovement).mockResolvedValue({ movementId: movement, created: true });
+		const key = 'b0000000-0000-4000-8000-000000000009';
+		expect(await load(event())).toMatchObject({
+			requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/)
+		});
+		await expect(
+			actions.default!(
+				event(undefined, { amount: '1500', paidDate: '2026-12-01', requestKey: key })
+			)
+		).rejects.toMatchObject({ status: 303 });
+		expect(vi.mocked(createManualMovement).mock.calls[0][2]).toMatchObject({ requestId: key });
+		// A malformed key is ignored: the request id of the request is used.
+		vi.mocked(createManualMovement).mockClear();
+		await expect(
+			actions.default!(
+				event(undefined, { amount: '1500', paidDate: '2026-12-01', requestKey: 'x' })
+			)
+		).rejects.toMatchObject({ status: 303 });
+		expect(vi.mocked(createManualMovement).mock.calls[0][2]).toMatchObject({
+			requestId: 'req-213'
+		});
+	});
+
+	it('limits the concept to the 200 characters the column allows', async () => {
+		const result = await actions.default!(
+			event(undefined, { amount: '1500', paidDate: '2026-12-01', concept: 'á'.repeat(201) })
+		);
+		expect(result).toMatchObject({
+			status: 400,
+			data: { errors: { concept: ['El concepto admite hasta 200 caracteres.'] } }
+		});
+		expect(createManualMovement).not.toHaveBeenCalled();
+	});
+
 	it('shows a service error in the form', async () => {
 		vi.mocked(createManualMovement).mockRejectedValue(
 			new MovementServiceError('validation', 'La fecha del pago no puede ser futura.')

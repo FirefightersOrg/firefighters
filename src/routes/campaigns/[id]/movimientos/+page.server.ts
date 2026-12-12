@@ -1,10 +1,10 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { pageParam, requireUuid } from '$lib/server/portal/route';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
-import { MovementServiceError, readInbox } from '$lib/server/services/movements';
+import { INBOX_PAGE_SIZE, MovementServiceError, readInbox } from '$lib/server/services/movements';
 import { parseInboxFilter } from '$lib/domain/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 
@@ -18,20 +18,29 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!campaign.data) error(404, { message: 'Campaña no encontrada.' });
 	const filter = parseInboxFilter(url.searchParams.get('estado'));
 	const page = pageParam(url);
+	let inbox: Awaited<ReturnType<typeof readInbox>>;
 	try {
-		const inbox = await readInbox(locals.supabase, id, filter, page, {
+		inbox = await readInbox(locals.supabase, id, filter, page, {
 			permissions: locals.permissions,
 			requestId: locals.requestId ?? crypto.randomUUID()
 		});
-		return {
-			campaign: campaign.data,
-			filter,
-			page,
-			...inbox,
-			canCreate: locals.permissions?.includes('movement.create') ?? false
-		};
 	} catch (cause) {
 		const e = cause instanceof MovementServiceError ? cause : null;
 		error(e?.status ?? 500, { message: e?.message ?? GENERIC_ERROR_MESSAGE });
 	}
+	// A page past the last one (an old link, or movements confirmed meanwhile) goes to the last page
+	// instead of saying there is nothing pending. `redirect` throws: outside the try block.
+	const pending = inbox.counts[filter] ?? 0;
+	if (!inbox.items.length && page > 1 && pending > 0) {
+		const last = new URL(url);
+		last.searchParams.set('page', String(Math.ceil(pending / INBOX_PAGE_SIZE)));
+		redirect(303, `${last.pathname}${last.search}`);
+	}
+	return {
+		campaign: campaign.data,
+		filter,
+		page,
+		...inbox,
+		canCreate: locals.permissions?.includes('movement.create') ?? false
+	};
 };

@@ -32,6 +32,7 @@
 />
 
 <form method="POST" class="flex max-w-xl flex-col gap-5" novalidate>
+	<input type="hidden" name="requestKey" value={data.requestKey} />
 	{#if form?.errors && Object.keys(form.errors).length}
 		<FormErrorSummary
 			errors={form.errors}
@@ -76,7 +77,11 @@
 	>
 		<TextInput name="operationNumber" autocomplete="off" mono value={value('operationNumber')} />
 	</Field>
-	<Field label="Cuenta que recibió" optional hint="Por ejemplo: Banco Provincia o Mercado Pago.">
+	<Field
+		label="Cuenta que recibió"
+		optional
+		hint="Por ejemplo: Banco Provincia o Mercado Pago. Si hay número de operación y se deja vacía, se usa la cuenta de Bomberos."
+	>
 		<TextInput name="receivingAccount" value={value('receivingAccount')} maxlength={200} />
 	</Field>
 	<Field
@@ -85,7 +90,7 @@
 		hint="Tal como figura. Si nombra un número de bono, el sistema lo sugiere."
 		error={fieldError('concept')}
 	>
-		<Textarea name="concept" rows={2} maxlength={500} value={value('concept')} />
+		<Textarea name="concept" rows={2} maxlength={200} value={value('concept')} />
 	</Field>
 	<div class="flex flex-wrap gap-3">
 		<Button type="submit" variant="primary">Cargar transferencia</Button>

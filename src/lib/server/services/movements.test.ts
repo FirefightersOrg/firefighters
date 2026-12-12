@@ -97,6 +97,75 @@ describe('movement readers', () => {
 		expect(result.counts).toEqual({ pending: 26 });
 	});
 
+	it('never hands the raw review reason to the page: Spanish, and generic when it reveals a payer link', async () => {
+		const weak = 'Weak claim match: the payer is linked to a buyer of another collector';
+		const rows = [
+			{ movement_id: id, gross_amount: 1, remainder: 1, needs_review: true, review_reason: weak },
+			{
+				movement_id: other,
+				gross_amount: 1,
+				remainder: 1,
+				needs_review: true,
+				review_reason: 'Two claims for the same movement'
+			}
+		];
+		const read = (permissions: string[]) =>
+			readInbox(
+				{
+					rpc: vi
+						.fn()
+						.mockResolvedValueOnce({ data: rows.map((r) => ({ ...r })), error: null })
+						.mockResolvedValueOnce({ data: {}, error: null })
+				} as never,
+				id,
+				'review',
+				1,
+				ctx(permissions)
+			);
+		const operator = await read(['movement.view']);
+		expect(operator.items.map((r) => r.review_reason)).toEqual([
+			'Hay que revisarlo antes de confirmarlo.',
+			'Dos cobradores avisaron esta misma transferencia.'
+		]);
+		const treasurer = await read(['movement.view', 'payer.view']);
+		expect(treasurer.items[0].review_reason).toBe(
+			'Coincidencia débil: la cuenta de quien paga está vinculada a un comprador de otro cobrador.'
+		);
+	});
+
+	it('maps the detail review reason and the automatic release reasons the same way', async () => {
+		const detail = () => ({
+			movement: {
+				gross_amount: '10',
+				remainder: '0',
+				needs_review: true,
+				review_reason: 'Weak claim match: the payer is linked to a buyer of another collector'
+			},
+			allocations: [
+				{ amount: '5', release_reason: 'Payer changed' },
+				{ amount: '5', release_reason: 'Claim conflict' },
+				{ amount: '5', release_reason: 'El cobrador se equivocó de bono' }
+			],
+			claims: []
+		});
+		const operator = await readMovement(client(detail()) as never, id, ctx(['movement.view']));
+		expect(operator.movement.review_reason).toBe('Hay que revisarlo antes de confirmarlo.');
+		expect(operator.allocations.map((a) => a.release_reason)).toEqual([
+			'Liberada automáticamente para revisarla.',
+			'Liberada porque otro aviso apunta a esta transferencia.',
+			'El cobrador se equivocó de bono'
+		]);
+		const treasurer = await readMovement(
+			client(detail()) as never,
+			id,
+			ctx(['movement.view', 'payer.view'])
+		);
+		expect(treasurer.allocations[0].release_reason).toBe(
+			'Liberada porque cambió la cuenta de quien paga.'
+		);
+		expect(treasurer.movement.review_reason).toMatch(/^Coincidencia débil/);
+	});
+
 	it('looks a sale up by bond number and returns null when no sale covers it', async () => {
 		const c = client(null);
 		await expect(lookupSale(c as never, id, ' 77 ', ctx())).resolves.toBeNull();
@@ -244,7 +313,12 @@ describe('movement actions', () => {
 describe('mapMovementError', () => {
 	it.each([
 		['42501', 'permission denied', 'permission', /permiso/],
-		['P0002', 'movement not found', 'not_found', /No se encontró/],
+		['P0002', 'movement not found', 'not_found', /No se encontró el movimiento/],
+		['P0002', 'allocation not found', 'not_found', /No se encontró la asignación/],
+		['P0002', 'sale 0000 not found', 'not_found', /No se encontró la venta/],
+		['P0002', 'claim not found for this movement', 'not_found', /aviso del cobrador/],
+		['22023', 'invalid sale', 'validation', /no admite asignaciones/],
+		['22023', 'something new', 'validation', /Algún dato no es válido/],
 		['22023', 'movement cannot be confirmed', 'validation', /no se puede confirmar/],
 		['22023', 'invalid installment or amount exceeds open balance', 'validation', /supera/],
 		['23514', 'allocation exceeds movement', 'validation', /superan el importe/],
