@@ -114,7 +114,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := public.current_profile_id(); v_collector uuid; s public.sales; item jsonb; v_id uuid; v_amount numeric; v_sum numeric := 0;
   v_op text := nullif(regexp_replace(upper(coalesce(p_operation_number,'')), '[^A-Z0-9]', '', 'g'), ''); c public.movement_claims;
-  v_ids uuid[] := '{}'; v_items jsonb := '[]'::jsonb;
+  v_ids uuid[] := '{}'; v_items jsonb := '[]'::jsonb; v_cand uuid[] := '{}';
 begin
   if not coalesce(public.has_permission('movement.claim_own'), false) then
     raise exception 'permission denied: movement.claim_own is required' using errcode = '42501';
@@ -139,6 +139,10 @@ begin
   -- of this function, so direct callers and the portal path serialise on the same key (re-entrant when the portal
   -- already holds it). Nobody takes it while holding rows.
   perform pg_advisory_xact_lock(hashtextextended('portal_sale_reserve:' || p_sale_id::text, 0));
+  -- Replay again under the lock: a concurrent call with the same request id that committed while this one waited must
+  -- answer as a replay, not be refused by the capacity its own twin reserved.
+  select * into c from public.movement_claims where claimed_by = v_actor and request_id = p_request_id;
+  if found then return public.movement_claim_view(c.id) || jsonb_build_object('replay', true); end if;
   for item in select value from jsonb_array_elements(p_items) order by value->>'installment_id' loop
     begin
       if jsonb_typeof(item) <> 'object' or jsonb_typeof(item->'installment_id') <> 'string' or jsonb_typeof(item->'amount') <> 'number' then raise exception 'invalid item'; end if;
@@ -160,19 +164,30 @@ begin
   -- Lock order movement -> sale (movement_confirm): the candidate movements are locked BEFORE the claim insert,
   -- whose foreign key takes KEY SHARE on the sale. The matcher then finds them already locked.
   if v_op is not null then
-    perform 1 from public.received_movements where operation_number = v_op and direction = 'in' order by id for update;
+    select coalesce(array_agg(q.id order by q.id), '{}') into v_cand from (
+      select id from public.received_movements where operation_number = v_op and direction = 'in' order by id for update) q;
   else
-    perform 1 from public.received_movements where method = 'transfer' and direction = 'in' and status = 'unidentified' and gross_amount = p_claimed_amount
-      and paid_at between p_claimed_paid_at - public.movement_claim_window() and p_claimed_paid_at + public.movement_claim_window() order by id for update;
+    select coalesce(array_agg(q.id order by q.id), '{}') into v_cand from (
+      select id from public.received_movements where method = 'transfer' and direction = 'in' and status = 'unidentified' and gross_amount = p_claimed_amount
+        and paid_at between p_claimed_paid_at - public.movement_claim_window() and p_claimed_paid_at + public.movement_claim_window() order by id for update) q;
   end if;
-  -- SAN-217: lock the installments (id order) AFTER the movements, as the global order requires (settlement -> movements
-  -- -> payments -> installments -> advisory -> ledger; the advisory above is the per-sale reservation lock of 156, which
-  -- precedes row locks), and check the remaining capacity with the same number as the portal path: open amount (live
-  -- payments and proposed allocations) minus the reservations of other open/in-review claims.
+  -- SAN-217 lock order, after the advisory locks and the candidate movements: campaign FOR SHARE -> bond FOR KEY SHARE ->
+  -- sale FOR SHARE -> installments FOR UPDATE (id order), exactly as the cash path of portal_payment_submit_internal (156)
+  -- and compatible with movement_confirm (movement -> campaign share -> bond -> sale -> installments). Taking the sale
+  -- before the installments keeps the claim insert's FK KEY SHARE on the sale from closing a cycle with a confirm.
+  perform 1 from public.campaigns where id = s.campaign_id for share;
+  perform 1 from public.bonds where id = s.bond_id for key share;
+  perform 1 from public.sales where id = p_sale_id and status in ('active','pending') for share;
+  if not found then raise exception 'invalid sale' using errcode = '22023'; end if;
+  -- Capacity with the same number as the portal path (open amount minus other open/in-review claims), except that the
+  -- live proposals of the candidate movement(s) of THIS claim are not a reservation against it: the matcher keeps them
+  -- (already_allocated) and never duplicates. Proposals of any other movement and other claims still count.
   for item in select value from jsonb_array_elements(v_items) order by value->>'installment_id' loop
     perform 1 from public.installments ins where ins.id = (item->>'installment_id')::uuid and ins.status in ('pending','overdue') for update of ins;
     if not found then raise exception 'invalid installment' using errcode = '22023'; end if;
     if (item->>'amount')::numeric > public.movement_installment_open((item->>'installment_id')::uuid)
+       + coalesce((select sum(a.amount) from public.movement_allocations a where a.movement_id = any(v_cand) and a.sale_id = p_sale_id
+           and a.installment_id = (item->>'installment_id')::uuid and a.status = 'proposed' and a.payment_id is null),0)
        - public.portal_installment_claimed((item->>'installment_id')::uuid) then
       raise exception 'payment applications exceed installment amount' using errcode = '23514';
     end if;

@@ -30,7 +30,7 @@ insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mo
  (pg_temp.id('sC'),pg_temp.id('c'),pg_temp.id('b3'),pg_temp.id('bC'),pg_temp.id('cB'),'installments',100,'b2100000-0000-0000-0000-000000000001');
 insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(pg_temp.id('sD'),pg_temp.id('c'),pg_temp.id('b4'),pg_temp.id('bA'),pg_temp.id('cA'),'installments',300,'b2100000-0000-0000-0000-000000000001');
 insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('pD'),pg_temp.id('sD'),6,300);
-insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('d'||n),pg_temp.id('pD'),n,date '2026-01-01'+n*30,case when n=4 then 100 else 50 end from generate_series(1,6)n;
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('d'||n),pg_temp.id('pD'),n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
 insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('pA'),pg_temp.id('sA'),6,300),(pg_temp.id('pB'),pg_temp.id('sB'),1,100),(pg_temp.id('pC'),pg_temp.id('sC'),1,100);
 insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('i'||n),pg_temp.id('pA'),n,date '2026-01-01'+n*30,200 from generate_series(1,6)n;
 insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id('j1'),pg_temp.id('pB'),1,'2026-01-01',1000),(pg_temp.id('k1'),pg_temp.id('pC'),1,'2026-01-01',100);
