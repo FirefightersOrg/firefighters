@@ -35,7 +35,8 @@ insert into public.payment_plans(id,sale_id,installment_count,total_amount) valu
 insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('i'||n),pg_temp.id('pA'),n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
 insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id('j1'),pg_temp.id('pB'),1,'2026-01-01',100),(pg_temp.id('k1'),pg_temp.id('pC'),1,'2026-01-01',100);
 -- SAN-217: a claim reserves its installment now. Scenarios that used to pile claims on the same installment get their own sale of
--- cB (consistent totals: bond, sale, plan and installment of the same amount), so each one still exercises what it names.
+-- cB or cA (sale, plan and installment of the same amount; the bond carries the campaign simple bond value of 300, like the
+-- bonds of sB and sC), so each one still exercises what it names.
 create function pg_temp.xs(n int, col text default 'cB', amount numeric default 100) returns void language plpgsql as $$
 declare bid uuid := gen_random_uuid(); sid uuid := gen_random_uuid(); pid uuid := gen_random_uuid(); iid uuid := gen_random_uuid(); p text := case when col = 'cA' then 'a' else 'x' end;
 begin

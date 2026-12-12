@@ -1,6 +1,6 @@
 -- SAN-217 (S1-16): movement settings (thresholds and windows), audited, one row, wired to the claim window.
 begin;
-select plan(79);
+select plan(92);
 insert into auth.users(id,email) select ('a2170000-0000-0000-0000-00000000000'||n)::uuid,'san217-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2170000-0000-0000-0000-00000000000'||n)::uuid,('a2170000-0000-0000-0000-00000000000'||n)::uuid,'SAN217','san217-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2170000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'admin'),(2,'treasurer'),(3,'collector'),(4,'operator'))v(n,name) join public.roles r on r.name=v.name;
@@ -183,6 +183,72 @@ reset role;
 select is((select count(*) from public.movement_claims where request_id in ('cv-a','cv-b','cv-c','cv-c2')),0::bigint,'refused notices leave no claim');
 select is((select match_note from public.movement_claims where request_id='cv-a-ok'),'already_allocated','the accepted notice ends already_allocated');
 select is((select count(*) from public.movement_allocations where movement_id='a6170000-0000-0000-0000-000000000011'),1::bigint,'and the movement keeps exactly one allocation');
+
+-- Carve-out guard and post-condition: no live claim on the candidate, and the claim must end already_allocated.
+reset role;
+insert into auth.users(id,email) values('a2170000-0000-0000-0000-000000000005','san217-5@example.com');
+insert into public.profiles(id,auth_user_id,full_name,email,status) values('b2170000-0000-0000-0000-000000000005','a2170000-0000-0000-0000-000000000005','SAN217','san217-5@example.com','active');
+insert into public.user_roles(user_id,role_id) select 'b2170000-0000-0000-0000-000000000005',id from public.roles where name='collector';
+insert into public.collectors(id,display_name,user_profile_id) values('d2170000-0000-0000-0000-000000000002','SAN217 B','b2170000-0000-0000-0000-000000000005');
+create function pg_temp.mk(n int, col text, amount numeric) returns void language plpgsql as $$
+declare bid uuid := ('f2170000-0000-0000-0000-00000000030'||n)::uuid; sid uuid := ('a3170000-0000-0000-0000-00000000030'||n)::uuid; pid uuid := ('a4170000-0000-0000-0000-00000000030'||n)::uuid;
+begin
+  insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values(bid,'c2170000-0000-0000-0000-000000000001','simple','printed',1,300,'available');
+  insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values('c2170000-0000-0000-0000-000000000001',bid,30+n,'base');
+  insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(sid,'c2170000-0000-0000-0000-000000000001',bid,'e2170000-0000-0000-0000-000000000001',col::uuid,'installments',amount*6,'b2170000-0000-0000-0000-000000000001');
+  insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pid,sid,6,amount*6);
+  insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select ('a5170000-0000-0000-0000-00000000'||(case n when 1 then '30' when 2 then '32' else '33' end)||'0'||g)::uuid,pid,g,date '2026-01-01'+g*30,amount from generate_series(1,6) g;
+end $$;
+-- sale 301: collector A, installments of 77; sale 302: collector B; sale 303: collector A, installments of 50
+select pg_temp.mk(1,'d2170000-0000-0000-0000-000000000001',77);
+select pg_temp.mk(2,'d2170000-0000-0000-0000-000000000002',77);
+select pg_temp.mk(3,'d2170000-0000-0000-0000-000000000001',50);
+create function pg_temp.room(g text) returns numeric language sql stable as $$ select public.movement_installment_open(('a5170000-0000-0000-0000-00000000'||$1)::uuid) - public.portal_installment_claimed(('a5170000-0000-0000-0000-00000000'||$1)::uuid) $$;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values
+ ('a6170000-0000-0000-0000-000000000021','manual','san217-y1','transfer',77,now(),'instant','OPY1','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000022','manual','san217-y2','transfer',154,now(),'instant','OPY2','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000023','manual','san217-y3','transfer',77,now(),'instant','OPY3','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000024','manual','san217-y4','transfer',71,now(),'instant','OPY4','BOMBEROS');
+-- Two collectors: B's claim matches OPY3, which holds a kept manual proposal of A's sale.
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by) values
+ ('a6170000-0000-0000-0000-000000000023','installment','a3170000-0000-0000-0000-000000000301','a5170000-0000-0000-0000-000000003004','a4170000-0000-0000-0000-000000000301',77,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(5); set local role authenticated;
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000302',77,'[{"installment_id":"a5170000-0000-0000-0000-000000003201","amount_applied":77}]'::jsonb,'OPY3',null,'y-b')->>'status','matched','collector B notifies OPY3 (the manual proposal of A stays)');
+select pg_temp.act(3);
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000301',77,'[{"installment_id":"a5170000-0000-0000-0000-000000003004","amount_applied":77}]'::jsonb,'OPY3',null,'y-a')$$,'23514','payment applications exceed installment amount','another collector has a live claim on the movement: no carve-out, refused');
+-- a window claim matches OPY1 and proposes; the same collector then notifies OPY1 by number
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000301',77,'[{"installment_id":"a5170000-0000-0000-0000-000000003001","amount_applied":77}]'::jsonb,null,now(),'y1-window')->>'status','matched','a notice without number (amount and time) matches OPY1 and proposes');
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000301',77,'[{"installment_id":"a5170000-0000-0000-0000-000000003001","amount_applied":77}]'::jsonb,'OPY1',null,'y1-number')$$,'23514','payment applications exceed installment amount','the same collector then notifies OPY1 by number: refused, not stacked');
+-- multi-installment variant
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000301',154,'[{"installment_id":"a5170000-0000-0000-0000-000000003002","amount_applied":77},{"installment_id":"a5170000-0000-0000-0000-000000003003","amount_applied":77}]'::jsonb,null,now(),'y2-window')->>'status','matched','a window notice of two installments matches OPY2');
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000301',154,'[{"installment_id":"a5170000-0000-0000-0000-000000003002","amount_applied":77},{"installment_id":"a5170000-0000-0000-0000-000000003003","amount_applied":77}]'::jsonb,'OPY2',null,'y2-number')$$,'23514',null,'the number notice of the same two installments is refused');
+-- direct RPC without claimed amount
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000301',71,'[{"installment_id":"a5170000-0000-0000-0000-000000003005","amount_applied":71}]'::jsonb,null,now(),'y4-window')->>'status','matched','a window notice matches OPY4');
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000301','[{"installment_id":"a5170000-0000-0000-0000-000000003005","amount":71}]'::jsonb,'OPY4',null,null,'y4-direct')$$,'23514','payment applications exceed installment amount','direct call with no claimed amount: refused too');
+reset role;
+select is((select count(*) from public.movement_claims where request_id in ('y-a','y1-number','y2-number','y4-direct')),0::bigint,'no refused claim left a row');
+select is((select status||'/'||match_note from public.movement_claims where request_id='y1-window'),'matched/proposed','the window claim is intact');
+select ok(pg_temp.room('3001') = 0 and pg_temp.room('3002') = 0 and pg_temp.room('3003') = 0 and pg_temp.room('3004') = 0 and pg_temp.room('3005') = 6,'capacity is exactly used, never below 0, on every installment');
+
+-- The other-sale guard must matter: candidate 50 = 20 on the claimed installment + 30 elsewhere; the claimed installment is free.
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values
+ ('a6170000-0000-0000-0000-000000000031','manual','san217-d1','transfer',50,now(),'instant','OPD1','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000032','manual','san217-d2','transfer',50,now(),'instant','OPD2','BOMBEROS');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by) values
+ ('a6170000-0000-0000-0000-000000000031','installment','a3170000-0000-0000-0000-000000000303','a5170000-0000-0000-0000-000000003301','a4170000-0000-0000-0000-000000000303',20,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000031','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000006','a4170000-0000-0000-0000-000000000001',30,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000032','installment','a3170000-0000-0000-0000-000000000303','a5170000-0000-0000-0000-000000003302','a4170000-0000-0000-0000-000000000303',20,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+-- the 30 of the second candidate goes to another sale as an APPLIED allocation, through a confirmed payment
+select set_config('app.movement_confirm','on',true);
+insert into public.payments(id,campaign_id,sale_id,collector_id,buyer_id,settlement_id,amount,payment_method,payment_date,status,created_by,received_movement_id,paid_at,confirmed_at,confirmed_by,counts_from_date)
+values('a7170000-0000-0000-0000-000000000001','c2170000-0000-0000-0000-000000000001','a3170000-0000-0000-0000-000000000302','d2170000-0000-0000-0000-000000000002','e2170000-0000-0000-0000-000000000001',null,30,'transfer',current_date,'confirmed','b2170000-0000-0000-0000-000000000001','a6170000-0000-0000-0000-000000000032',now(),now(),'b2170000-0000-0000-0000-000000000001',current_date);
+insert into public.payment_installments(payment_id,installment_id,amount_applied) values('a7170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000003205',30);
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by,payment_id)
+values('a6170000-0000-0000-0000-000000000032','installment','a3170000-0000-0000-0000-000000000302','a5170000-0000-0000-0000-000000003205','a4170000-0000-0000-0000-000000000302',30,'applied','manual','b2170000-0000-0000-0000-000000000001','a7170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000303',50,'[{"installment_id":"a5170000-0000-0000-0000-000000003301","amount_applied":50}]'::jsonb,'OPD1',null,'d1')$$,'23514','payment applications exceed installment amount','20 here and 30 PROPOSED on another sale: the guard denies the carve-out');
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000303',50,'[{"installment_id":"a5170000-0000-0000-0000-000000003302","amount_applied":50}]'::jsonb,'OPD2',null,'d2')$$,'23514','payment applications exceed installment amount','20 here and 30 APPLIED on another sale: the guard denies the carve-out');
+reset role;
 
 select * from finish();
 rollback;

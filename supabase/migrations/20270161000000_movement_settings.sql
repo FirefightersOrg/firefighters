@@ -114,7 +114,7 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := public.current_profile_id(); v_collector uuid; s public.sales; item jsonb; v_id uuid; v_amount numeric; v_sum numeric := 0;
   v_op text := nullif(regexp_replace(upper(coalesce(p_operation_number,'')), '[^A-Z0-9]', '', 'g'), ''); c public.movement_claims;
-  v_ids uuid[] := '{}'; v_items jsonb := '[]'::jsonb; v_cand uuid[] := '{}';
+  v_ids uuid[] := '{}'; v_items jsonb := '[]'::jsonb; v_cand uuid[] := '{}'; v_carved boolean := false; v_back numeric; v_status text; v_note text;
 begin
   if not coalesce(public.has_permission('movement.claim_own'), false) then
     raise exception 'permission denied: movement.claim_own is required' using errcode = '42501';
@@ -170,8 +170,11 @@ begin
       select id, gross_amount from public.received_movements where operation_number = v_op and direction = 'in' order by id for update) q;
     -- Carve-out only for a UNIQUE matching candidate whose live allocations are all on this sale (otherwise the matcher flags
     -- it for review or leaves the claim open and keeps nothing for it).
+    -- It also needs a movement with no live claim at all (open, matched or conflict, from any collector): with one, the matcher
+    -- does not end already_allocated (it leaves the claim open or in conflict) and the claim would stack on the proposal.
     if cardinality(v_cand) <> 1 or exists (select 1 from public.movement_allocations a where a.movement_id = v_cand[1]
-         and a.status in ('proposed','applied') and a.sale_id is distinct from p_sale_id) then
+         and a.status in ('proposed','applied') and a.sale_id is distinct from p_sale_id)
+       or exists (select 1 from public.movement_claims lc where lc.movement_id = v_cand[1] and lc.status in ('open','matched','conflict')) then
       v_cand := '{}';
     end if;
   else
@@ -194,12 +197,13 @@ begin
   for item in select value from jsonb_array_elements(v_items) order by value->>'installment_id' loop
     perform 1 from public.installments ins where ins.id = (item->>'installment_id')::uuid and ins.status in ('pending','overdue') for update of ins;
     if not found then raise exception 'invalid installment' using errcode = '22023'; end if;
-    if (item->>'amount')::numeric > public.movement_installment_open((item->>'installment_id')::uuid)
-       + coalesce((select sum(a.amount) from public.movement_allocations a where a.movement_id = any(v_cand) and a.sale_id = p_sale_id
-           and a.installment_id = (item->>'installment_id')::uuid and a.status = 'proposed' and a.payment_id is null),0)
+    v_back := coalesce((select sum(a.amount) from public.movement_allocations a where a.movement_id = any(v_cand) and a.sale_id = p_sale_id
+           and a.installment_id = (item->>'installment_id')::uuid and a.status = 'proposed' and a.payment_id is null),0);
+    if (item->>'amount')::numeric > public.movement_installment_open((item->>'installment_id')::uuid) + v_back
        - public.portal_installment_claimed((item->>'installment_id')::uuid) then
       raise exception 'payment applications exceed installment amount' using errcode = '23514';
     end if;
+    if v_back > 0 then v_carved := true; end if;
   end loop;
   begin
     insert into public.movement_claims(claimed_by,collector_id,operation_number,claimed_amount,claimed_paid_at,sale_id,installments,request_id)
@@ -212,6 +216,14 @@ begin
   insert into public.audit_log(actor_user_id,action,entity_type,entity_id,new_value,request_id)
   values (v_actor,'movement_claim.submit','movement_claim',c.id::text,to_jsonb(c),p_request_id);
   perform public.movement_claim_match(c.id, p_request_id);
+  -- Post-condition of the carve-out: the claim must end already_allocated on that movement (nothing added to its proposals).
+  -- Anything else (open, conflict, a new proposal) would reserve on top of what was given back: refuse, the whole call rolls back.
+  if v_carved then
+    select status, match_note into v_status, v_note from public.movement_claims where id = c.id;
+    if v_status is distinct from 'matched' or v_note is distinct from 'already_allocated' then
+      raise exception 'payment applications exceed installment amount' using errcode = '23514';
+    end if;
+  end if;
   return public.movement_claim_view(c.id) || jsonb_build_object('replay', false);
 end $$;
 
