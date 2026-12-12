@@ -1,0 +1,188 @@
+-- SAN-217 (S1-16): movement settings (thresholds and windows), audited, one row, wired to the claim window.
+begin;
+select plan(79);
+insert into auth.users(id,email) select ('a2170000-0000-0000-0000-00000000000'||n)::uuid,'san217-'||n||'@example.com' from generate_series(1,4)n;
+insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2170000-0000-0000-0000-00000000000'||n)::uuid,('a2170000-0000-0000-0000-00000000000'||n)::uuid,'SAN217','san217-'||n||'@example.com','active' from generate_series(1,4)n;
+insert into public.user_roles(user_id,role_id) select ('b2170000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'admin'),(2,'treasurer'),(3,'collector'),(4,'operator'))v(n,name) join public.roles r on r.name=v.name;
+create function pg_temp.act(int) returns text language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2170000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
+grant execute on function pg_temp.act(int) to authenticated, anon;
+
+-- Structure, defaults, grants.
+select is((select count(*) from public.movement_settings),1::bigint,'one seeded row');
+select is((select row(claim_expiry_days,cash_max_days_without_settlement,match_window_hours,amount_tolerance) from public.movement_settings)::text,row(7,30,24,0.00::numeric(12,2))::text,'defaults keep the current behaviour');
+select throws_ok($$insert into public.movement_settings(id) values (false)$$,'23514',null,'the id must be true');
+select throws_ok($$insert into public.movement_settings(id) values (true)$$,'23505',null,'a second row is impossible');
+select throws_ok($$delete from public.movement_settings$$,'23001',null,'delete forbidden');
+select throws_ok($$truncate public.movement_settings$$,'23001',null,'truncate forbidden');
+select throws_ok($$update public.movement_settings set claim_expiry_days = 0$$,'23514',null,'claim expiry below 1 rejected');
+select throws_ok($$update public.movement_settings set cash_max_days_without_settlement = 366$$,'23514',null,'cash days above 365 rejected');
+select throws_ok($$update public.movement_settings set match_window_hours = 169$$,'23514',null,'window above 168 hours rejected');
+select throws_ok($$update public.movement_settings set amount_tolerance = -1$$,'23514',null,'negative tolerance rejected');
+select throws_ok($$update public.movement_settings set created_at = now() - interval '1 day'$$,null,null,'created_at is immutable');
+select ok((select relrowsecurity from pg_class where oid='public.movement_settings'::regclass),'RLS enabled');
+select is(public.movement_claim_window(),interval '24 hours','claim window defaults to 24 hours');
+select is(public.movement_claim_expiry_days(),7,'claim expiry reader');
+select is(public.movement_amount_tolerance(),0.00::numeric,'tolerance reader');
+select is((select count(*) from pg_proc p where p.pronamespace='public'::regnamespace and p.proname in ('movement_claim_window','movement_claim_expiry_days','movement_amount_tolerance','movement_settings_get','movement_settings_update') and p.prosecdef and p.proconfig @> array['search_path=""']),5::bigint,'all functions security definer with empty search_path');
+select ok(not has_function_privilege('anon','public.movement_settings_get()','execute') and not has_function_privilege('anon','public.movement_settings_update(integer,integer,integer,numeric,text,text)','execute'),'anon cannot execute');
+select ok(has_function_privilege('authenticated','public.movement_settings_get()','execute') and has_function_privilege('authenticated','public.movement_settings_update(integer,integer,integer,numeric,text,text)','execute'),'authenticated can execute the RPCs');
+select ok(not has_function_privilege('authenticated','public.movement_claim_window()','execute') and not has_function_privilege('service_role','public.movement_claim_window()','execute') and not has_function_privilege('authenticated','public.movement_claim_expiry_days()','execute') and not has_function_privilege('authenticated','public.movement_amount_tolerance()','execute'),'internal readers are not executable by API roles');
+select ok(not has_table_privilege('anon','public.movement_settings','select') and not has_table_privilege('authenticated','public.movement_settings','insert') and not has_table_privilege('authenticated','public.movement_settings','update') and not has_table_privilege('service_role','public.movement_settings','update'),'table is read-only for API roles');
+
+-- Permissions.
+set local role anon;
+select throws_ok($$select public.movement_settings_get()$$,'42501',null,'anon cannot read');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,'Motivo','r-anon')$$,'42501',null,'anon cannot update');
+reset role;
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.movement_settings_get()$$,'42501',null,'collector cannot read');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,'Motivo','r-col')$$,'42501',null,'collector cannot update');
+select is((select count(*) from public.movement_settings),0::bigint,'collector sees no row through RLS');
+reset role;
+select pg_temp.act(2); set local role authenticated;
+select is((public.movement_settings_get())->>'match_window_hours','24','treasurer (movement.view) can read');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,'Motivo','r-tre')$$,'42501',null,'treasurer cannot update');
+select is((select count(*) from public.movement_settings),1::bigint,'treasurer reads the row');
+reset role;
+select pg_temp.act(4); set local role authenticated;
+select throws_ok($$select public.movement_settings_update(5,20,12,0,'Motivo','r-op')$$,'42501',null,'operator cannot update');
+reset role;
+
+-- Admin updates: validation, audit, idempotency.
+select pg_temp.act(1); set local role authenticated;
+select throws_ok($$select public.movement_settings_update(0,20,12,0,'Motivo','r-v1')$$,'22023',null,'expiry 0 rejected');
+select throws_ok($$select public.movement_settings_update(5,366,12,0,'Motivo','r-v2')$$,'22023',null,'cash days 366 rejected');
+select throws_ok($$select public.movement_settings_update(5,20,0,0,'Motivo','r-v3')$$,'22023',null,'window 0 rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0.005,'Motivo','r-v4')$$,'22023',null,'sub-cent tolerance rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,101,'Motivo','r-v5')$$,'22023',null,'tolerance above 100 rejected');
+select throws_ok($$select public.movement_settings_update(null,20,12,0,'Motivo','r-v6')$$,'22023',null,'null value rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,'Motivo',' ')$$,'22023',null,'blank request id rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,null,'r-n1')$$,'22023',null,'missing reason rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,'',  'r-n2')$$,'22023',null,'empty reason rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,E'  \n\t ','r-n3')$$,'22023',null,'whitespace reason rejected');
+select throws_ok($$select public.movement_settings_update(5,20,12,0,repeat('x',1001),'r-n4')$$,'22023',null,'reason over 1000 characters rejected');
+select is((select count(*) from public.audit_log where action='movement_settings.update'),0::bigint,'rejected calls leave no audit row');
+select is((public.movement_settings_update(5,20,2,0.50,'Prueba','r-ok'))->>'match_window_hours','2','admin updates');
+reset role;
+select is((select row(claim_expiry_days,cash_max_days_without_settlement,match_window_hours,amount_tolerance,updated_by) from public.movement_settings)::text,row(5,20,2,0.50::numeric(12,2),'b2170000-0000-0000-0000-000000000001'::uuid)::text,'values and actor stored');
+select ok((select old_value->>'match_window_hours'='24' and new_value->>'match_window_hours'='2' and reason='Prueba' and actor_user_id='b2170000-0000-0000-0000-000000000001' from public.audit_log where action='movement_settings.update' and request_id='r-ok'),'audit row with old, new, reason, actor and request id');
+select pg_temp.act(1); set local role authenticated;
+select is((public.movement_settings_update(9,9,9,9,'Motivo','r-ok'))->>'match_window_hours','2','replay returns the first result');
+reset role;
+select is((select count(*) from public.audit_log where action='movement_settings.update' and request_id='r-ok'),1::bigint,'replay writes no second audit row');
+select is((select claim_expiry_days from public.movement_settings),5,'replay changes nothing');
+select is(public.movement_claim_window(),interval '2 hours','claim window follows the setting');
+
+-- The claim match follows the window: a movement 3 hours before the claimed time.
+insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode,starts_at,ends_at) values('c2170000-0000-0000-0000-000000000001','SAN217',300,6,50,'base_number',now()-interval '1 day',now()+interval '1 year');
+update public.campaigns set status='active' where id='c2170000-0000-0000-0000-000000000001';
+insert into public.collectors(id,display_name,user_profile_id) values('d2170000-0000-0000-0000-000000000001','SAN217','b2170000-0000-0000-0000-000000000003');
+insert into public.buyers(id,type,first_name) values('e2170000-0000-0000-0000-000000000001','individual','SAN217');
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values('f2170000-0000-0000-0000-000000000001','c2170000-0000-0000-0000-000000000001','simple','printed',1,300,'available');
+insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values('c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000001',1,'base');
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values('a3170000-0000-0000-0000-000000000001','c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000001','e2170000-0000-0000-0000-000000000001','d2170000-0000-0000-0000-000000000001','installments',300,'b2170000-0000-0000-0000-000000000001');
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values('a4170000-0000-0000-0000-000000000001','a3170000-0000-0000-0000-000000000001',6,300);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select ('a5170000-0000-0000-0000-00000000000'||n)::uuid,'a4170000-0000-0000-0000-000000000001',n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values('a6170000-0000-0000-0000-000000000001','manual','san217-w','transfer',50,now()-interval '3 hours','instant');
+select pg_temp.act(3); set local role authenticated;
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000001","amount":50}]'::jsonb,null,50,now(),'claim-narrow')->>'status','open','2 hour window: a movement 3 hours away does not match');
+reset role;
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.movement_settings_update(5,20,6,0.50,'Motivo','r-wide')$$,'admin widens the window to 6 hours');
+reset role;
+select pg_temp.act(3); set local role authenticated;
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000002","amount":50}]'::jsonb,null,50,now(),'claim-wide')->>'status','matched','6 hour window: the same movement matches');
+reset role;
+
+-- Cash ageing limit follows the setting (was an immutable 30).
+select is((select provolatile::text from pg_proc where oid='public.movement_cash_overdue_days()'::regprocedure),'s','cash overdue days is stable now');
+select ok(not has_function_privilege('authenticated','public.movement_cash_overdue_days()','execute') and not has_function_privilege('anon','public.movement_cash_overdue_days()','execute') and not has_function_privilege('service_role','public.movement_cash_overdue_days()','execute'),'cash overdue days has no grants');
+select is(public.movement_cash_overdue_days(),20,'cash overdue days reads the setting (20 after the first update)');
+insert into public.received_movements(id,campaign_id,source,source_ref,method,gross_amount,paid_at,registered_at,paid_at_precision,collector_id,custody)
+values('a6170000-0000-0000-0000-000000000009','c2170000-0000-0000-0000-000000000001','collector_cash','san217-old','cash',10,now()-interval '12 days',now()-interval '10 days','date_only','d2170000-0000-0000-0000-000000000001','collector');
+select pg_temp.act(2); set local role authenticated;
+select is((select overdue from public.movement_cash_in_custody('c2170000-0000-0000-0000-000000000001') where movement_id='a6170000-0000-0000-0000-000000000009'),false,'10 days held is not overdue with a 20 day limit');
+reset role;
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.movement_settings_update(5,5,6,0.50,'Cash limit','r-cash5')$$,'admin sets the cash limit to 5 days');
+reset role;
+select pg_temp.act(2); set local role authenticated;
+select is((select overdue from public.movement_cash_in_custody('c2170000-0000-0000-0000-000000000001') where movement_id='a6170000-0000-0000-0000-000000000009'),true,'movement_cash_in_custody: 10 days held is overdue with a 5 day limit');
+reset role;
+select pg_temp.act(3); set local role authenticated;
+select is((select overdue from public.portal_my_cash_in_custody() where movement_id='a6170000-0000-0000-0000-000000000009'),true,'portal_my_cash_in_custody follows the setting');
+reset role;
+select is((select overdue from public.movement_cash_custody_rows() where movement_id='a6170000-0000-0000-0000-000000000009'),true,'custody rows follow the setting');
+
+-- movement_claim_submit validates against other reservations (same number as the portal path).
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000001","amount":50}]'::jsonb,'OVERRES1',null,null,'claim-over-open')$$,'23514',null,'an open claim already reserves the installment');
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000002","amount":50}]'::jsonb,'OVERRES2',null,null,'claim-over-matched')$$,'23514',null,'a matched claim (proposed allocation) already reserves the installment');
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":30}]'::jsonb,'PART1',null,null,'claim-part1')->>'status','open','a partial claim fits');
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":30}]'::jsonb,'PART2',null,null,'claim-part2')$$,'23514',null,'the remainder (20) does not fit another 30');
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":20}]'::jsonb,'PART3',null,null,'claim-part3')->>'status','open','the exact remainder fits');
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":20}]'::jsonb,'PART3',null,null,'claim-part3')->>'replay','true','a replay is not re-validated against its own reservation');
+reset role;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,collector_id) values('a6170000-0000-0000-0000-000000000002','manual','san217-prop','transfer',50,now()-interval '30 days','instant','d2170000-0000-0000-0000-000000000001');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by)
+values('a6170000-0000-0000-0000-000000000002','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000004','a4170000-0000-0000-0000-000000000001',50,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000004","amount":50}]'::jsonb,'OVERRES4',null,null,'claim-over-proposal')$$,'23514',null,'a live proposed allocation (cash or manual) reserves the installment');
+reset role;
+select is((select count(*) from public.movement_claims where request_id in ('claim-over-open','claim-over-matched','claim-part2','claim-over-proposal')),0::bigint,'rejected claims leave no row');
+
+-- portal_transfer_claim_submit without its own capacity pre-check: movement_claim_submit decides, with the carve-out.
+reset role;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account)
+values('a6170000-0000-0000-0000-000000000003','manual','san217-pn','transfer',50,now(),'instant','PORTALNOTICE','BOMBEROS');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by)
+values('a6170000-0000-0000-0000-000000000003','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000005','a4170000-0000-0000-0000-000000000001',50,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000001',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000005","amount_applied":50}]'::jsonb,'PORTALNOTICE',null,'pn-already')->>'status','matched','a portal notice for a movement already proposed to the installment is accepted');
+reset role;
+select is((select match_note from public.movement_claims where request_id='pn-already'),'already_allocated','the notice ends already_allocated');
+select is((select count(*) from public.movement_allocations where movement_id='a6170000-0000-0000-0000-000000000003'),1::bigint,'exactly one allocation, nothing duplicated');
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000001',20,'[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount_applied":20}]'::jsonb,'PORTALOVER',null,'pn-over')$$,'23514','payment applications exceed installment amount','a portal notice over the capacity reserved by another claim is still refused with the same message');
+reset role;
+
+-- The carve-out of movement_claim_submit gives back only what the matcher keeps: a UNIQUE movement with the operation number and
+-- the claimed amount, whose live allocations are all on this sale, and only its proposals on the claimed installment.
+reset role;
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values('f2170000-0000-0000-0000-000000000002','c2170000-0000-0000-0000-000000000001','simple','printed',1,300,'available');
+insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values('c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000002',2,'base');
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values('a3170000-0000-0000-0000-000000000002','c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000002','e2170000-0000-0000-0000-000000000001','d2170000-0000-0000-0000-000000000001','installments',300,'b2170000-0000-0000-0000-000000000001');
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values('a4170000-0000-0000-0000-000000000002','a3170000-0000-0000-0000-000000000002',6,300);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select ('a5170000-0000-0000-0000-00000000010'||n)::uuid,'a4170000-0000-0000-0000-000000000002',n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values
+ ('a6170000-0000-0000-0000-000000000011','manual','san217-cv1','transfer',50,now(),'instant','CARVE1','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000012','manual','san217-cv2a','transfer',50,now(),'instant','CARVE2','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000013','manual','san217-cv2b','transfer',50,now(),'instant','CARVE2','ALIAS'),
+ ('a6170000-0000-0000-0000-000000000014','manual','san217-cv3','transfer',50,now(),'instant','CARVE3','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000015','manual','san217-occ3','transfer',50,now(),'instant','OCC3','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000016','manual','san217-cv4','transfer',50,now(),'instant','CARVE4','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000017','manual','san217-occ5','transfer',50,now(),'instant','OCC5','BOMBEROS');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by) values
+ ('a6170000-0000-0000-0000-000000000011','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000101',  'a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000012','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000102','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000014','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000006','a4170000-0000-0000-0000-000000000001',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000015','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000103','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000016','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000104','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000017','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000105','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+-- (a) a different amount: the matcher would not use the movement, so its proposal is not given back (installment occupied)
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',30,'[{"installment_id":"a5170000-0000-0000-0000-000000000101","amount_applied":30}]'::jsonb,'CARVE1',null,'cv-a')$$,'23514','payment applications exceed installment amount','different amount than the movement: refused, nothing over-reserved');
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000101","amount_applied":50}]'::jsonb,'CARVE1',null,'cv-a-ok')->>'status','matched','the same amount as the movement is accepted (already allocated)');
+-- (b) two movements with the same operation number: ambiguous, no carve-out
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000102","amount_applied":50}]'::jsonb,'CARVE2',null,'cv-b')$$,'23514',null,'two candidates with the operation number: no carve-out');
+-- (c) the candidate is proposed to ANOTHER sale
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000103","amount_applied":50}]'::jsonb,'CARVE3',null,'cv-c')$$,'23514',null,'candidate proposed to another sale: no carve-out while this installment is occupied');
+-- (c2) the candidate is proposed to ANOTHER installment of this sale, the claimed one is occupied by another movement
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000105","amount_applied":50}]'::jsonb,'CARVE4',null,'cv-c2')$$,'23514',null,'candidate proposed to another installment: only proposals on the claimed installment are given back');
+reset role;
+select is((select count(*) from public.movement_claims where request_id in ('cv-a','cv-b','cv-c','cv-c2')),0::bigint,'refused notices leave no claim');
+select is((select match_note from public.movement_claims where request_id='cv-a-ok'),'already_allocated','the accepted notice ends already_allocated');
+select is((select count(*) from public.movement_allocations where movement_id='a6170000-0000-0000-0000-000000000011'),1::bigint,'and the movement keeps exactly one allocation');
+
+select * from finish();
+rollback;
