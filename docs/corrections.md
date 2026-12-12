@@ -466,3 +466,7 @@ of `/campaigns/[id]/audit` matched no correction at all. Migration
 `audit_log.campaign_scope` (campaign from the top level or from those snapshots) with an index; the
 viewer now filters `entity_id = :campaign OR campaign_scope = :campaign`. Rows of older audited
 actions without any campaign in their snapshot are still not listed (see the coverage follow-up).
+
+## Payments with a movement (SAN-211)
+
+Corrections of payments created from a received movement use the same functions and audit fields. Differences: an unsettled payment compensates nothing in the ledger; annulling releases the movement allocation (the money returns to the inbox); reassociation re-points the allocation and keeps the payment method, cash included; a method correction is refused, because the method belongs to the movement. A reversal or chargeback is `movement_revert`, which annuls every payment of the movement through this flow. Before either, the impact preview lists the rosters and prizes that depended on the payment; frozen rosters and prizes are never changed automatically. Details in `data-model.md`.
