@@ -29,9 +29,10 @@
 	/**
 	 * «Cobrar»: sends the collection of one installment (SAN-147), from the list of what there is to
 	 * collect or from the sale. It is a sheet with the amount, cash and today already filled in, so the
-	 * usual case is one tap to open it and one to send it. It posts the same fields as before to the
-	 * sale's own `registrar` action; the collection stays pending until the operator includes it in a
-	 * settlement and closes it, and cannot be edited from here once sent.
+	 * usual case is one tap to open it and one to send it. It posts to the sale's own `registrar`
+	 * action. Cash stays «a rendir» until it is handed in; a transfer is a notice (S1-13) with what
+	 * the receipt shows: the operation number, or the time, so the system can find the transfer.
+	 * Nothing can be edited from here once sent.
 	 */
 	let {
 		target,
@@ -71,6 +72,11 @@
 	let date = $state(result?.values?.paymentDate ?? today);
 	// svelte-ignore state_referenced_locally
 	let note = $state(result?.values?.note ?? '');
+	// svelte-ignore state_referenced_locally
+	let operationNumber = $state(result?.values?.operationNumber ?? '');
+	// svelte-ignore state_referenced_locally
+	let paidTime = $state(result?.values?.paidTime ?? '');
+	const transfer = $derived(method === 'transfer');
 	let touched = $state(false);
 
 	const cents = $derived(parseMoneyInput(amount));
@@ -82,7 +88,11 @@
 			errors.amount = `El importe no puede superar ${formatMoney(target.available, { decimals: 'always' })}.`;
 		if (!date) errors.paymentDate = 'Ingresar la fecha del cobro.';
 		else if (date > today) errors.paymentDate = 'La fecha del cobro no puede ser futura.';
-		if ([...note].length > noteMax) errors.note = `La nota admite hasta ${noteMax} caracteres.`;
+		if (transfer) {
+			if (!operationNumber.trim() && !paidTime)
+				errors.paidTime = 'Escribir la hora del comprobante, o arriba el número de operación.';
+		} else if ([...note].length > noteMax)
+			errors.note = `La nota admite hasta ${noteMax} caracteres.`;
 		return errors;
 	});
 	const invalid = $derived(Object.keys(localErrors).length > 0);
@@ -95,10 +105,14 @@
 	{onClose}
 	action={target.action}
 	title="Cobrar la cuota {target.installmentNumber} del bono {target.bond}"
-	description="{target.buyerName}. El cobro queda enviado para revisión y confirmación de administración. Una vez enviado, no se puede editar."
+	description={transfer
+		? `${target.buyerName}. Se avisa la transferencia con los datos del comprobante; administración la confirma cuando llega. Una vez enviado, no se puede editar.`
+		: `${target.buyerName}. El efectivo queda en mi poder hasta rendirlo; administración confirma el cobro. Una vez enviado, no se puede editar.`}
 	confirmLabel={invalid || cents === null
-		? 'Enviar cobro'
-		: `Enviar cobro de ${formatMoney(centsToDecimalString(cents))}`}
+		? transfer
+			? 'Avisar transferencia'
+			: 'Enviar cobro'
+		: `${transfer ? 'Avisar transferencia' : 'Enviar cobro'} de ${formatMoney(centsToDecimalString(cents))}`}
 	confirmDisabled={invalid}
 >
 	<input type="hidden" name="installmentId" value={target.installmentId} />
@@ -128,22 +142,68 @@
 		options={methodOptions}
 		bind:value={method}
 	/>
-	<Field label="Fecha del cobro" id="collect-date" required error={err('paymentDate')}>
-		<TextInput
-			name="paymentDate"
-			type="date"
-			max={today}
-			bind:value={date}
-			oninput={() => (touched = true)}
-		/>
-	</Field>
-	<Field
-		label="Nota"
-		id="collect-note"
-		optional
-		hint="Hasta {noteMax} caracteres."
-		error={err('note')}
-	>
-		<Textarea name="note" rows={2} bind:value={note} oninput={() => (touched = true)} />
-	</Field>
+	{#if transfer}
+		<Field
+			label="Número de operación"
+			id="collect-operation"
+			optional
+			hint="El que figura en el comprobante. Con el número, la transferencia se encuentra sola."
+			error={err('operationNumber')}
+		>
+			<TextInput
+				name="operationNumber"
+				autocomplete="off"
+				maxlength={60}
+				bind:value={operationNumber}
+				oninput={() => (touched = true)}
+			/>
+		</Field>
+	{/if}
+	<div class={transfer ? 'grid grid-cols-[minmax(0,1fr)_8rem] gap-3' : ''}>
+		<Field
+			label={transfer ? 'Fecha de la transferencia' : 'Fecha del cobro'}
+			id="collect-date"
+			required
+			error={err('paymentDate')}
+		>
+			<TextInput
+				name="paymentDate"
+				type="date"
+				max={today}
+				bind:value={date}
+				oninput={() => (touched = true)}
+			/>
+		</Field>
+		{#if transfer}
+			<Field
+				label="Hora"
+				id="collect-time"
+				required={!operationNumber.trim()}
+				optional={Boolean(operationNumber.trim())}
+				error={err('paidTime')}
+			>
+				<TextInput
+					name="paidTime"
+					type="time"
+					bind:value={paidTime}
+					oninput={() => (touched = true)}
+				/>
+			</Field>
+		{/if}
+	</div>
+	{#if transfer}
+		<p class="m-0 text-body-sm text-muted">
+			Sin número de operación, se busca una transferencia del mismo importe cerca de esa hora.
+		</p>
+	{:else}
+		<Field
+			label="Nota"
+			id="collect-note"
+			optional
+			hint="Hasta {noteMax} caracteres."
+			error={err('note')}
+		>
+			<Textarea name="note" rows={2} bind:value={note} oninput={() => (touched = true)} />
+		</Field>
+	{/if}
 </Dialog>

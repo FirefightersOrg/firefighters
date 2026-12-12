@@ -317,6 +317,7 @@ describe('mapMovementError', () => {
 		['P0002', 'allocation not found', 'not_found', /No se encontró la asignación/],
 		['P0002', 'sale 0000 not found', 'not_found', /No se encontró la venta/],
 		['P0002', 'claim not found for this movement', 'not_found', /aviso del cobrador/],
+		['P0002', 'campaign not found', 'not_found', /No se encontró la campaña/],
 		['22023', 'invalid sale', 'validation', /no admite asignaciones/],
 		['22023', 'something new', 'validation', /Algún dato no es válido/],
 		['22023', 'movement cannot be confirmed', 'validation', /no se puede confirmar/],

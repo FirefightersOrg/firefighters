@@ -117,6 +117,8 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 
 SAN-213 (administración screens): `movement.view` allows `movement_inbox`, `movement_inbox_counts` and `movement_detail` (payer data only with `payer.view`, buyer names only with `buyer.view`); `movement.identify` allows `movement_sale_lookup`. The pages check the same permissions before calling.
 
+SAN-214 (portal): «Cobrar» with «Transferencia» calls `portal_transfer_claim_submit`, which needs `payment.create_own` and `movement.claim_own`; «A rendir» needs `movement.view_own` (`portal_my_cash_in_custody`, `portal_my_transfer_claims`). In the open settlement, «Incluir todo lo pendiente» needs `settlement.view`, `settlement.update_open` and `payment.create`; taking an included confirmed payment out needs `settlement.update_open`.
+
 SAN-210 (claims): `movement.claim_own` allows `movement_claim_submit` and withdrawing an own claim; `movement.view_own` allows `movement_claim_my_list`; `movement.identify` allows `movement_claim_rematch`, `movement_claim_expire`, `movement_claim_resolve` and withdrawing any claim; `movement.view` allows the table read and `movement_claims_open_report`.
 
 SAN-202 defines these catalog grants for the received-money flow; see [the received-money design](received-money-design.md) (PR #225).

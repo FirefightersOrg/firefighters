@@ -20,7 +20,7 @@ function requestKey(form: FormData): string | null {
 }
 
 /** Manual entry of a transfer (SAN-213). The movement lands in the inbox, unidentified or identified by a rule. */
-export const load: PageServerLoad = async ({ locals, params, url }) => {
+export const load: PageServerLoad = async ({ locals, params, url, setHeaders }) => {
 	requireCampaignViewer(locals, url);
 	requirePermissionIn(locals.permissions, 'movement.create');
 	const id = requireUuid(params.id, 'Campaña no encontrada.');
@@ -30,6 +30,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const today = new Intl.DateTimeFormat('en-CA', {
 		timeZone: 'America/Argentina/Buenos_Aires'
 	}).format(new Date());
+	// Never from the back/forward cache: going back and sending other data must get a fresh key, or
+	// the replay would answer with the movement of the first submission (Santi, review of #239).
+	setHeaders({ 'cache-control': 'no-store' });
 	// One key per page load: a double click sends the same key, so the database answers with the
 	// movement it already created (without an operation number nothing else would deduplicate).
 	return { campaign: campaign.data, today, requestKey: crypto.randomUUID() };

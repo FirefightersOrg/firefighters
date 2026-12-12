@@ -95,9 +95,18 @@
 {/snippet}
 
 <div class="space-y-6">
-	{#if data.submitted && !form?.message}
+	{#if data.submitted === 'transfer' && !form?.message}
+		<Alert tone="success" title="Transferencia avisada">
+			Cuando llegue la transferencia, administración la confirma. El estado del aviso está en
+			<a
+				class="rounded-sm text-primary-text underline underline-offset-2"
+				href={resolve('/portal/[campaignId]/a-rendir', { campaignId: data.campaign.id })}
+				>A rendir</a
+			>.
+		</Alert>
+	{:else if data.submitted && !form?.message}
 		<Alert tone="success" title="Cobro enviado">
-			Quedó enviado. Administración debe revisar y confirmar el cobro.
+			El efectivo queda en mi poder hasta rendirlo. Administración revisa y confirma el cobro.
 		</Alert>
 	{/if}
 	<!-- One line of totals: what was collected of what, and what is left. -->

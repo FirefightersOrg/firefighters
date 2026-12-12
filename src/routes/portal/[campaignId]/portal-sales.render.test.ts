@@ -388,6 +388,17 @@ describe('portal sales and buyers pages', () => {
 			expect(html).toMatch(/<span class="max-lg:sr-only">Mi cuenta corriente<\/span>/);
 		});
 
+		it('puts «A rendir» right after «Por cobrar» for whoever holds movement.view_own (S1-13)', () => {
+			const html = nav([...all, 'movement.view_own'], '/portal/k/a-rendir');
+			const order = ['por-cobrar', 'a-rendir', 'bonos'].map((section) =>
+				html.indexOf(`href="/portal/k/${section}"`)
+			);
+			expect(order.every((i) => i >= 0)).toBe(true);
+			expect([...order].sort((a, b) => a - b)).toEqual(order);
+			expect(html).toMatch(/aria-current="page"[^>]*>[\s\S]*?A rendir/);
+			expect(nav(all, '/portal/k/bonos')).not.toContain('/portal/k/a-rendir');
+		});
+
 		it('hides the sections the collector has no permission for', () => {
 			const html = nav(['bond.view_own'], '/portal/k/bonos');
 			expect(html).toContain('href="/portal/k/bonos"');
@@ -525,7 +536,8 @@ describe('portal sales and buyers pages', () => {
 							amount: '45,50',
 							paymentMethod: 'transfer',
 							paymentDate: '2026-12-01',
-							note: 'En mano'
+							operationNumber: 'OP-77',
+							paidTime: '14:30'
 						}
 					},
 					params: {}
@@ -536,7 +548,11 @@ describe('portal sales and buyers pages', () => {
 			expect(html).toContain('La fecha del cobro no puede ser futura.');
 			expect(html).toContain('value="45,50"');
 			expect(html).toMatch(/<input[^>]*type="radio"[^>]*value="transfer"[^>]*checked/);
-			expect(html).toContain('En mano');
+			// A transfer is a notice with the receipt data: no note, the number and the time come back.
+			expect(html).toContain('value="OP-77"');
+			expect(html).toContain('value="14:30"');
+			expect(html).not.toContain('name="note"');
+			expect(html).toContain('Avisar transferencia');
 		});
 
 		it('hides the action without payment.create_own or on an inactive sale', () => {

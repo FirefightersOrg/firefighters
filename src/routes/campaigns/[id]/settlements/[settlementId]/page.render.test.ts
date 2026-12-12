@@ -447,3 +447,74 @@ describe('settlement workspace corrections (SAN-73)', () => {
 		expect(page('closed')).not.toContain('corrección registrada');
 	});
 });
+
+describe('«Incluir todo lo pendiente» render (S1-13)', () => {
+	const pending = [
+		{
+			id: 'pc1',
+			bond: '0068',
+			method: 'cash',
+			amount: '15000.00',
+			date: '2026-11-14',
+			ageDays: 11,
+			commission: '1500.00',
+			operationNumber: null,
+			movementId: 'm1'
+		},
+		{
+			id: 'pc2',
+			bond: '0071',
+			method: 'transfer',
+			amount: '5000.50',
+			date: '2026-11-25',
+			ageDays: 0,
+			commission: '500.00',
+			operationNumber: '1234A',
+			movementId: 'm2'
+		}
+	];
+	const open = (extra: Record<string, unknown>, can: Record<string, boolean> = {}) =>
+		render(Page, {
+			props: {
+				data: {
+					campaign: { id },
+					today: '2026-11-25',
+					settlement,
+					totals,
+					payments: [],
+					candidates: [],
+					submitted: [],
+					pendingConfirmed: [],
+					reasonMax: 2000,
+					can: { add: true, remove: true, close: true, attach: true, ...can },
+					...extra
+				},
+				params: { id, settlementId: 's' }
+			} as any
+		})
+			.body.replace(/<!--.*?-->/g, '')
+			.replaceAll(' ', ' ');
+	const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+	it('lists the confirmed payments with no settlement, all checked, with the estimated commission', () => {
+		const html = open({ pendingConfirmed: pending });
+		const plain = text(html);
+		expect(html).toContain('action="?/attachConfirmed"');
+		expect(plain).toContain('Confirmados sin rendir');
+		expect(plain).toContain('2 pagos, $ 20.000,50');
+		expect(plain).toContain('desmarcar el efectivo que Ana no entregó');
+		expect(plain).toContain('Pagado el 14/11/2026, hace 11 días. Comisión estimada $ 1.500.');
+		expect(plain).toContain('Transferencia, operación 1234A');
+		expect(plain).toContain('Pagado hoy. Comisión estimada $ 500.');
+		expect(html.match(/name="paymentId" value="pc\d"[^>]*checked/g)).toHaveLength(2);
+		expect(plain).toContain('Comisión estimada de lo marcado: $ 2.000.');
+		expect(plain).toContain('Incluir todo lo pendiente ($ 20.000,50)');
+	});
+
+	it('is absent without the permission or with nothing pending', () => {
+		expect(open({ pendingConfirmed: pending }, { attach: false })).not.toContain(
+			'?/attachConfirmed'
+		);
+		expect(open({})).not.toContain('Confirmados sin rendir');
+	});
+});

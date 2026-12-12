@@ -59,13 +59,105 @@ const thrown = async (fn: () => Promise<unknown>) => {
 const submitCalls = (rpc: ReturnType<typeof setup>['rpc']) =>
 	rpc.mock.calls.filter((call) => (call as unknown[])[0] === 'portal_payment_submit');
 
+describe('portal transfer notice (S1-13)', () => {
+	const transfer = {
+		installmentId: INSTALLMENT,
+		amount: '70,50',
+		paymentMethod: 'transfer',
+		paymentDate: buenosAiresToday(),
+		requestKey: '66666666-6666-4666-8666-666666666666'
+	};
+	const claimPermissions = [
+		'bond.view_own',
+		'sale.view_own',
+		'payment.create_own',
+		'movement.claim_own'
+	];
+	const claimCalls = (rpc: ReturnType<typeof setup>['rpc']) =>
+		rpc.mock.calls.filter((call) => (call as unknown[])[0] === 'portal_transfer_claim_submit');
+
+	it('sends the operation number to the claim RPC, never a draft payment, and redirects to the notice message', async () => {
+		const { rpc, locals } = setup({
+			permissions: claimPermissions,
+			rpc: { portal_transfer_claim_submit: { claim_id: 'cl-1', status: 'open', replay: false } }
+		});
+		const result = await thrown(() =>
+			actions.registrar(post(locals, { ...transfer, operationNumber: ' 12-34 ', note: 'x' }))
+		);
+		expect(result.thrown).toMatchObject({
+			status: 303,
+			location: `/portal/${CAMP}/ventas/${SALE}?enviado=transferencia`
+		});
+		expect(submitCalls(rpc)).toHaveLength(0);
+		const call = claimCalls(rpc)[0] as unknown as [string, Record<string, unknown>];
+		expect(call[1]).toEqual({
+			p_sale_id: SALE,
+			p_amount: 70.5,
+			p_applications: [{ installment_id: INSTALLMENT, amount_applied: 70.5 }],
+			p_operation_number: '12-34',
+			p_paid_at: `${transfer.paymentDate}T00:00:00-03:00`,
+			p_request_id: transfer.requestKey
+		});
+	});
+
+	it('without an operation number sends the time in Buenos Aires', async () => {
+		const { rpc, locals } = setup({
+			permissions: claimPermissions,
+			rpc: { portal_transfer_claim_submit: { claim_id: 'cl-1', status: 'matched', replay: false } }
+		});
+		await thrown(() => actions.registrar(post(locals, { ...transfer, paidTime: '00:05' })));
+		const call = claimCalls(rpc)[0] as unknown as [string, Record<string, unknown>];
+		expect(call[1]).toMatchObject({
+			p_operation_number: null,
+			p_paid_at: `${transfer.paymentDate}T00:05:00-03:00`
+		});
+	});
+
+	it('asks for the time or the operation number before any RPC', async () => {
+		const { rpc, locals } = setup({ permissions: claimPermissions });
+		const result = await actions.registrar(post(locals, transfer));
+		expect(result.status).toBe(400);
+		expect(result.data.errors.paidTime).toEqual([
+			'Escribir la hora del comprobante, o el número de operación.'
+		]);
+		const bad = await actions.registrar(post(locals, { ...transfer, paidTime: '25:00' }));
+		expect(bad.data.errors.paidTime).toEqual(['Escribir la hora como 14:30.']);
+		expect(claimCalls(rpc)).toHaveLength(0);
+	});
+
+	it('needs movement.claim_own as well', async () => {
+		const { rpc, locals } = setup();
+		const result = await actions.registrar(post(locals, { ...transfer, operationNumber: '1' }));
+		expect(result.status).toBe(403);
+		expect(claimCalls(rpc)).toHaveLength(0);
+	});
+
+	it('translates a repeated operation number', async () => {
+		const { locals } = setup({
+			permissions: claimPermissions,
+			rpc: {
+				portal_transfer_claim_submit: {
+					error: {
+						code: '23505',
+						message: 'an active claim for this operation number already exists'
+					}
+				}
+			}
+		});
+		const result = await actions.registrar(post(locals, { ...transfer, operationNumber: '1' }));
+		expect(result.status).toBe(409);
+		expect(result.data.message).toBe('Ya hay un aviso activo con ese número de operación.');
+		expect(result.data.values.operationNumber).toBe('1');
+	});
+});
+
 describe('portal "Registrar cobro" action (SAN-147)', () => {
 	it('submits for the session collector and redirects (outside try) with the request key', async () => {
 		const { rpc, locals } = setup({ rpc: { portal_payment_submit: 'pay-1' } });
 		const result = await thrown(() => actions.registrar(post(locals, valid)));
 		expect(result.thrown).toMatchObject({
 			status: 303,
-			location: `/portal/${CAMP}/ventas/${SALE}?enviado=1`
+			location: `/portal/${CAMP}/ventas/${SALE}?enviado=efectivo`
 		});
 		const call = submitCalls(rpc)[0] as unknown as [string, Record<string, unknown>];
 		expect(call[1]).toMatchObject({
@@ -211,7 +303,7 @@ describe('portal "Registrar cobro" action (SAN-147)', () => {
 		expect(data.today).toBe(buenosAiresToday());
 		expect(data.reserved).toEqual({ [INSTALLMENT]: '30.00' });
 		expect(data.payments.map((p: any) => p.id)).toEqual(['c']);
-		expect(data.submitted).toBe(true);
+		expect(data.submitted).toBe('cash');
 		const readOnly = setup({
 			permissions: ['bond.view_own', 'sale.view_own'],
 			rpc: { portal_my_sale: [saleRow] }

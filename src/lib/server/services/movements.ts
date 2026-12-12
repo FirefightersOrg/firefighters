@@ -69,7 +69,8 @@ const NOT_FOUND: [RegExp, string][] = [
 	[/allocation not found/, 'No se encontró la asignación.'],
 	[/sale .*not found/, 'No se encontró la venta.'],
 	[/claim not found/, 'No se encontró el aviso del cobrador.'],
-	[/payment not found/, 'No se encontró el pago.']
+	[/payment not found/, 'No se encontró el pago.'],
+	[/campaign not found/, 'No se encontró la campaña.']
 ];
 
 export function mapMovementError(error: { code?: string; message?: string }) {

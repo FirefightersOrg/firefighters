@@ -131,6 +131,25 @@ describe('settlement services', () => {
 		});
 	});
 	it.each([
+		[
+			'22023',
+			'all cash movement payments must be attached together',
+			'validation',
+			/se incluye junto/
+		],
+		['22023', 'payment is not attachable', 'validation', /ya no se puede incluir/],
+		['22023', 'cash movement collector does not match settlement', 'validation', /otro cobrador/],
+		['55000', 'payment is not attached', 'conflict', /ya no está en esta rendición/],
+		['55000', 'settlement must be open', 'conflict', /ya no está abierta/]
+	])(
+		'«Incluir todo lo pendiente» never shows the English RPC text: %s %s',
+		(code, message, kind, text) =>
+			expect(mapSettlementRpcError({ code, message })).toMatchObject({
+				kind,
+				message: expect.stringMatching(text)
+			})
+	);
+	it.each([
 		[{ code: '42501' }, 'permission'],
 		[{ code: 'P0002' }, 'not_found'],
 		[{ code: '22023' }, 'validation'],

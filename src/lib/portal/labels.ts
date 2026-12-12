@@ -38,3 +38,55 @@ export function buenosAiresToday(now: Date = new Date()): string {
 		day: '2-digit'
 	}).format(now);
 }
+
+/**
+ * States of a transfer notice as the collector reads them (S1-13), each with what happens next.
+ * Color is never the only signal: the label says it.
+ */
+export const CLAIM_STATUS: Record<
+	string,
+	{ label: string; tone: SubmissionTone | 'neutral'; next: string }
+> = {
+	open: {
+		label: 'Esperando la transferencia',
+		tone: 'info',
+		next: 'Todavía no llegó una transferencia con esos datos. Se busca sola cada vez que llega una.'
+	},
+	matched: {
+		label: 'Encontrada',
+		tone: 'info',
+		next: 'La transferencia llegó. Falta que administración la confirme.'
+	},
+	in_review: {
+		label: 'En revisión',
+		tone: 'warning',
+		next: 'Administración revisa la transferencia antes de asignarla.'
+	},
+	confirmed: {
+		label: 'Confirmada',
+		tone: 'success',
+		next: 'El pago ya cuenta en la cuota.'
+	},
+	withdrawn: {
+		label: 'Retirado',
+		tone: 'neutral',
+		next: 'El aviso se retiró y no reserva la cuota.'
+	},
+	expired: {
+		label: 'Vencido',
+		tone: 'danger',
+		next: 'No llegó ninguna transferencia con esos datos. Si se pagó, avisar de nuevo o consultar a administración.'
+	}
+};
+export const CLAIM_STATUS_ORDER = [
+	'open',
+	'matched',
+	'in_review',
+	'confirmed',
+	'withdrawn',
+	'expired'
+] as const;
+
+export function claimStatus(status: string) {
+	return CLAIM_STATUS[status] ?? CLAIM_STATUS.open;
+}

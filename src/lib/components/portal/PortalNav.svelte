@@ -3,7 +3,7 @@
 	import { portalNavItems, type PortalSection } from '$lib/portal/nav';
 
 	/**
-	 * The portal's navigation inside a campaign (UX plan PR 10): the same five links are a strip of
+	 * The portal's navigation inside a campaign (UX plan PR 10): the same links are a strip of
 	 * tabs above the page from 1024px and a bar fixed at the bottom of the screen on a phone, within
 	 * reach of the thumb, with «Por cobrar» first. One `<nav>`, so the links and their names are the
 	 * same for assistive tech at every width. A page with a `TaskBar` hides the bar (see `app.css`).
@@ -25,6 +25,7 @@
 	/** Stroke icons (24px grid), the same drawing language as the campaign shell. */
 	const ICONS: Record<PortalSection, string> = {
 		'por-cobrar': 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
+		'a-rendir': 'M4 8h16v11H4zM8 8V5h8v3M12 11v5M9.5 13.5 12 16l2.5-2.5',
 		bonos: 'M4 7h16v10H4zM9 7v10',
 		ventas: 'M6 4h12v16l-3-2-3 2-3-2-3 2z',
 		compradores: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0',
@@ -70,7 +71,8 @@
 					>
 					<!-- The link's name is the full label at every width; the short word is only drawn. -->
 					<span class="max-lg:sr-only">{item.label}</span>
-					<span class="lg:hidden" aria-hidden="true">{item.tabLabel}</span>
+					<span class="text-center leading-tight lg:hidden" aria-hidden="true">{item.tabLabel}</span
+					>
 				</a>
 			</li>
 		{/each}

@@ -13,7 +13,10 @@ vi.mock('$lib/server/services/settlements', async (o) => ({
 	...(await o<any>()),
 	addPaymentToSettlement: vi.fn(),
 	removePaymentFromSettlement: vi.fn(),
-	closeSettlement: vi.fn()
+	closeSettlement: vi.fn(),
+	attachablePayments: vi.fn(async () => []),
+	attachConfirmedPayments: vi.fn(),
+	detachConfirmedPayment: vi.fn()
 }));
 vi.mock('$lib/server/services/collector-payments', async (o) => ({
 	...(await o<any>()),
@@ -41,7 +44,10 @@ import {
 } from '$lib/server/repositories/settlements';
 import {
 	addPaymentToSettlement,
+	attachablePayments,
+	attachConfirmedPayments,
 	closeSettlement,
+	detachConfirmedPayment,
 	removePaymentFromSettlement,
 	SettlementServiceError
 } from '$lib/server/services/settlements';
@@ -515,6 +521,155 @@ describe('collector submissions (SAN-147)', () => {
 		expect((await run('includeSubmitted', REVIEW, { paymentId: PAYMENT })) as any).toMatchObject({
 			status: 409,
 			data: { message: 'La rendición ya no está abierta.' }
+		});
+	});
+});
+
+describe('«Incluir todo lo pendiente» (S1-13)', () => {
+	const P1 = 'e0000000-0000-0000-0000-000000000011';
+	const P2 = 'e0000000-0000-0000-0000-000000000012';
+	const VIEWER = ['campaign.view'];
+	const ATTACH = [...VIEWER, 'settlement.view', 'settlement.update_open', 'payment.create'];
+	const loadWith = async (permissions: string[]) =>
+		(await load({
+			locals: makeLocals({ permissions }),
+			params: { id: CAMPAIGN_ID, settlementId: SETTLEMENT },
+			url: new URL(url)
+		} as never)) as any;
+	beforeEach(() => {
+		vi.mocked(getCampaignById).mockResolvedValue({
+			data: { id: CAMPAIGN_ID, numberDigits: 4 },
+			error: null
+		} as never);
+		vi.mocked(attachablePayments).mockReset();
+		vi.mocked(attachConfirmedPayments).mockReset();
+		vi.mocked(detachConfirmedPayment).mockReset();
+	});
+
+	it('offers the confirmed payments with no settlement, with bond, age and estimated commission', async () => {
+		vi.mocked(attachablePayments).mockResolvedValue([
+			{
+				payment_id: P1,
+				sale_id: SALE,
+				bond_number: 68,
+				method: 'cash',
+				amount: 15000,
+				payment_date: '2026-12-01',
+				paid_at: '2026-12-01T03:00:00Z',
+				confirmed_at: '2026-12-02T12:00:00Z',
+				operation_number: null,
+				age_days: 11,
+				estimated_commission: 1500.5,
+				received_movement_id: 'm1'
+			}
+		] as never);
+		const data = await loadWith(ATTACH);
+		expect(data.can.attach).toBe(true);
+		expect(data.pendingConfirmed).toEqual([
+			{
+				id: P1,
+				saleId: SALE,
+				bond: '0068',
+				method: 'cash',
+				amount: '15000.00',
+				date: '2026-12-01',
+				ageDays: 11,
+				commission: '1500.50',
+				operationNumber: null,
+				movementId: 'm1'
+			}
+		]);
+	});
+
+	it('reads nothing without every permission the inclusion needs, or once the settlement is closed', async () => {
+		for (const permissions of [
+			[...VIEWER, 'settlement.view', 'settlement.update_open'],
+			[...VIEWER, 'settlement.update_open', 'payment.create']
+		]) {
+			const data = await loadWith(permissions);
+			expect(data.can.attach).toBe(false);
+			expect(data.pendingConfirmed).toEqual([]);
+		}
+		vi.mocked(getSettlement).mockResolvedValueOnce({
+			data: settlement('closed'),
+			error: null
+		} as never);
+		expect((await loadWith(ATTACH)).pendingConfirmed).toEqual([]);
+		expect(attachablePayments).not.toHaveBeenCalled();
+	});
+
+	it('includes every checked payment in one call', async () => {
+		vi.mocked(attachConfirmedPayments).mockResolvedValue({
+			settlement_id: SETTLEMENT,
+			payment_ids: [P1, P2]
+		});
+		const body = new FormData();
+		body.append('paymentId', P1);
+		body.append('paymentId', P2);
+		const result = (await actions.attachConfirmed({
+			locals: makeLocals({ permissions: ATTACH }),
+			params: { id: CAMPAIGN_ID, settlementId: SETTLEMENT },
+			url: new URL(url),
+			request: new Request(url, { method: 'POST', body })
+		} as never)) as any;
+		expect(result).toMatchObject({
+			success: true,
+			message: 'Se incluyeron 2 pagos en la rendición.'
+		});
+		expect(attachConfirmedPayments).toHaveBeenCalledWith(
+			expect.anything(),
+			SETTLEMENT,
+			[P1, P2],
+			expect.objectContaining({ permissions: ATTACH })
+		);
+	});
+
+	it('refuses nothing checked, a malformed id and a missing permission before the service', async () => {
+		expect(await run('attachConfirmed', ATTACH)).toMatchObject({
+			status: 400,
+			data: { message: 'Marcar al menos un pago para incluir.' }
+		});
+		expect(await run('attachConfirmed', ATTACH, { paymentId: 'x' })).toMatchObject({
+			status: 400
+		});
+		expect(
+			await run('attachConfirmed', [...VIEWER, 'settlement.update_open'], { paymentId: P1 })
+		).toMatchObject({ status: 403 });
+		expect(attachConfirmedPayments).not.toHaveBeenCalled();
+	});
+
+	it('returns the service error to the form', async () => {
+		vi.mocked(attachConfirmedPayments).mockRejectedValue(
+			new SettlementServiceError('conflict', 'La rendición ya no está abierta.')
+		);
+		expect(await run('attachConfirmed', ATTACH, { paymentId: P1 })).toMatchObject({
+			status: 409,
+			data: { form: 'attachConfirmed', message: 'La rendición ya no está abierta.' }
+		});
+	});
+
+	it('takes a confirmed payment out with its reason', async () => {
+		vi.mocked(detachConfirmedPayment).mockResolvedValue({
+			settlement_id: SETTLEMENT,
+			payment_ids: [P1]
+		});
+		const result = (await run('detachConfirmed', [...VIEWER, 'settlement.update_open'], {
+			paymentId: P1,
+			reason: 'No lo entregó'
+		})) as any;
+		expect(result.success).toBe(true);
+		expect(detachConfirmedPayment).toHaveBeenCalledWith(
+			expect.anything(),
+			SETTLEMENT,
+			P1,
+			'No lo entregó',
+			expect.anything()
+		);
+		expect(
+			await run('detachConfirmed', [...VIEWER, 'settlement.update_open'], { paymentId: P1 })
+		).toMatchObject({ status: 400, data: { errors: { reason: expect.any(Array) } } });
+		expect(await run('detachConfirmed', VIEWER, { paymentId: P1, reason: 'x' })).toMatchObject({
+			status: 403
 		});
 	});
 });

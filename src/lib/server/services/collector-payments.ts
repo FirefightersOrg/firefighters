@@ -5,6 +5,7 @@ import { hasPermissionIn } from '$lib/server/auth/permissions';
 import type { PermissionCode } from '$lib/server/auth/permission-codes';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 import { SettlementServiceError } from './settlements';
+import { buenosAiresInstant } from './movements';
 
 /**
  * Collector-submitted payments (SAN-147). Cash creates a received movement; transfers create a claim.
@@ -62,7 +63,19 @@ const MESSAGES: [RegExp, string][] = [
 	[/sale must be active|campaign must be active/, 'La venta o la campaña ya no están activas.'],
 	[/only a draft submitted/, 'Este cobro ya fue procesado.'],
 	[/open settlement|settlement must be open/, 'La rendición ya no está abierta.'],
-	[/collector and campaign/, 'El cobro pertenece a otro cobrador o campaña.']
+	[/collector and campaign/, 'El cobro pertenece a otro cobrador o campaña.'],
+	[
+		/operation number or time of the transfer is required/,
+		'Escribir el número de operación o la hora de la transferencia.'
+	],
+	[/transfer time cannot be in the future/, 'La hora de la transferencia no puede ser futura.'],
+	[/invalid operation number/, 'El número de operación tiene que tener letras o números.'],
+	[/invalid installment/, 'Esa cuota ya no admite avisos: está paga o el importe supera su saldo.'],
+	[/invalid claim/, 'Revisar el importe, la fecha y la hora de la transferencia.'],
+	[
+		/active claim for this operation number already exists/,
+		'Ya hay un aviso activo con ese número de operación.'
+	]
 ];
 
 export function mapCollectorPaymentError(error: RpcError): SettlementServiceError {
@@ -117,6 +130,60 @@ export async function submitCollectorPayment(
 		p_request_id: ctx.requestId ?? null,
 		p_note: p.data.note || null
 	});
+}
+
+export const OPERATION_NUMBER_MAX = 60;
+export const submitTransferClaimSchema = z
+	.object({
+		saleId: uuid,
+		installmentId: uuid,
+		amount: money,
+		operationNumber: z
+			.string()
+			.trim()
+			.max(OPERATION_NUMBER_MAX)
+			// Only letters and digits count: the database normalises «12-34 a» to «1234A».
+			.refine((s) => s === '' || /[a-z0-9]/i.test(s))
+			.optional(),
+		paidDate: z.string().date(),
+		/** `HH:MM`, Buenos Aires. Required without an operation number: the matcher compares times. */
+		paidTime: z
+			.string()
+			.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+			.optional()
+	})
+	.refine((v) => Boolean(v.operationNumber) || Boolean(v.paidTime));
+export type SubmitTransferClaimInput = z.input<typeof submitTransferClaimSchema>;
+export type TransferClaimStatus = 'open' | 'matched' | 'in_review' | 'withdrawn' | 'expired';
+
+/**
+ * Collector: notify a transfer with the receipt data (S1-13). It is a claim, not a payment: the system
+ * looks for the transfer that arrived and administración confirms it. The operation number is
+ * preferred; without it, the amount and the time of the transfer have to match.
+ */
+export async function submitTransferClaim(
+	client: SupabaseClient,
+	input: SubmitTransferClaimInput,
+	ctx: CollectorPaymentContext
+) {
+	requireAll(ctx.permissions, 'payment.create_own', 'movement.claim_own');
+	const p = submitTransferClaimSchema.safeParse(input);
+	if (!p.success || !ctx.requestId?.trim())
+		throw new SettlementServiceError('validation', 'Datos de la transferencia inválidos.', {
+			cause: p.success ? undefined : p.error
+		});
+	return rpc<{ claim_id: string; status: TransferClaimStatus; replay: boolean }>(
+		client,
+		'portal_transfer_claim_submit',
+		{
+			p_sale_id: p.data.saleId,
+			p_amount: p.data.amount,
+			p_applications: [{ installment_id: p.data.installmentId, amount_applied: p.data.amount }],
+			p_operation_number: p.data.operationNumber || null,
+			p_paid_at: buenosAiresInstant(p.data.paidDate, p.data.paidTime),
+			p_request_id: ctx.requestId
+		}
+	);
 }
 
 /** Operator/treasury: include a submitted draft in an open settlement of that collector. */

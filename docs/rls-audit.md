@@ -150,3 +150,7 @@ SAN-206 grants `movement_allocate`, `movement_allocation_release`, `movement_dis
 ### SAN-213 movement readers
 
 `movement_inbox`, `movement_inbox_counts` and `movement_detail` require `movement.view`; `movement_sale_lookup` requires `movement.identify`. All are empty-search-path definer RPCs, authenticated-only and read-only. `movement_detail` returns the payer account only with `payer.view` and buyer names only with `buyer.view`; collectors (no `movement.view`) cannot call any of them. The detail page also refuses a movement of another campaign (404).
+
+### SAN-214 portal transfer notices
+
+`portal_transfer_claim_submit` requires `payment.create_own`, `movement.claim_own` and an active collector linked to the session; a sale of another collector answers not found (P0002). `portal_my_transfer_claims` requires `movement.view_own` and returns only the caller's own notices (`is_own_collector`), with no movement, payer or other-claimant data. Both are empty-search-path definer RPCs, authenticated-only; anon has no execute.

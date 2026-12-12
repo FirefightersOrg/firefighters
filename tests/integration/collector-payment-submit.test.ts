@@ -297,7 +297,7 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 
 	it('collector A submits cash: an identified movement without a payment yet', async () => {
 		const result = await register(collectorA, saleA, formFields(installmentsA[0], '100,00'));
-		expect(result).toEqual({ redirect: `/portal/${campaignId}/ventas/${saleA}?enviado=1` });
+		expect(result).toEqual({ redirect: `/portal/${campaignId}/ventas/${saleA}?enviado=efectivo` });
 		includedId = await latestCashId(saleA, 100);
 		expect(await movementRow(includedId)).toMatchObject({
 			status: 'identified',
@@ -466,7 +466,7 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 		});
 		expect(data.reserved[installmentsA[1]]).toBeUndefined();
 		const retry = await register(collectorA, saleA, formFields(installmentsA[1], '100,00'));
-		expect(retry).toEqual({ redirect: `/portal/${campaignId}/ventas/${saleA}?enviado=1` });
+		expect(retry).toEqual({ redirect: `/portal/${campaignId}/ventas/${saleA}?enviado=efectivo` });
 		await expect(
 			rejectDeclaredCash(
 				admin.client,
@@ -491,7 +491,9 @@ describe('collector portal: Registrar cobro end to end (local Supabase)', () => 
 
 	it('B only sees its own submissions', async () => {
 		const own = await register(collectorB, saleB, formFields(await firstInstallment(saleB), '20'));
-		expect(own).toMatchObject({ redirect: `/portal/${campaignId}/ventas/${saleB}?enviado=1` });
+		expect(own).toMatchObject({
+			redirect: `/portal/${campaignId}/ventas/${saleB}?enviado=efectivo`
+		});
 		const data = await load(pageEvent(collectorB, saleB, 'load'));
 		expect(data.submissions).toHaveLength(1);
 		const { data: foreign } = await collectorB.client.rpc('portal_my_sale_submissions', {

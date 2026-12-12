@@ -441,3 +441,135 @@ export async function listMySaleReserved(
 		out[r.installment_id] = money(r.submitted_amount);
 	return { data: out, error: null };
 }
+
+/** Cash the collector holds in one campaign (S1-13, «A rendir»): registered and not yet handed in. */
+export interface PortalCashHeld {
+	id: string;
+	amount: string;
+	/** The day the collector said the buyer paid. */
+	declaredDate: string;
+	registeredAt: string;
+	daysHeld: number;
+	/** `Confirmado`: administración already confirmed it, so it counts; it is still to be handed in. */
+	status: 'Enviado' | 'Confirmado';
+	bondNumbers: number[];
+	numberDigits: number;
+	/** Held longer than the limit administración sets. */
+	overdue: boolean;
+}
+
+const CASH_READ_PAGE = 500;
+
+/** Every row (a collector holds a handful): the page shows the total, so it cannot stop at one page. */
+export async function listMyCashInCustody(
+	supabase: SupabaseClient,
+	campaignId: string
+): Promise<RepositoryResult<PortalCashHeld[]>> {
+	const out: PortalCashHeld[] = [];
+	for (let from = 0; ; from += CASH_READ_PAGE) {
+		const { data, error } = await supabase
+			.rpc('portal_my_cash_in_custody')
+			.eq('campaign_id', campaignId)
+			.order('registered_at')
+			.order('movement_id')
+			.range(from, from + CASH_READ_PAGE - 1);
+		if (error) return { data: null, error };
+		const rows = (data ?? []) as {
+			movement_id: string;
+			amount: Money;
+			declared_date: string;
+			registered_at: string;
+			days_held: number;
+			status: 'Enviado' | 'Confirmado';
+			bond_numbers: number[] | null;
+			number_digits: number;
+			overdue: boolean;
+		}[];
+		out.push(
+			...rows.map((r) => ({
+				id: r.movement_id,
+				amount: money(r.amount),
+				declaredDate: r.declared_date,
+				registeredAt: r.registered_at,
+				daysHeld: r.days_held,
+				status: r.status,
+				bondNumbers: r.bond_numbers ?? [],
+				numberDigits: r.number_digits,
+				overdue: r.overdue
+			}))
+		);
+		if (rows.length < CASH_READ_PAGE) return { data: out, error: null };
+	}
+}
+
+/** `in_review`: two notices point at the same transfer and administración decides. */
+export type PortalClaimStatus =
+	'open' | 'matched' | 'in_review' | 'confirmed' | 'withdrawn' | 'expired';
+
+/** A transfer the collector notified (S1-13), with what the receipt said. Never the payer. */
+export interface PortalTransferClaim {
+	id: string;
+	status: PortalClaimStatus;
+	operationNumber: string | null;
+	amount: string | null;
+	paidAt: string | null;
+	saleId: string;
+	bondNumber: number | null;
+	numberDigits: number;
+	installmentNumbers: number[];
+	createdAt: string;
+}
+
+/** Notices still waiting are always listed; of the closed ones, only the most recent. */
+export const CLAIMS_HISTORY_SHOWN = 50;
+const CLAIMS_WAITING = ['open', 'matched', 'in_review'];
+const CLAIMS_WAITING_MAX = 1000;
+
+type ClaimRow = {
+	claim_id: string;
+	status: PortalClaimStatus;
+	operation_number: string | null;
+	amount: Money | null;
+	paid_at: string | null;
+	sale_id: string;
+	bond_number: number | null;
+	number_digits: number;
+	installment_numbers: number[] | null;
+	created_at: string;
+};
+
+export async function listMyTransferClaims(
+	supabase: SupabaseClient,
+	campaignId: string
+): Promise<RepositoryResult<PortalTransferClaim[]>> {
+	const read = () => supabase.rpc('portal_my_transfer_claims', { p_campaign_id: campaignId });
+	const [waiting, history] = await Promise.all([
+		read()
+			.in('status', CLAIMS_WAITING)
+			.range(0, CLAIMS_WAITING_MAX - 1),
+		read()
+			.not('status', 'in', `(${CLAIMS_WAITING.join(',')})`)
+			.range(0, CLAIMS_HISTORY_SHOWN - 1)
+	]);
+	const error = waiting.error ?? history.error;
+	if (error) return { data: null, error };
+	const rows = [...((waiting.data ?? []) as ClaimRow[]), ...((history.data ?? []) as ClaimRow[])];
+	rows.sort(
+		(a, b) => b.created_at.localeCompare(a.created_at) || a.claim_id.localeCompare(b.claim_id)
+	);
+	return {
+		data: rows.map((r) => ({
+			id: r.claim_id,
+			status: r.status,
+			operationNumber: r.operation_number,
+			amount: r.amount === null ? null : money(r.amount),
+			paidAt: r.paid_at,
+			saleId: r.sale_id,
+			bondNumber: r.bond_number,
+			numberDigits: r.number_digits,
+			installmentNumbers: r.installment_numbers ?? [],
+			createdAt: r.created_at
+		})),
+		error: null
+	};
+}

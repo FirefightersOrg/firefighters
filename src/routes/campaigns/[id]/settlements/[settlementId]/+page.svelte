@@ -171,6 +171,7 @@
 		payments={data.payments}
 		candidates={data.candidates}
 		submitted={data.submitted}
+		pendingConfirmed={data.pendingConfirmed}
 		today={data.today}
 		reasonMax={data.reasonMax}
 		can={data.can}

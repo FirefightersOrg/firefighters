@@ -275,6 +275,14 @@ The inbox, the movement and the manual entry speak of the money, not of the tabl
 - **Results:** «Asignación guardada. Revisarla y confirmar el movimiento.», «Movimiento confirmado. Se creó el pago y la cuota ya cuenta.», «Asignación liberada. Ese importe vuelve a estar sin asignar.», «Ya había un movimiento con ese número de operación en esa cuenta. No se cargó otro: este es el que existe.»
 - The payer («Quién pagó») is shown only with `payer.view`, never to a collector.
 
+## Collector cash and transfer notices (portal, SAN-214)
+
+- **«Cobrar» with «Transferencia»** is a notice, not a payment: «Avisar transferencia de $ 5.000». It asks for «Número de operación» (optional, «El que figura en el comprobante. Con el número, la transferencia se encuentra sola.») or the «Hora»; without either the button stays disabled. Result: «Transferencia avisada. Cuando llegue la transferencia, administración la confirma.»
+- **Cash:** «El efectivo queda en mi poder hasta rendirlo; administración confirma el cobro.»
+- **«A rendir»** leads with «Efectivo en mi poder» and its total, then «{n} cobros. El más viejo está en mi poder hace {d} días.» Rows: «Cobrado el 01/12/2026», «Sin confirmar» or «Confirmado», «en mi poder hace 11 días». Past the limit: «Pasó el plazo», and the alert «1 cobro pasó el plazo para rendir».
+- **Notice states:** «Esperando la transferencia», «Encontrada», «En revisión», «Confirmada», «Retirado», «Vencido», each explained under «Qué quiere decir cada estado».
+- **Settlement:** «Confirmados sin rendir», all checked, «desmarcar el efectivo que {cobrador} no entregó», «Comisión estimada de lo marcado: $ 2.000. Se calcula de nuevo al cerrar.» The button is «Incluir todo lo pendiente ($ 20.000,50)», or «Incluir 1 pago ($ 15.000)» when some are unchecked. Taking one out: «Sacar de la rendición», with a reason.
+
 ## Glossary
 
 The code, database and existing docs are in English; the UI and printable documents use these Spanish terms. Table and enum names do not change.
