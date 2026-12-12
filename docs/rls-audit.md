@@ -146,3 +146,7 @@ SAN-206 grants `movement_allocate`, `movement_allocation_release`, `movement_dis
 ### SAN-209 cash RPC scope
 
 `portal_my_cash_in_custody` requires `movement.view_own` and session ownership. `movement_cash_in_custody` and `payment_eligibility_date_changes` require `movement.view`; they return no payer information. The latter resolves only the override actor's display name under SECURITY DEFINER without extending profile/audit SELECT. `payment_override_eligibility_date` requires the existing admin/treasurer permission; `movement_dispose` retains `movement.reject` for cash rejection. All are empty-search-path definer RPCs, explicitly authenticated-only. `portal_installment_claimed`, `portal_installment_pending`, `portal_cash_status`, `movement_cash_custody_rows` and `movement_cash_overdue_days` have no API execute. Financial DML remains revoked from authenticated, anon and service_role.
+
+### SAN-213 movement readers
+
+`movement_inbox`, `movement_inbox_counts` and `movement_detail` require `movement.view`; `movement_sale_lookup` requires `movement.identify`. All are empty-search-path definer RPCs, authenticated-only and read-only. `movement_detail` returns the payer account only with `payer.view` and buyer names only with `buyer.view`; collectors (no `movement.view`) cannot call any of them. The detail page also refuses a movement of another campaign (404).

@@ -9,6 +9,7 @@ import type { CollectorStatus } from '$lib/domain/parties';
 import type { PaymentStatus, SettlementStatus } from '$lib/domain/payments';
 import type { InstallmentDisplayStatus } from '$lib/domain/installment-state';
 import type { PaymentPlanStatus, SaleStatus } from '$lib/domain/sales';
+import type { AllocationStatus, ClaimStatus, MovementStatus } from '$lib/domain/movements';
 import type { Tone } from './tones';
 
 /**
@@ -159,7 +160,30 @@ export const STATUS_MAP = {
 		awarded: s('success', 'Adjudicado'),
 		delivered: s('info', 'Entregado'),
 		annulled: s('danger', 'Anulado')
-	} satisfies Record<PrizeAwardStatus, StatusMeta>
+	} satisfies Record<PrizeAwardStatus, StatusMeta>,
+	// SAN-213: received movements, their allocations and collector claims.
+	movement: {
+		unidentified: s('warning', 'Sin identificar'),
+		identified: s('info', 'Identificado'),
+		partially_applied: s('warning', 'Aplicado en parte'),
+		confirmed: s('success', 'Confirmado'),
+		not_applicable: s('neutral', 'No corresponde'),
+		returned: s('neutral', 'Devuelto'),
+		reverted: s('danger', 'Revertido')
+	} satisfies Record<MovementStatus, StatusMeta>,
+	allocation: {
+		suggested: s('neutral', 'Sugerida'),
+		proposed: s('warning', 'Propuesta'),
+		applied: s('success', 'Aplicada'),
+		released: s('neutral', 'Liberada')
+	} satisfies Record<AllocationStatus, StatusMeta>,
+	claim: {
+		open: s('warning', 'Sin emparejar'),
+		matched: s('success', 'Emparejado'),
+		conflict: s('danger', 'En conflicto'),
+		withdrawn: s('neutral', 'Retirado'),
+		expired: s('neutral', 'Vencido')
+	} satisfies Record<ClaimStatus, StatusMeta>
 } as const;
 
 export type StatusKind = keyof typeof STATUS_MAP;

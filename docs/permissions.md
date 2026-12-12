@@ -115,6 +115,8 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 | `payer.view`   | See third-party payer data and payer-buyer links. |
 | `payer.manage` | Link, unlink and purge payer accounts.            |
 
+SAN-213 (administración screens): `movement.view` allows `movement_inbox`, `movement_inbox_counts` and `movement_detail` (payer data only with `payer.view`, buyer names only with `buyer.view`); `movement.identify` allows `movement_sale_lookup`. The pages check the same permissions before calling.
+
 SAN-210 (claims): `movement.claim_own` allows `movement_claim_submit` and withdrawing an own claim; `movement.view_own` allows `movement_claim_my_list`; `movement.identify` allows `movement_claim_rematch`, `movement_claim_expire`, `movement_claim_resolve` and withdrawing any claim; `movement.view` allows the table read and `movement_claims_open_report`.
 
 SAN-202 defines these catalog grants for the received-money flow; see [the received-money design](received-money-design.md) (PR #225).

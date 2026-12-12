@@ -63,6 +63,7 @@
 		deliveries: 'M4 12h14M13 6l6 6-6 6',
 		sales: 'M6 4h12v16l-3-2-3 2-3-2-3 2z',
 		settlements: 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
+		movements: 'M12 3v11M8 10l4 4 4-4M4 15v5h16v-5',
 		collectors: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0',
 		buyers: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0',
 		draws: 'M4 8h16v4a2 2 0 0 0 0 4v0H4v0a2 2 0 0 0 0-4z',
