@@ -14,6 +14,8 @@ create function pg_temp.rwait(pid int) returns boolean language plpgsql as $$beg
 create function pg_temp.rr(c text) returns text language plpgsql as $$declare v text;e text;begin select t.v into v from extensions.dblink_get_result(c,false)as t(v text);e:=extensions.dblink_error_message(c);perform * from extensions.dblink_get_result(c,false)as t(v text);return case when e='OK' then coalesce(v,'ok') else split_part(e,E'\n',1)end;end$$;
 create function pg_temp.claim(sale text,inst text,amount int,op text,req text) returns text language sql stable as $$
   select format($q$select public.movement_claim_submit(%L,jsonb_build_array(jsonb_build_object('installment_id',%L,'amount',%s)),%L,null,null,%L)->>'status'$q$,pg_temp.rv(sale),pg_temp.rv(inst),amount,op,req) $$;
+create function pg_temp.notice(sale text,inst text,amount int,op text,req text) returns text language sql stable as $$
+  select format($q$select public.portal_transfer_claim_submit(%L,%s,jsonb_build_array(jsonb_build_object('installment_id',%L,'amount_applied',%s)),%L,now(),%L)->>'status'$q$,pg_temp.rv(sale),amount,pg_temp.rv(inst),amount,op,req) $$;
 select pg_temp.rx('c217_setup',format($q$
  insert into auth.users(id,email) values(%1$L,%1$L||'@race217.local'),(%15$L,%15$L||'@race217.local');
  insert into public.profiles(id,auth_user_id,full_name,email,status) values(%2$L,%1$L,'Race collector',%1$L||'@race217.local','active'),(%16$L,%15$L,'Race admin',%15$L||'@race217.local','active');
@@ -93,10 +95,11 @@ begin
  -- confirm first, claim arrives while it is open
  perform pg_temp.rx('c217_c','begin');
  perform pg_temp.rf('c217_c',format($q$select public.movement_confirm(%L,'race217-confirm-1')->>'status'$q$,pg_temp.rv('m2')));
- perform extensions.dblink_send_query('c217_b',pg_temp.claim('sale','n5',200,'RACE217D1','race217-d1'));
- return next ok(pg_temp.rwait(pg_temp.rv('pid_b')::int),'confirm first: the claim waits for the confirm');
+ -- the portal transfer notice (portal_transfer_claim_submit -> movement_claim_submit) is the claim side here
+ perform extensions.dblink_send_query('c217_b',pg_temp.notice('sale','n5',200,'RACE217D1','race217-d1'));
+ return next ok(pg_temp.rwait(pg_temp.rv('pid_b')::int),'confirm first: the transfer notice waits for the confirm');
  perform pg_temp.rx('c217_c','commit');
- return next is(pg_temp.rr('c217_b'),'open','confirm first: the claim completes');
+ return next is(pg_temp.rr('c217_b'),'open','confirm first: the transfer notice completes');
  -- claim first (uncommitted), confirm of another movement arrives
  perform pg_temp.rx('c217_a','begin');
  perform pg_temp.rf('c217_a',pg_temp.claim('sale','n6',200,'RACE217D2','race217-d2'));
