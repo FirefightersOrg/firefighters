@@ -139,7 +139,8 @@ describe('settlement services', () => {
 		],
 		['22023', 'payment is not attachable', 'validation', /ya no se puede incluir/],
 		['22023', 'cash movement collector does not match settlement', 'validation', /otro cobrador/],
-		['55000', 'payment is not attached', 'conflict', /ya no está en esta rendición/],
+		// The database raises it as 22023 (20270153).
+		['22023', 'payment is not attached', 'validation', /ya no está en esta rendición/],
 		['55000', 'settlement must be open', 'conflict', /ya no está abierta/]
 	])(
 		'«Incluir todo lo pendiente» never shows the English RPC text: %s %s',

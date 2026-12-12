@@ -180,8 +180,25 @@ test.describe.serial('collector cash and transfer notices, settlement inclusion'
 		await expect(pending.getByRole('checkbox', { checked: true })).toHaveCount(2);
 		await expect(pending.getByText(`Transferencia, operación ${operation}`)).toBeVisible();
 		await axe(page);
+		// Meanwhile someone else includes the transfer: the inclusion fails in Spanish and the list reloads.
+		const transferPayment = await (
+			await admin()
+		)
+			.from('payments')
+			.select('id')
+			.eq('received_movement_id', transfer.movement_id)
+			.single();
+		if (transferPayment.error) throw transferPayment.error;
+		await rpc('settlement_attach_confirmed_payments', {
+			p_settlement_id: settlement,
+			p_payment_ids: [transferPayment.data.id],
+			p_request_id: `214-elsewhere-${operation}`
+		});
 		await pending.getByRole('button', { name: /^Incluir todo lo pendiente/ }).click();
-		await expect(page.getByText('Se incluyeron 2 pagos en la rendición.')).toBeVisible();
+		await expect(page.getByText('Algún pago ya no se puede incluir')).toBeVisible();
+		await expect(pending.locator('[data-pending-row]')).toHaveCount(1);
+		await pending.getByRole('button', { name: /^Incluir todo lo pendiente/ }).click();
+		await expect(page.getByText('Se incluyó 1 pago en la rendición.')).toBeVisible();
 		await expect(page.locator('[data-pending-confirmed]')).toHaveCount(0);
 		await expect(
 			page.getByRole('list', { name: 'Pagos de esta rendición' }).locator('[data-row]')
