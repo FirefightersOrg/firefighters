@@ -1,6 +1,6 @@
 -- SAN-217 (S1-16): movement settings (thresholds and windows), audited, one row, wired to the claim window.
 begin;
-select plan(71);
+select plan(79);
 insert into auth.users(id,email) select ('a2170000-0000-0000-0000-00000000000'||n)::uuid,'san217-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2170000-0000-0000-0000-00000000000'||n)::uuid,('a2170000-0000-0000-0000-00000000000'||n)::uuid,'SAN217','san217-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2170000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'admin'),(2,'treasurer'),(3,'collector'),(4,'operator'))v(n,name) join public.roles r on r.name=v.name;
@@ -145,6 +145,44 @@ select is((select count(*) from public.movement_allocations where movement_id='a
 select pg_temp.act(3); set local role authenticated;
 select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000001',20,'[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount_applied":20}]'::jsonb,'PORTALOVER',null,'pn-over')$$,'23514','payment applications exceed installment amount','a portal notice over the capacity reserved by another claim is still refused with the same message');
 reset role;
+
+-- The carve-out of movement_claim_submit gives back only what the matcher keeps: a UNIQUE movement with the operation number and
+-- the claimed amount, whose live allocations are all on this sale, and only its proposals on the claimed installment.
+reset role;
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values('f2170000-0000-0000-0000-000000000002','c2170000-0000-0000-0000-000000000001','simple','printed',1,300,'available');
+insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values('c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000002',2,'base');
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values('a3170000-0000-0000-0000-000000000002','c2170000-0000-0000-0000-000000000001','f2170000-0000-0000-0000-000000000002','e2170000-0000-0000-0000-000000000001','d2170000-0000-0000-0000-000000000001','installments',300,'b2170000-0000-0000-0000-000000000001');
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values('a4170000-0000-0000-0000-000000000002','a3170000-0000-0000-0000-000000000002',6,300);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select ('a5170000-0000-0000-0000-00000000010'||n)::uuid,'a4170000-0000-0000-0000-000000000002',n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values
+ ('a6170000-0000-0000-0000-000000000011','manual','san217-cv1','transfer',50,now(),'instant','CARVE1','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000012','manual','san217-cv2a','transfer',50,now(),'instant','CARVE2','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000013','manual','san217-cv2b','transfer',50,now(),'instant','CARVE2','ALIAS'),
+ ('a6170000-0000-0000-0000-000000000014','manual','san217-cv3','transfer',50,now(),'instant','CARVE3','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000015','manual','san217-occ3','transfer',50,now(),'instant','OCC3','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000016','manual','san217-cv4','transfer',50,now(),'instant','CARVE4','BOMBEROS'),
+ ('a6170000-0000-0000-0000-000000000017','manual','san217-occ5','transfer',50,now(),'instant','OCC5','BOMBEROS');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by) values
+ ('a6170000-0000-0000-0000-000000000011','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000101',  'a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000012','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000102','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000014','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000006','a4170000-0000-0000-0000-000000000001',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000015','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000103','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000016','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000104','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001'),
+ ('a6170000-0000-0000-0000-000000000017','installment','a3170000-0000-0000-0000-000000000002','a5170000-0000-0000-0000-000000000105','a4170000-0000-0000-0000-000000000002',50,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+-- (a) a different amount: the matcher would not use the movement, so its proposal is not given back (installment occupied)
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',30,'[{"installment_id":"a5170000-0000-0000-0000-000000000101","amount_applied":30}]'::jsonb,'CARVE1',null,'cv-a')$$,'23514','payment applications exceed installment amount','different amount than the movement: refused, nothing over-reserved');
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000101","amount_applied":50}]'::jsonb,'CARVE1',null,'cv-a-ok')->>'status','matched','the same amount as the movement is accepted (already allocated)');
+-- (b) two movements with the same operation number: ambiguous, no carve-out
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000102","amount_applied":50}]'::jsonb,'CARVE2',null,'cv-b')$$,'23514',null,'two candidates with the operation number: no carve-out');
+-- (c) the candidate is proposed to ANOTHER sale
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000103","amount_applied":50}]'::jsonb,'CARVE3',null,'cv-c')$$,'23514',null,'candidate proposed to another sale: no carve-out while this installment is occupied');
+-- (c2) the candidate is proposed to ANOTHER installment of this sale, the claimed one is occupied by another movement
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000002',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000105","amount_applied":50}]'::jsonb,'CARVE4',null,'cv-c2')$$,'23514',null,'candidate proposed to another installment: only proposals on the claimed installment are given back');
+reset role;
+select is((select count(*) from public.movement_claims where request_id in ('cv-a','cv-b','cv-c','cv-c2')),0::bigint,'refused notices leave no claim');
+select is((select match_note from public.movement_claims where request_id='cv-a-ok'),'already_allocated','the accepted notice ends already_allocated');
+select is((select count(*) from public.movement_allocations where movement_id='a6170000-0000-0000-0000-000000000011'),1::bigint,'and the movement keeps exactly one allocation');
 
 select * from finish();
 rollback;

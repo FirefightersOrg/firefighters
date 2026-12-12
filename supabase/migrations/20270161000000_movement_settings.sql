@@ -164,12 +164,20 @@ begin
   -- Lock order movement -> sale (movement_confirm): the candidate movements are locked BEFORE the claim insert,
   -- whose foreign key takes KEY SHARE on the sale. The matcher then finds them already locked.
   if v_op is not null then
-    select coalesce(array_agg(q.id order by q.id), '{}') into v_cand from (
-      select id from public.received_movements where operation_number = v_op and direction = 'in' order by id for update) q;
+    -- All movements with the number are locked (as in 154). The candidate of the carve-out below is only a movement the
+    -- matcher would use: same filter as movement_claim_match (claimed_amount is null or gross_amount = claimed_amount).
+    select coalesce(array_agg(q.id order by q.id) filter (where p_claimed_amount is null or q.gross_amount = p_claimed_amount), '{}') into v_cand from (
+      select id, gross_amount from public.received_movements where operation_number = v_op and direction = 'in' order by id for update) q;
+    -- Carve-out only for a UNIQUE matching candidate whose live allocations are all on this sale (otherwise the matcher flags
+    -- it for review or leaves the claim open and keeps nothing for it).
+    if cardinality(v_cand) <> 1 or exists (select 1 from public.movement_allocations a where a.movement_id = v_cand[1]
+         and a.status in ('proposed','applied') and a.sale_id is distinct from p_sale_id) then
+      v_cand := '{}';
+    end if;
   else
-    select coalesce(array_agg(q.id order by q.id), '{}') into v_cand from (
-      select id from public.received_movements where method = 'transfer' and direction = 'in' and status = 'unidentified' and gross_amount = p_claimed_amount
-        and paid_at between p_claimed_paid_at - public.movement_claim_window() and p_claimed_paid_at + public.movement_claim_window() order by id for update) q;
+    -- Window claims: the candidates are unidentified movements, they hold no proposals; no carve-out.
+    perform 1 from public.received_movements where method = 'transfer' and direction = 'in' and status = 'unidentified' and gross_amount = p_claimed_amount
+      and paid_at between p_claimed_paid_at - public.movement_claim_window() and p_claimed_paid_at + public.movement_claim_window() order by id for update;
   end if;
   -- SAN-217 lock order, after the advisory locks and the candidate movements: campaign FOR SHARE -> bond FOR KEY SHARE ->
   -- sale FOR SHARE -> installments FOR UPDATE (id order), exactly as the cash path of portal_payment_submit_internal (156)
@@ -180,8 +188,9 @@ begin
   perform 1 from public.sales where id = p_sale_id and status in ('active','pending') for share;
   if not found then raise exception 'invalid sale' using errcode = '22023'; end if;
   -- Capacity with the same number as the portal path (open amount minus other open/in-review claims), except that the
-  -- live proposals of the candidate movement(s) of THIS claim are not a reservation against it: the matcher keeps them
-  -- (already_allocated) and never duplicates. Proposals of any other movement and other claims still count.
+  -- live proposals of the unique matching candidate of THIS claim (same operation number and amount as the matcher uses,
+  -- proposals on this sale and this installment only) are not a reservation against it: the matcher keeps them
+  -- (already_allocated) and never duplicates. Everything else still counts.
   for item in select value from jsonb_array_elements(v_items) order by value->>'installment_id' loop
     perform 1 from public.installments ins where ins.id = (item->>'installment_id')::uuid and ins.status in ('pending','overdue') for update of ins;
     if not found then raise exception 'invalid installment' using errcode = '22023'; end if;

@@ -32,8 +32,22 @@ insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mo
 insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('pD'),pg_temp.id('sD'),6,300);
 insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('d'||n),pg_temp.id('pD'),n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
 insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('pA'),pg_temp.id('sA'),6,300),(pg_temp.id('pB'),pg_temp.id('sB'),1,100),(pg_temp.id('pC'),pg_temp.id('sC'),1,100);
-insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('i'||n),pg_temp.id('pA'),n,date '2026-01-01'+n*30,200 from generate_series(1,6)n;
-insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id('j1'),pg_temp.id('pB'),1,'2026-01-01',1000),(pg_temp.id('k1'),pg_temp.id('pC'),1,'2026-01-01',100);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) select pg_temp.id('i'||n),pg_temp.id('pA'),n,date '2026-01-01'+n*30,50 from generate_series(1,6)n;
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id('j1'),pg_temp.id('pB'),1,'2026-01-01',100),(pg_temp.id('k1'),pg_temp.id('pC'),1,'2026-01-01',100);
+-- SAN-217: a claim reserves its installment now. Scenarios that used to pile claims on the same installment get their own sale of
+-- cB (consistent totals: bond, sale, plan and installment of the same amount), so each one still exercises what it names.
+create function pg_temp.xs(n int, col text default 'cB', amount numeric default 100) returns void language plpgsql as $$
+declare bid uuid := gen_random_uuid(); sid uuid := gen_random_uuid(); pid uuid := gen_random_uuid(); iid uuid := gen_random_uuid(); p text := case when col = 'cA' then 'a' else 'x' end;
+begin
+  insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values(bid,pg_temp.id('c'),'simple','printed',1,300,'available');
+  insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values(pg_temp.id('c'),bid,case when col = 'cA' then 800 else 900 end+n,'base');
+  insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(sid,pg_temp.id('c'),bid,pg_temp.id(case when col = 'cA' then 'bA' else 'bB' end),pg_temp.id(col),'installments',amount,'b2100000-0000-0000-0000-000000000001');
+  insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pid,sid,1,amount);
+  insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(iid,pid,1,'2026-01-01',amount);
+  insert into ids values(p||'s'||n,sid),(p||'j'||n,iid);
+end $$;
+select pg_temp.xs(n) from generate_series(1,8) n;
+select pg_temp.xs(n,'cA') from generate_series(1,8) n;
 
 -- Permissions.
 select pg_temp.act(4); set local role authenticated;
@@ -104,21 +118,21 @@ select ok(not has_function_privilege('authenticated','public.movement_claim_conf
 -- Ambiguity: two candidates in the window.
 insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision) values('manual','san210-amb1','transfer',77,now(),'instant'),('manual','san210-amb2','transfer',77,now()-interval '2 hours','instant');
 select pg_temp.act(3); set local role authenticated;
-select is(public.movement_claim_submit(pg_temp.id('sB'),pg_temp.items('j1:77'),null,77,now(),'claim-amb')->>'status','open','several candidates keep the claim open');
+select is(public.movement_claim_submit(pg_temp.id('xs1'),pg_temp.items('xj1:77'),null,77,now(),'claim-amb')->>'status','open','several candidates keep the claim open');
 reset role;
 select is((select ambiguous from public.movement_claims where request_id='claim-amb'),true,'claim marked ambiguous');
 -- Outside the window nothing matches.
 insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision) values('manual','san210-far','transfer',88,now()-interval '3 days','instant');
 select pg_temp.act(3); set local role authenticated;
-select is(public.movement_claim_submit(pg_temp.id('sB'),pg_temp.items('j1:88'),null,88,now(),'claim-far')->>'status','open','outside the window stays open');
+select is(public.movement_claim_submit(pg_temp.id('xs2'),pg_temp.items('xj2:88'),null,88,now(),'claim-far')->>'status','open','outside the window stays open');
 reset role;
 
 -- Two claims for the same movement (5.9).
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values('a2100000-0000-0000-0000-0000000000c1','manual','san210-opc','transfer',50,now(),'instant','OPC','BOMBEROS');
 select pg_temp.act(2); set local role authenticated;
-select is(public.movement_claim_submit(pg_temp.id('sA'),pg_temp.items('i6:50'),'OPC',null,null,'claim-c-a')->>'status','matched','first claim matches');
+select is(public.movement_claim_submit(pg_temp.id('as1'),pg_temp.items('aj1:50'),'OPC',null,null,'claim-c-a')->>'status','matched','first claim matches');
 select pg_temp.act(3);
-select is(public.movement_claim_submit(pg_temp.id('sC'),pg_temp.items('k1:50'),'OPC',null,null,'claim-c-b')->>'status','in_review','second claim puts both in review');
+select is(public.movement_claim_submit(pg_temp.id('xs3'),pg_temp.items('xj3:50'),'OPC',null,null,'claim-c-b')->>'status','in_review','second claim puts both in review');
 reset role;
 select is((select count(*) from public.movement_claims where movement_id='a2100000-0000-0000-0000-0000000000c1' and status='conflict'),2::bigint,'both claims in conflict');
 select is((select needs_review from public.received_movements where id='a2100000-0000-0000-0000-0000000000c1'),true,'movement needs_review');
@@ -155,9 +169,9 @@ reset role;
 -- Resolve with no chosen claim: allocate by hand afterwards.
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values('a2100000-0000-0000-0000-0000000000c2','manual','san210-opd','transfer',100,now(),'instant','OPD','BOMBEROS');
 select pg_temp.act(2); set local role authenticated;
-select public.movement_claim_submit(pg_temp.id('sA'),pg_temp.items('i1:50'),'OPD',null,null,'claim-d-a');
+select public.movement_claim_submit(pg_temp.id('as2'),pg_temp.items('aj2:50'),'OPD',null,null,'claim-d-a');
 select pg_temp.act(3);
-select public.movement_claim_submit(pg_temp.id('sB'),pg_temp.items('j1:100'),'OPD',null,null,'claim-d-b');
+select public.movement_claim_submit(pg_temp.id('xs4'),pg_temp.items('xj4:100'),'OPD',null,null,'claim-d-b');
 select pg_temp.act(1);
 select lives_ok($$select public.movement_claim_resolve('a2100000-0000-0000-0000-0000000000c2',null,'ninguno vale','res-2')$$,'resolve with no chosen claim');
 reset role;
@@ -185,8 +199,8 @@ select throws_ok($$delete from public.movement_claims where request_id='claim-we
 
 -- H1: the REAL ingest path links the event before matching, so the payer signal is seen.
 select pg_temp.act(2); set local role authenticated;
-select is(public.movement_claim_submit(pg_temp.id('sA'),pg_temp.items('i5:45'),null,45,now(),'claim-h1')->>'status','open','weak claim waits for its movement');
-select is(public.movement_claim_submit(pg_temp.id('sA'),pg_temp.items('i6:46'),null,46,now(),'claim-h1b')->>'status','open','second weak claim waits');
+select is(public.movement_claim_submit(pg_temp.id('as3'),pg_temp.items('aj3:45'),null,45,now(),'claim-h1')->>'status','open','weak claim waits for its movement');
+select is(public.movement_claim_submit(pg_temp.id('as4'),pg_temp.items('aj4:46'),null,46,now(),'claim-h1b')->>'status','open','second weak claim waits');
 reset role;
 select lives_ok($$select public.movement_ingest('manual','san210-h1',45,'ARS',now(),'instant','in',null,null,null,null,'{"payer_cuil":"20-12345678-9"}'::jsonb,'{}'::jsonb,'unverified','transfer',null,null,'ingest-h1')$$,'ingest with the payer CUIL of another collectors buyer');
 select is((select needs_review from public.received_movements where source_ref='san210-h1'),true,'real ingest: weak match sets needs_review');
@@ -213,7 +227,7 @@ insert into public.received_movements(id,source,source_ref,method,gross_amount,p
 select pg_temp.act(2); set local role authenticated;
 select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d1:50'),'OPM1',null,null,'claim-m1-a');
 select pg_temp.act(3);
-select public.movement_claim_submit(pg_temp.id('sC'),pg_temp.items('k1:50'),'OPM1',null,null,'claim-m1-b');
+select public.movement_claim_submit(pg_temp.id('xs5'),pg_temp.items('xj5:50'),'OPM1',null,null,'claim-m1-b');
 select pg_temp.act(1);
 select lives_ok($$select public.movement_claim_resolve('a2100000-0000-0000-0000-0000000000e1',pg_temp.cl('claim-m1-a'),'ok','res-m1')$$,'resolve with an unrelated review');
 reset role;
@@ -225,7 +239,7 @@ insert into public.movement_allocations(movement_id,kind,amount,status,method,re
 select pg_temp.act(2); set local role authenticated;
 select is(public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d2:50'),'OPM2',null,null,'claim-m2-a')->>'status','matched','claim on a settled movement matches');
 select pg_temp.act(3);
-select is(public.movement_claim_submit(pg_temp.id('sB'),pg_temp.items('j1:50'),'OPM2',null,null,'claim-m2-b')->>'status','matched','second claim does not conflict');
+select is(public.movement_claim_submit(pg_temp.id('xs6'),pg_temp.items('xj6:50'),'OPM2',null,null,'claim-m2-b')->>'status','matched','second claim does not conflict');
 reset role;
 select is((select needs_review from public.received_movements where id='a2100000-0000-0000-0000-0000000000e2'),false,'settled movement is not flagged');
 select is((select match_note from public.movement_claims where request_id='claim-m2-a'),'no_allocation','note no_allocation');
@@ -266,7 +280,7 @@ select is((select needs_review::text||'/'||review_reason from public.received_mo
 
 -- L5: a second claim of the same collector on the same movement is visible, not silent.
 select pg_temp.act(2); set local role authenticated;
-select is(public.movement_claim_submit(pg_temp.id('sA'),pg_temp.items('i5:50','i6:10'),null,60,now(),'claim-l5')->>'status','open','second claim of the same collector stays open');
+select is(public.movement_claim_submit(pg_temp.id('as7'),pg_temp.items('aj7:60'),null,60,now(),'claim-l5')->>'status','open','second claim of the same collector stays open');
 reset role;
 select is((select ambiguous from public.movement_claims where request_id='claim-l5'),true,'and is marked ambiguous');
 
@@ -275,7 +289,7 @@ insert into public.received_movements(id,source,source_ref,method,gross_amount,p
 select pg_temp.act(2); set local role authenticated;
 select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d6:50'),'OPR',null,null,'claim-r-a');
 select pg_temp.act(3);
-select public.movement_claim_submit(pg_temp.id('sC'),pg_temp.items('k1:50'),'OPR',null,null,'claim-r-b');
+select public.movement_claim_submit(pg_temp.id('xs7'),pg_temp.items('xj7:50'),'OPR',null,null,'claim-r-b');
 reset role;
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values('a2100000-0000-0000-0000-0000000000f2','manual','san210-opr2','transfer',50,now(),'instant');
 insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values('a2100000-0000-0000-0000-0000000000f2','installment',pg_temp.id('sD'),pg_temp.id('d6'),pg_temp.id('pD'),50,'proposed','manual');
@@ -287,9 +301,9 @@ select is((select status from public.movement_claims where request_id='claim-r-a
 -- Review 1: a source discrepancy survives resolving a claim conflict.
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values('a2100000-0000-0000-0000-0000000000f3','manual','san210-ds','transfer',50,now(),'instant','OPDS','BOMBEROS');
 select pg_temp.act(2); set local role authenticated;
-select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d2:50'),'OPDS',null,null,'claim-ds-a');
+select public.movement_claim_submit(pg_temp.id('as5'),pg_temp.items('aj5:50'),'OPDS',null,null,'claim-ds-a');
 select pg_temp.act(3);
-select public.movement_claim_submit(pg_temp.id('sC'),pg_temp.items('k1:50'),'OPDS',null,null,'claim-ds-b');
+select public.movement_claim_submit(pg_temp.id('xs8'),pg_temp.items('xj8:50'),'OPDS',null,null,'claim-ds-b');
 reset role;
 select is((select review_reason from public.received_movements where id='a2100000-0000-0000-0000-0000000000f3'),'Two claims for the same movement','claim conflict reason set');
 select lives_ok($$select public.movement_ingest('email','san210-ds-2',51,'ARS',now(),'instant','in','OPDS','BOMBEROS',null,null,'{}'::jsonb,'{}'::jsonb,'authenticated','transfer',null,null,'ingest-ds-2')$$,'discrepant corroboration arrives');
@@ -305,7 +319,7 @@ select is((select needs_review::text||'/'||review_discrepancy::text from public.
 
 -- Review 2: late payer data re-evaluates a pending weak proposal (through the real ingest).
 select pg_temp.act(2); set local role authenticated;
-select is(public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d3:47'),null,47,now(),'claim-reev')->>'status','open','weak claim waits');
+select is(public.movement_claim_submit(pg_temp.id('as6'),pg_temp.items('aj6:47'),null,47,now(),'claim-reev')->>'status','open','weak claim waits');
 reset role;
 select public.movement_ingest('manual','san210-reev-1',47,'ARS',now(),'instant','in','REEV1','BOMBEROS',null,null,'{}'::jsonb,'{}'::jsonb,'unverified','transfer',null,null,'ingest-reev-1');
 select is((select a.method from public.movement_allocations a join public.received_movements m on m.id=a.movement_id where m.operation_number='REEV1' and a.status='proposed'),'collector_claim_window','weak proposal made without payer data');

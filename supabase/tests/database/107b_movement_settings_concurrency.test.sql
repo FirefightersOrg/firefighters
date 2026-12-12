@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(18);
 -- SAN-217: movement_claim_submit serialises on the per-sale reservation lock, replays under it, and takes its row locks
 -- in the order of movement_confirm (movement -> campaign share -> bond -> sale -> installments), so it never deadlocks.
 reset role;
@@ -79,7 +79,7 @@ begin
  perform pg_temp.rx('c217_setup','begin');
  perform pg_temp.rf('c217_setup',format($q$select '1' from public.bonds where id=%L for update$q$,pg_temp.rv('bond')));
  perform pg_temp.rf('c217_setup',format($q$select '1' from public.sales where id=%L for update$q$,pg_temp.rv('sale')));
- perform extensions.dblink_send_query('c217_b',pg_temp.claim('sale','n3',200,'RACE217LO','race217-lo'));
+ perform extensions.dblink_send_query('c217_b',pg_temp.claim('sale','n3',100,'RACE217LO','race217-lo'));
  return next ok(pg_temp.rwait(pg_temp.rv('pid_b')::int),'lock order: the claim waits for bond and sale before any installment');
  return next is(pg_temp.rf('c217_setup',format($q$select '1' from public.installments where id=%L for update$q$,pg_temp.rv('n3'))),'1','lock order: the confirm side takes the installment, no deadlock');
  perform pg_temp.rx('c217_setup','commit');
@@ -96,13 +96,13 @@ begin
  perform pg_temp.rx('c217_c','begin');
  perform pg_temp.rf('c217_c',format($q$select public.movement_confirm(%L,'race217-confirm-1')->>'status'$q$,pg_temp.rv('m2')));
  -- the portal transfer notice (portal_transfer_claim_submit -> movement_claim_submit) is the claim side here
- perform extensions.dblink_send_query('c217_b',pg_temp.notice('sale','n5',200,'RACE217D1','race217-d1'));
+ perform extensions.dblink_send_query('c217_b',pg_temp.notice('sale','n5',100,'RACE217D1','race217-d1'));
  return next ok(pg_temp.rwait(pg_temp.rv('pid_b')::int),'confirm first: the transfer notice waits for the confirm');
  perform pg_temp.rx('c217_c','commit');
  return next is(pg_temp.rr('c217_b'),'open','confirm first: the transfer notice completes');
  -- claim first (uncommitted), confirm of another movement arrives
  perform pg_temp.rx('c217_a','begin');
- perform pg_temp.rf('c217_a',pg_temp.claim('sale','n6',200,'RACE217D2','race217-d2'));
+ perform pg_temp.rf('c217_a',pg_temp.claim('sale','n6',100,'RACE217D2','race217-d2'));
  perform extensions.dblink_send_query('c217_c',format($q$select public.movement_confirm(%L,'race217-confirm-2')->>'status'$q$,pg_temp.rv('m3')));
  return next ok(pg_temp.rwait(pg_temp.rv('pid_c')::int),'claim first: the confirm waits for the claim');
  perform pg_temp.rx('c217_a','commit');
@@ -111,6 +111,24 @@ begin
  return next is(pg_temp.rf('c217_setup',format($q$select count(*)::text from public.payments where sale_id=%L and status='confirmed'$q$,pg_temp.rv('sale'))),'2','both confirms and both claims end consistent');
 end$$;
 select * from pg_temp.run4();
+
+
+-- 5. FOR KEY SHARE on the bond: a settlement_close-like session holds the installment and then updates the bond (a no-key update).
+-- The claim waits for the installment holding only KEY SHARE on the bond, so the update never waits for it: no 40P01.
+create function pg_temp.run5() returns setof text language plpgsql as $$
+declare s text;
+begin
+ perform pg_temp.rx('c217_setup','begin');
+ perform pg_temp.rf('c217_setup',format($q$select '1' from public.installments where id=%L for update$q$,pg_temp.rv('n3')));
+ perform extensions.dblink_send_query('c217_b',pg_temp.claim('sale','n3',100,'RACE217CL','race217-cl'));
+ return next ok(pg_temp.rwait(pg_temp.rv('pid_b')::int),'close race: the claim waits for the installment held by the close');
+ perform pg_temp.rx('c217_setup',format($q$update public.bonds set financial_status_snapshot = financial_status_snapshot where id=%L$q$,pg_temp.rv('bond')));
+ perform pg_temp.rx('c217_setup','commit');
+ s:=pg_temp.rr('c217_b');
+ return next is(s,'open','close race: the close updates the bond while the claim holds KEY SHARE, and the claim completes (no 40P01)');
+ return next is(pg_temp.rf('c217_setup',$q$select count(*)::text from public.movement_claims where request_id in ('race217-lo','race217-cl')$q$),'2','close race: both claims of the installment exist (2 x 100 of 200)');
+end$$;
+select * from pg_temp.run5();
 
 select pg_temp.rx('c217_setup',format($q$
  begin;
