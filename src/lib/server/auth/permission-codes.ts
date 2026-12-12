@@ -44,6 +44,7 @@ export const PERMISSIONS = [
 	'movement.claim_own',
 	'movement.view_own',
 	'movement.override_eligibility_date',
+	'movement.override_eligibility_date_closed',
 	'movement.settings',
 	'payer.view',
 	'payer.manage',

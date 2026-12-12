@@ -411,7 +411,7 @@ export async function seedDemo(): Promise<void> {
 	}
 	console.log('Settlements closed and opened');
 
-	// Portal: the linked collector sends two payments; one stays unprocessed, one is attached to the
+	// Portal: the linked collector declares two cash movements; one stays unprocessed, one is confirmed and attached to the
 	// open settlement. Skipped (with a note) if the collector has nothing left to collect.
 	const collectorClient = await signIn(
 		config.supabaseUrl,
@@ -440,12 +440,17 @@ export async function seedDemo(): Promise<void> {
 		);
 	}
 	const openSettlement = settlementIds.get(collectorIds[0])?.[2];
-	if (submitted[1] && openSettlement)
-		await call(admin, 'settlement_attach_collector_payment', {
+	if (submitted[1] && openSettlement) {
+		const confirmed = await call<{ payment_ids: string[] }>(admin, 'movement_confirm', {
+			p_movement_id: submitted[1],
+			p_request_id: requestId('portal-confirm')
+		});
+		await call(admin, 'settlement_attach_confirmed_payments', {
 			p_settlement_id: openSettlement,
-			p_payment_id: submitted[1],
+			p_payment_ids: confirmed.payment_ids,
 			p_request_id: requestId('attach')
 		});
+	}
 
 	// A manual ledger adjustment, a returned bond and a lost one.
 	await call(admin, 'collector_ledger_adjust', {

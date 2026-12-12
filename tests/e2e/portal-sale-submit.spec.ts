@@ -178,7 +178,9 @@ test.describe.serial('SAN-177 portal sales', () => {
 		await expect(p.getByLabel('Nombre', { exact: true })).toHaveValue('Comprador desde portal');
 		await p.getByRole('button', { name: 'Continuar con comprador nuevo', exact: true }).click();
 		await expect(p).toHaveURL(/\/ventas\/[0-9a-f-]{36}$/);
-		await expect(p.getByText('Pendiente de confirmación', { exact: true })).toBeVisible();
+		await expect(
+			p.locator('span[data-tone="warning"]').filter({ hasText: 'Pendiente de confirmación' })
+		).toBeVisible();
 		const sale = p.url().split('/').pop()!;
 		const staff = await staffContext.newPage();
 		await open(staff, `/campaigns/${campaign}`);

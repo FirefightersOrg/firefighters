@@ -40,7 +40,7 @@ export interface PortalSaleSummary {
 	totalAmount: string;
 	/** Applied by confirmed payments. */
 	paidAmount: string;
-	/** Applied by payments still pending in a settlement. */
+	/** Reserved by unconfirmed payments, proposed allocations and open claims. */
 	pendingAmount: string;
 	balance: string;
 	overdueCount: number;
@@ -429,7 +429,7 @@ export async function listMySaleSubmissions(
 	};
 }
 
-/** Balance of each installment already reserved by unconfirmed drafts: `installment id -> amount`. */
+/** Unconfirmed own reservations (drafts, proposals and open claims), excluding settlement payments: `installment id -> amount`. */
 export async function listMySaleReserved(
 	supabase: SupabaseClient,
 	saleId: string

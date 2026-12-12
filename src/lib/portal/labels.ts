@@ -7,11 +7,9 @@ export function bondLabel(numbers: readonly number[], digits: number): string {
 
 export type SubmissionTone = 'info' | 'warning' | 'success' | 'danger';
 
-/**
- * What the collector sees for a collection, from the payment status (single map). A draft was sent and nobody
- * touched it ("Enviado"); once the operator includes it in an open settlement it is "En rendición"; the money
- * only counts after the settlement closes ("Confirmado"). Each state has its own word, so color is never the
- * only signal. `adjusted` is a confirmed payment that was corrected afterwards.
+/** Normalized movement/payment states keep the collector's existing labels.
+ * Confirmed cash counts before settlement; attaching it displays En rendición until close.
+ * Color is never the only signal. Adjusted payments retain their confirmation history.
  */
 export const SUBMISSION_STATUS: Record<string, { label: string; tone: SubmissionTone }> = {
 	draft: { label: 'Enviado', tone: 'info' },

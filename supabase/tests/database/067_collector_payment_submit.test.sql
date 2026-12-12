@@ -1,4 +1,4 @@
--- SAN-147: the collector registers a collection (draft); the operator includes it in a settlement or rejects it.
+-- SAN-147 / SAN-209: cash declarations are movements, confirmed before settlement or rejected.
 begin;
 set local timezone = 'America/Argentina/Buenos_Aires';
 select plan(54);
@@ -71,9 +71,9 @@ select pg_temp.act(1);
 set local role authenticated;
 select lives_ok($$ insert into ids(k, id) values ('s1', public.portal_payment_submit(pg_temp.id('sale_a'), 60, 'cash', pg_temp.app('i_a1', 60), null, 'req-147-1')) $$, 'A submits 60 in cash');
 reset role;
-select is((select array[status, submitted_by_collector::text, (settlement_id is null)::text, collector_id::text, payment_date::text]
-  from public.payments where id = (select id from ids where k = 's1')),
-  array['draft', 'true', 'true', pg_temp.id('ca')::text, pg_temp.today()::text], 'draft, no settlement, own collector, default date is Buenos Aires today');
+select is((select array[status, method, custody, collector_id::text, (paid_at at time zone 'America/Argentina/Buenos_Aires')::date::text]
+  from public.received_movements where id = (select id from ids where k = 's1')),
+  array['identified', 'cash', 'collector', pg_temp.id('ca')::text, pg_temp.today()::text], 'identified cash in collector custody, default date is Buenos Aires today');
 select is((select array[(select status from public.installments where id = pg_temp.id('i_a1')),
   (select count(*)::text from public.collector_ledger_entries), (select financial_status_snapshot from public.bonds where id = pg_temp.id('bond_a'))]),
   array['pending', '0', (select financial_status_snapshot from public.bonds where id = pg_temp.id('bond_a'))],
@@ -94,7 +94,7 @@ select lives_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10,
 select is((select note from public.portal_my_sale_submissions(pg_temp.id('sale_a')) where amount = 10), 'Entregado en mano', 'the note is trimmed and returned');
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 40, 'transfer', pg_temp.app('i_a1', 40)) $$,
   '23514', 'payment applications exceed installment amount', 'other drafts reserve the installment balance (60 + 10 + 40 > 100)');
-select lives_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 30, 'transfer', pg_temp.app('i_a1', 30)) $$,
+select lives_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 30, 'cash', pg_temp.app('i_a1', 30)) $$,
   'the exact remaining balance is accepted');
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 0, 'cash', pg_temp.app('i_a2', 1)) $$, '22023', null, 'zero amount');
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'check', pg_temp.app('i_a2', 10)) $$, '22023', null, 'method outside cash/transfer');
@@ -136,37 +136,43 @@ set local role anon;
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'cash', pg_temp.app('i_a1', 10)) $$, '42501', null, 'anon is denied');
 reset role;
 
+create function pg_temp.confirm_cash(m uuid) returns uuid language plpgsql security definer as $$
+begin
+  perform public.movement_confirm(m,'067-confirm-'||m::text);
+  return (select id from public.payments where received_movement_id=m and status='confirmed');
+end $$;
+grant execute on function pg_temp.confirm_cash(uuid) to authenticated;
 -- 4. Operator: include, reject, close -------------------------------------------------------------------------
 select pg_temp.act(3);
 set local role authenticated;
 select lives_ok($$ insert into ids(k, id) values ('sa', public.settlement_open(pg_temp.id('camp'), pg_temp.id('ca'))) $$, 'operator opens a settlement for A');
 select lives_ok($$ insert into ids(k, id) values ('sb', public.settlement_open(pg_temp.id('camp'), pg_temp.id('cb'))) $$, 'operator opens a settlement for B');
 select is((select total_amount from public.settlement_totals((select id from ids where k = 'sa'))), 0::numeric, 'drafts do not count in the settlement totals');
-select throws_ok($$ select public.settlement_attach_collector_payment((select id from ids where k = 'sb'), (select id from ids where k = 's1')) $$,
+select throws_ok($$ select public.settlement_attach_confirmed_payments((select id from ids where k = 'sb'), array[pg_temp.confirm_cash(pg_temp.id('s1'))], '067-foreign') $$,
   '22023', null, 'a draft cannot enter the settlement of another collector');
-select throws_ok($$ select public.settlement_reject_collector_payment((select id from ids where k = 's1'), '  ') $$, '22023', null, 'rejection needs a reason');
-select lives_ok($$ select public.settlement_attach_collector_payment((select id from ids where k = 'sa'), (select id from ids where k = 's1'), 'req-att') $$,
+select throws_ok($$ select public.movement_dispose(pg_temp.id('s1'),'not_applicable',null,'  ',null,'067-empty') $$, '22023', null, 'rejection needs a reason');
+select lives_ok($$ select public.settlement_attach_confirmed_payments(pg_temp.id('sa'),array[pg_temp.confirm_cash(pg_temp.id('s1'))],'req-att') $$,
   'operator includes the 60 draft');
 select is((select total_amount from public.settlement_totals((select id from ids where k = 'sa'))), 60::numeric, 'only the included payment counts');
-select throws_ok($$ select public.settlement_attach_collector_payment((select id from ids where k = 'sa'), (select id from ids where k = 's1')) $$,
+select throws_ok($$ select public.settlement_attach_collector_payment(pg_temp.id('sa'),(select id from public.payments where received_movement_id=pg_temp.id('s1'))) $$,
   '55000', null, 'an already included payment cannot be included again');
 reset role;
-insert into ids(k, id) select 'd10', id from public.payments where amount = 10 and submitted_by_collector;
-insert into ids(k, id) select 'd30', id from public.payments where amount = 30 and submitted_by_collector;
+insert into ids(k, id) select 'd10', id from public.received_movements where gross_amount=10 and campaign_id=pg_temp.id('camp');
+insert into ids(k, id) select 'd30', id from public.received_movements where gross_amount=30 and campaign_id=pg_temp.id('camp');
 insert into public.payments(id, campaign_id, sale_id, collector_id, buyer_id, amount, payment_method, status, created_by)
 values (pg_temp.id('p_op'), pg_temp.id('camp'), pg_temp.id('sale_a'), pg_temp.id('ca'), pg_temp.id('buyer'), 5, 'cash', 'draft', 'b6700000-0000-0000-0000-000000000003');
 
 select pg_temp.act(3);
 set local role authenticated;
-select lives_ok($$ select public.settlement_reject_collector_payment((select id from ids where k = 'd10'), ' Monto no recibido ', 'req-rej') $$, 'operator rejects a draft with a reason');
-select throws_ok($$ select public.settlement_attach_collector_payment((select id from ids where k = 'sa'), (select id from ids where k = 'd10')) $$,
-  '55000', null, 'a rejected payment cannot be included');
+select lives_ok($$ select public.movement_dispose(pg_temp.id('d10'),'not_applicable',null,' Monto no recibido ',null,'req-rej') $$, 'operator rejects a draft with a reason');
+select throws_ok($$ select public.movement_confirm(pg_temp.id('d10'),'067-rejected-confirm') $$,
+  '22023', null, 'a rejected movement cannot be confirmed');
 select throws_ok($$ select public.settlement_reject_collector_payment(pg_temp.id('p_op'), 'no') $$, '55000', null, 'only collector submissions can be rejected here');
 select throws_ok($$ select public.settlement_attach_collector_payment((select id from ids where k = 'sa'), pg_temp.id('p_op')) $$, '55000', null, 'only collector submissions can be included here');
 reset role;
-select is((select array[status, annulment_reason] from public.payments where id = (select id from ids where k = 'd10')),
-  array['annulled', 'Monto no recibido'], 'rejected draft is annulled with its reason');
-select is((select count(*)::int from public.audit_log where (action, request_id) in (('payment.collector_attach', 'req-att'), ('payment.collector_reject', 'req-rej'))
+select is((select array[m.status,a.reason] from public.received_movements m join public.movement_allocations a on a.movement_id=m.id and a.kind='not_applicable' where m.id=pg_temp.id('d10')),
+  array['not_applicable', 'Monto no recibido'], 'rejected draft is annulled with its reason');
+select is((select count(*)::int from public.audit_log where (action, request_id) in (('settlement.attach', 'req-att'), ('movement.not_applicable', 'req-rej'))
   and actor_user_id = 'b6700000-0000-0000-0000-000000000003'), 2, 'include and reject are audited with actor and request id');
 
 select pg_temp.act(1);
@@ -178,8 +184,8 @@ select is((select submitted_amount from public.portal_my_sale_reserved(pg_temp.i
 reset role;
 
 -- Guards (as the table owner: triggers still fire).
-select throws_ok($$ update public.payments set status = 'confirmed' where id = (select id from ids where k = 'd30') $$, '23514', null, 'draft cannot jump to confirmed');
-select throws_ok($$ update public.payments set submitted_by_collector = false where id = (select id from ids where k = 'd30') $$, '23001', null, 'origin flag is immutable');
+select throws_ok($$ update public.received_movements set status='confirmed' where id=pg_temp.id('d30') $$, '23001', null, 'movement cannot jump to confirmed');
+select throws_ok($$ update public.received_movements set registered_at=now()-interval '1 day' where id=pg_temp.id('d30') $$, '23001', null, 'origin flag is immutable');
 select throws_ok($$ insert into public.payments(campaign_id, sale_id, collector_id, buyer_id, amount, payment_method, status, created_by, submitted_by_collector)
   values (pg_temp.id('camp'), pg_temp.id('sale_a'), pg_temp.id('ca'), pg_temp.id('buyer'), 1, 'cash', 'confirmed', 'b6700000-0000-0000-0000-000000000003', true) $$,
   '23514', null, 'a collector submission cannot start confirmed');
@@ -190,10 +196,10 @@ select throws_ok($$ update public.payments set status = 'annulled', annulled_by 
 -- Close: only included payments are confirmed.
 select pg_temp.act(3);
 set local role authenticated;
-select lives_ok($$ select public.settlement_attach_collector_payment((select id from ids where k = 'sa'), (select id from ids where k = 'd30')) $$, 'include the 30 draft');
+select lives_ok($$ select public.settlement_attach_confirmed_payments(pg_temp.id('sa'),array[pg_temp.confirm_cash(pg_temp.id('d30'))],'067-attach30') $$, 'include the 30 draft');
 select lives_ok($$ select public.settlement_close((select id from ids where k = 'sa')) $$, 'operator closes the settlement');
 reset role;
-select is((select array_agg(status order by amount) from public.payments where submitted_by_collector), array['annulled', 'confirmed', 'confirmed'],
+select is((select array_agg(status order by amount) from public.payments where received_movement_id in (pg_temp.id('s1'),pg_temp.id('d30'))), array['confirmed', 'confirmed'],
   'close confirmed exactly the included payments');
 select is((select status from public.payments where id = pg_temp.id('p_op')), 'draft', 'payments outside the settlement stay untouched');
 select is((select (select sum(amount_applied) from public.payment_installments pi join public.payments p on p.id = pi.payment_id

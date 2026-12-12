@@ -157,28 +157,33 @@ describe('SAN-177 real RPC flows', () => {
 		expect(audit.error).toBeNull();
 		expect(audit.data).toHaveLength(1);
 	});
-	it('initial collection attaches, confirms sale, and closes with payment and ledger confirmed', async () => {
+	it('initial cash is confirmed before attachment and close records the ledger', async () => {
 		const f = await fixture();
 		const sale = await submit(f, true);
-		const { data: payment, error } = await admin
-			.from('payments')
-			.select('*')
+		const allocation = await admin
+			.from('movement_allocations')
+			.select('movement_id')
 			.eq('sale_id', sale)
 			.single();
-		expect(error).toBeNull();
-		expect(payment.status).toBe('draft');
+		expect(allocation.error).toBeNull();
+		const result = await rpc<{ payment_ids: string[] }>(admin, 'movement_confirm', {
+			p_movement_id: allocation.data!.movement_id,
+			p_request_id: req('confirm-initial')
+		});
+		const payment = await row(admin, 'payments', result.payment_ids[0]);
+		expect(payment.status).toBe('confirmed');
 		const settlement = await rpc(admin, 'settlement_open', {
 			p_campaign_id: f.campaign,
 			p_collector_id: ca,
 			p_request_id: req('open')
 		});
-		await rpc(admin, 'settlement_attach_collector_payment', {
+		await rpc(admin, 'settlement_attach_confirmed_payments', {
 			p_settlement_id: settlement,
-			p_payment_id: payment.id,
+			p_payment_ids: [payment.id],
 			p_request_id: req('attach')
 		});
 		expect((await row(admin, 'sales', sale)).status).toBe('active');
-		expect((await row(admin, 'payments', payment.id)).status).toBe('pending_in_settlement');
+		expect((await row(admin, 'payments', payment.id)).status).toBe('confirmed');
 		await rpc(admin, 'settlement_close', {
 			p_settlement_id: settlement,
 			p_request_id: req('close')
@@ -193,7 +198,7 @@ describe('SAN-177 real RPC flows', () => {
 		expect(ledger.error).toBeNull();
 		expect(ledger.data!.length).toBeGreaterThan(0);
 	});
-	it('reject rejects drafts, preserves the reason and allows another submission on the freed bond', async () => {
+	it('reject rejects cash movements, preserves the reason and allows another submission on the freed bond', async () => {
 		const f = await fixture();
 		const sale = await submit(f, true);
 		await reviewPortalSale(
@@ -202,15 +207,10 @@ describe('SAN-177 real RPC flows', () => {
 			{ permissions, requestId: req('reject') }
 		);
 		expect((await row(admin, 'sales', sale)).status).toBe('rejected');
-		const p = await admin
-			.from('payments')
-			.select('status,annulment_reason')
-			.eq('sale_id', sale)
-			.single();
-		expect(p.data).toMatchObject({
-			status: 'annulled',
-			annulment_reason: 'No se verificó el cobro'
-		});
+		const submissions = await rpc(a, 'portal_my_sale_submissions', { p_sale_id: sale });
+		expect(submissions).toMatchObject([
+			{ status: 'annulled', rejection_reason: 'No se verificó el cobro' }
+		]);
 		expect(await rpc(a, 'portal_sale_review', { p_sale_id: sale })).toEqual([
 			{ status: 'rejected', rejection_reason: 'No se verificó el cobro' }
 		]);
@@ -254,7 +254,7 @@ describe('SAN-177 real RPC flows', () => {
 		expect(deniedBuyer.error?.code).toBe('P0002');
 		expect((await row(admin, 'bonds', bondB)).commercial_status).toBe('delivered_to_collector');
 	});
-	it('duplicates warn without blocking and request retries create exactly one buyer and draft', async () => {
+	it('duplicates warn without blocking and request retries create exactly one buyer and transfer claim', async () => {
 		const f = await fixture();
 		const rid = req('retry');
 		const input = {
@@ -281,7 +281,7 @@ describe('SAN-177 real RPC flows', () => {
 			permissions: ['sale.view_own', 'sale.create_own'],
 			requestId: rid
 		});
-		const payments = await admin.from('payments').select('id').eq('sale_id', again);
+		const payments = await admin.from('movement_claims').select('id').eq('sale_id', again);
 		expect(payments.data).toHaveLength(1);
 		const audit = await admin
 			.from('audit_log')

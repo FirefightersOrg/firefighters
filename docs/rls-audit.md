@@ -142,3 +142,7 @@ Collectors have no direct access (claims go through `movement_claim_submit`, `mo
 SAN-205 adds `movement_create_manual`, executable by authenticated users with `movement.create`, and `movement_ingest`, executable only by `service_role`. Both are SECURITY DEFINER with an empty search path; table write revocations remain in force.
 
 SAN-206 grants `movement_allocate`, `movement_allocation_release`, `movement_dispose` and `movement_review_clear` to `authenticated` only. They are SECURITY DEFINER with an empty search path and check their respective permissions. The balance and deterministic-identification helpers have no API grants. `movement_ingest` retains its service-role-only grant.
+
+### SAN-209 cash RPC scope
+
+`portal_my_cash_in_custody` requires `movement.view_own` and session ownership. `movement_cash_in_custody` and `payment_eligibility_date_changes` require `movement.view`; they return no payer information. The latter resolves only the override actor's display name under SECURITY DEFINER without extending profile/audit SELECT. `payment_override_eligibility_date` requires the existing admin/treasurer permission; `movement_dispose` retains `movement.reject` for cash rejection. All are empty-search-path definer RPCs, explicitly authenticated-only. `portal_installment_claimed`, `portal_installment_pending`, `portal_cash_status`, `movement_cash_custody_rows` and `movement_cash_overdue_days` have no API execute. Financial DML remains revoked from authenticated, anon and service_role.

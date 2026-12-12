@@ -19,10 +19,9 @@
 
 	type Due = (typeof data.due)[number];
 	const cents = (value: string | undefined) => parseMoneyInput(value ?? '0') ?? 0;
-	/** What can still be sent: the balance less what the collector already sent and nobody processed. */
-	const sentCents = (item: Due) =>
-		Math.min(cents(item.balance), cents(data.reserved[item.installmentId]));
-	const availableCents = (item: Due) => Math.max(0, cents(item.balance) - sentCents(item));
+	/** What can still be sent: the SQL balance already subtracts every reservation. */
+	const sentCents = (item: Due) => cents(data.reserved[item.installmentId]);
+	const availableCents = (item: Due) => Math.max(0, cents(item.balance));
 	const pesos = (value: number) => formatMoney(centsToDecimalString(value));
 
 	const groups = $derived(
@@ -132,7 +131,7 @@
 							{/if}
 							{#if cents(item.pendingAmount) > 0}
 								<span class="text-body-sm text-muted">
-									En rendición: {pesos(cents(item.pendingAmount))}
+									Pendiente: {pesos(cents(item.pendingAmount))}
 								</span>
 							{/if}
 							<span class="ml-auto flex flex-wrap gap-2">

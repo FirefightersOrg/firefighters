@@ -76,6 +76,24 @@ describe('collector payments service', () => {
 		expect(rpc).not.toHaveBeenCalled();
 	});
 
+	it('counts collector notes in Unicode code points, matching PostgreSQL', async () => {
+		const { rpc, supabase } = client({ data: PAYMENT });
+		await submitCollectorPayment(
+			supabase,
+			{ ...submit, note: '😀'.repeat(500) },
+			ctx(['payment.create_own'])
+		);
+		expect(rpc).toHaveBeenCalledOnce();
+		await expect(
+			submitCollectorPayment(
+				supabase,
+				{ ...submit, note: '😀'.repeat(501) },
+				ctx(['payment.create_own'])
+			)
+		).rejects.toMatchObject({ kind: 'validation' });
+		expect(rpc).toHaveBeenCalledOnce();
+	});
+
 	it('translates database errors to neutral Spanish', () => {
 		const cases: [{ code: string; message: string }, string, string][] = [
 			[

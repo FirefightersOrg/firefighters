@@ -95,7 +95,7 @@
 	{onClose}
 	action={target.action}
 	title="Cobrar la cuota {target.installmentNumber} del bono {target.bond}"
-	description="{target.buyerName}. El cobro queda enviado y se confirma cuando el operador lo incluye en una rendición y la cierra. Una vez enviado, no se puede editar."
+	description="{target.buyerName}. El cobro queda enviado para revisión y confirmación de administración. Una vez enviado, no se puede editar."
 	confirmLabel={invalid || cents === null
 		? 'Enviar cobro'
 		: `Enviar cobro de ${formatMoney(centsToDecimalString(cents))}`}
