@@ -30,7 +30,7 @@
 	 * «Cobrar»: sends the collection of one installment (SAN-147), from the list of what there is to
 	 * collect or from the sale. It is a sheet with the amount, cash and today already filled in, so the
 	 * usual case is one tap to open it and one to send it. It posts to the sale's own `registrar`
-	 * action. Cash stays «en tu poder» until it is handed in; a transfer is a notice (S1-13) with what
+	 * action. Cash stays «a rendir» until it is handed in; a transfer is a notice (S1-13) with what
 	 * the receipt shows: the operation number, or the time, so the system can find the transfer.
 	 * Nothing can be edited from here once sent.
 	 */
@@ -106,8 +106,8 @@
 	action={target.action}
 	title="Cobrar la cuota {target.installmentNumber} del bono {target.bond}"
 	description={transfer
-		? `${target.buyerName}. Avisás la transferencia con los datos del comprobante; administración la confirma cuando llega. Una vez enviado, no se puede editar.`
-		: `${target.buyerName}. El efectivo queda en tu poder hasta que lo rindas; administración confirma el cobro. Una vez enviado, no se puede editar.`}
+		? `${target.buyerName}. Se avisa la transferencia con los datos del comprobante; administración la confirma cuando llega. Una vez enviado, no se puede editar.`
+		: `${target.buyerName}. El efectivo queda en mi poder hasta rendirlo; administración confirma el cobro. Una vez enviado, no se puede editar.`}
 	confirmLabel={invalid || cents === null
 		? transfer
 			? 'Avisar transferencia'

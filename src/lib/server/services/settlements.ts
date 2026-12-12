@@ -52,6 +52,19 @@ export class SettlementServiceError extends Error {
 	}
 }
 type RpcError = { code?: string; message?: string };
+const ATTACH_MESSAGES: [RegExp, string][] = [
+	[
+		/all cash movement payments must be attached together/,
+		'El efectivo de un mismo cobro se incluye junto, y la lista cambió mientras tanto. Revisarla de nuevo.'
+	],
+	[
+		/payment is not attachable/,
+		'Algún pago ya no se puede incluir: se anuló o entró en otra rendición. Revisar la lista de nuevo.'
+	],
+	[/cash movement collector does not match settlement/, 'Ese efectivo es de otro cobrador.'],
+	[/payment is not attached/, 'Ese pago ya no está en esta rendición.'],
+	[/settlement must be open/, 'La rendición ya no está abierta.']
+];
 export function mapSettlementRpcError(error: RpcError) {
 	if (error.code === '42501')
 		return new SettlementServiceError('permission', 'No hay permiso para esta acción.');
@@ -67,6 +80,13 @@ export function mapSettlementRpcError(error: RpcError) {
 				: 'Hay cobros enviados por el cobrador sin procesar. Inclúyalos o rechácelos antes de cerrar la rendición.'
 		);
 	}
+	// «Incluir todo lo pendiente» and «Sacar de la rendición» (S1-13): the list can change meanwhile.
+	const attach = ATTACH_MESSAGES.find(([pattern]) => pattern.test(error.message ?? ''));
+	if (attach && ['22023', '55000'].includes(error.code ?? ''))
+		return new SettlementServiceError(
+			error.code === '55000' ? 'conflict' : 'validation',
+			attach[1]
+		);
 	if (
 		error.code === '22023' &&
 		/payment date cannot be before the sale date/.test(error.message ?? '')

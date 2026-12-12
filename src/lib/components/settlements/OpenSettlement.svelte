@@ -85,6 +85,7 @@
 	import { onMount } from 'svelte';
 	import { readChoices, saveChoice } from '$lib/client/remember-choices';
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		Alert,
@@ -325,8 +326,10 @@
 			return;
 		}
 		attaching = true;
-		return async ({ update }) => {
+		return async ({ result, update }) => {
 			await update({ reset: false });
+			// The list may have changed meanwhile (a payment included or annulled elsewhere): reload it.
+			if (result.type === 'failure') await invalidateAll();
 			attaching = false;
 			leftOut = {};
 		};

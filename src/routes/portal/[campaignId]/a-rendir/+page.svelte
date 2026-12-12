@@ -32,10 +32,10 @@
 	const overdue = $derived(data.cash.filter((row) => row.overdue));
 	const held = (days: number) =>
 		days <= 0
-			? 'en tu poder desde hoy'
+			? 'en mi poder desde hoy'
 			: days === 1
-				? 'en tu poder desde ayer'
-				: `en tu poder hace ${days} días`;
+				? 'en mi poder desde ayer'
+				: `en mi poder hace ${days} días`;
 	const bondOf = (numbers: number[], digits: number) => bondLabel(numbers, digits);
 	const saleHref = (saleId: string) =>
 		resolve('/portal/[campaignId]/ventas/[saleId]', { campaignId: data.campaign.id, saleId });
@@ -60,13 +60,13 @@
 </script>
 
 {#snippet noCash()}
-	<EmptyState title="No tenés efectivo para rendir">
-		Cuando registres un cobro en efectivo, aparece acá hasta que lo entregues.
+	<EmptyState title="No hay efectivo para rendir">
+		Cada cobro en efectivo aparece acá hasta que se entrega en una rendición.
 	</EmptyState>
 {/snippet}
 
 {#snippet noClaims()}
-	<EmptyState title="No avisaste transferencias en esta campaña">
+	<EmptyState title="No hay transferencias avisadas en esta campaña">
 		Para avisar una, abrir «Cobrar» en la cuota y elegir «Transferencia».
 	</EmptyState>
 {/snippet}
@@ -75,7 +75,7 @@
 
 <PageHeader
 	title="A rendir"
-	description="El efectivo que cobraste y todavía no entregaste, y las transferencias que avisaste."
+	description="El efectivo cobrado que todavía no se entregó, y las transferencias avisadas."
 	breadcrumbs={[{ label: 'Mi portal', href: resolve('/portal') }, { label: 'A rendir' }]}
 />
 
@@ -86,7 +86,7 @@
 		</EmptyState>
 	{:else}
 		<section aria-labelledby="cash-title" data-cash-held>
-			<h2 id="cash-title" class="m-0 text-heading-3 text-text">Efectivo en tu poder</h2>
+			<h2 id="cash-title" class="m-0 text-heading-3 text-text">Efectivo en mi poder</h2>
 			<p
 				class="m-0 mt-2 font-figure text-[40px] leading-[48px] text-text tabular-nums"
 				data-cash-total
@@ -104,14 +104,15 @@
 						tone="warning"
 						title={`${plural(overdue.length, 'cobro pasó', 'cobros pasaron')} el plazo para rendir`}
 					>
-						Entregá ese efectivo en el cuartel lo antes posible. Administración ve el mismo plazo.
+						Hay que entregar ese efectivo en el cuartel lo antes posible. Administración ve el mismo
+						plazo.
 					</Alert>
 				</div>
 			{/if}
 
 			<div class="mt-4">
 				<RowList
-					label="Efectivo en tu poder, del más viejo al más nuevo"
+					label="Efectivo en mi poder, del más viejo al más nuevo"
 					empty={data.cash.length ? undefined : noCash}
 				>
 					{#each data.cash as row (row.id)}

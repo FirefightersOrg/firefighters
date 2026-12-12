@@ -69,9 +69,12 @@ const MESSAGES: [RegExp, string][] = [
 		'Escribir el número de operación o la hora de la transferencia.'
 	],
 	[/transfer time cannot be in the future/, 'La hora de la transferencia no puede ser futura.'],
+	[/invalid operation number/, 'El número de operación tiene que tener letras o números.'],
+	[/invalid installment/, 'Esa cuota ya no admite avisos: está paga o el importe supera su saldo.'],
+	[/invalid claim/, 'Revisar el importe, la fecha y la hora de la transferencia.'],
 	[
 		/active claim for this operation number already exists/,
-		'Ya avisaste una transferencia con ese número de operación.'
+		'Ya hay un aviso activo con ese número de operación.'
 	]
 ];
 

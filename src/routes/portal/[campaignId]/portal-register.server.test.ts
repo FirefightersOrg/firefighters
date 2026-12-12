@@ -146,7 +146,7 @@ describe('portal transfer notice (S1-13)', () => {
 		});
 		const result = await actions.registrar(post(locals, { ...transfer, operationNumber: '1' }));
 		expect(result.status).toBe(409);
-		expect(result.data.message).toBe('Ya avisaste una transferencia con ese número de operación.');
+		expect(result.data.message).toBe('Ya hay un aviso activo con ese número de operación.');
 		expect(result.data.values.operationNumber).toBe('1');
 	});
 });

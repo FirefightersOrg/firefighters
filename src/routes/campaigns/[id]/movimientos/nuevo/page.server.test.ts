@@ -10,6 +10,7 @@ import { actions, load } from './+page.server';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
 const movement = 'a0000000-0000-4000-8000-000000000002';
+const setHeaders = vi.fn();
 function event(
 	permissions: readonly string[] | null = ['campaign.view', 'movement.create'],
 	form: Record<string, string> = { amount: '1500', paidDate: '2026-12-01' }
@@ -26,6 +27,7 @@ function event(
 		},
 		params: { id: campaign },
 		url: new URL(`http://localhost/campaigns/${campaign}/movimientos/nuevo`),
+		setHeaders,
 		request: new Request('http://localhost', { method: 'POST', body })
 	} as never;
 }
@@ -83,6 +85,8 @@ describe('manual movement entry route', () => {
 		expect(await load(event())).toMatchObject({
 			requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/)
 		});
+		// Not kept in the back/forward cache: going back gets a fresh key (review of #239).
+		expect(setHeaders).toHaveBeenCalledWith({ 'cache-control': 'no-store' });
 		await expect(
 			actions.default!(
 				event(undefined, { amount: '1500', paidDate: '2026-12-01', requestKey: key })

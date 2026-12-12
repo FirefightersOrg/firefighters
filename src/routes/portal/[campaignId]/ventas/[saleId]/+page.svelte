@@ -106,7 +106,7 @@
 		</Alert>
 	{:else if data.submitted && !form?.message}
 		<Alert tone="success" title="Cobro enviado">
-			El efectivo queda en tu poder hasta que lo rindas. Administración revisa y confirma el cobro.
+			El efectivo queda en mi poder hasta rendirlo. Administración revisa y confirma el cobro.
 		</Alert>
 	{/if}
 	<!-- One line of totals: what was collected of what, and what is left. -->

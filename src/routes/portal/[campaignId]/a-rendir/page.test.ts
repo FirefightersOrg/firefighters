@@ -204,10 +204,10 @@ describe('«A rendir» page', () => {
 			claims: []
 		});
 		expect(text(html)).toContain('$ 17.500,50');
-		expect(text(html)).toContain('2 cobros. El más viejo está en tu poder hace 11 días.');
+		expect(text(html)).toContain('2 cobros. El más viejo está en mi poder hace 11 días.');
 		expect(text(html)).toContain('Sin confirmar');
 		expect(text(html)).toContain('Confirmado');
-		expect(text(html)).toContain('en tu poder desde ayer');
+		expect(text(html)).toContain('en mi poder desde ayer');
 		expect(html).not.toContain('el plazo para rendir');
 	});
 
@@ -247,8 +247,8 @@ describe('«A rendir» page', () => {
 	it('says what to do when there is nothing', () => {
 		const plain = text(page({ cash: [], claims: [] }));
 		expect(plain).toContain('$ 0,00');
-		expect(plain).toContain('No tenés efectivo para rendir');
-		expect(plain).toContain('No avisaste transferencias en esta campaña');
+		expect(plain).toContain('No hay efectivo para rendir');
+		expect(plain).toContain('No hay transferencias avisadas en esta campaña');
 	});
 
 	it('tells an unlinked user to ask for the link', () => {

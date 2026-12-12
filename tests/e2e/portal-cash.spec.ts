@@ -104,9 +104,7 @@ test.describe.serial('collector cash and transfer notices, settlement inclusion'
 		await open(page, `/portal/${campaign}/ventas/${cashSale}`);
 		await page.getByRole('button', { name: 'Cobrar la cuota 1' }).click();
 		const sheet = page.getByRole('dialog');
-		await expect(
-			sheet.getByText('El efectivo queda en tu poder hasta que lo rindas')
-		).toBeVisible();
+		await expect(sheet.getByText('El efectivo queda en mi poder hasta rendirlo')).toBeVisible();
 		await sheet.getByRole('button', { name: /^Enviar cobro de/ }).click();
 		await expect(page.getByText('Cobro enviado', { exact: true })).toBeVisible();
 		// The form posts natively: let the new page hydrate before following a link.
@@ -117,7 +115,7 @@ test.describe.serial('collector cash and transfer notices, settlement inclusion'
 		const cash = page.locator('[data-cash-held]');
 		await expect(cash.locator('[data-cash-total]')).not.toHaveText('$ 0,00');
 		await expect(cash.getByText('Sin confirmar')).toBeVisible();
-		await expect(cash.locator('[data-row]').getByText('en tu poder desde hoy')).toBeVisible();
+		await expect(cash.locator('[data-row]').getByText('en mi poder desde hoy')).toBeVisible();
 		await page.close();
 	});
 
@@ -195,7 +193,7 @@ test.describe.serial('collector cash and transfer notices, settlement inclusion'
 		const page = await collectorContext.newPage();
 		await open(page, `/portal/${campaign}/a-rendir`);
 		await expect(page.locator('[data-cash-total]')).toHaveText('$ 0,00');
-		await expect(page.getByText('No tenés efectivo para rendir')).toBeVisible();
+		await expect(page.getByText('No hay efectivo para rendir')).toBeVisible();
 		const claims = page.locator('[data-transfer-claims]');
 		await expect(
 			claims.locator('[data-row]').getByText('Confirmada', { exact: true })
