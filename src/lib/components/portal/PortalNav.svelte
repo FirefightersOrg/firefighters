@@ -71,7 +71,8 @@
 					>
 					<!-- The link's name is the full label at every width; the short word is only drawn. -->
 					<span class="max-lg:sr-only">{item.label}</span>
-					<span class="lg:hidden" aria-hidden="true">{item.tabLabel}</span>
+					<span class="text-center leading-tight lg:hidden" aria-hidden="true">{item.tabLabel}</span
+					>
 				</a>
 			</li>
 		{/each}
