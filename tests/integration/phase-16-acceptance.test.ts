@@ -443,7 +443,9 @@ beforeAll(async () => {
 	if (closing.error) throw new Error(closing.error.message);
 	// B has a pending collection of its own so submissions exist on both sides.
 	const own = await register(collectorB, sale.B, fields(installments.B[0], '20'));
-	expect(own).toMatchObject({ redirect: `/portal/${campaignId}/ventas/${sale.B}?enviado=1` });
+	expect(own).toMatchObject({
+		redirect: `/portal/${campaignId}/ventas/${sale.B}?enviado=efectivo`
+	});
 }, 120_000);
 
 describe('1. isolation between two collectors', () => {
@@ -817,7 +819,7 @@ describe('4. a submitted collection goes through the settlement until confirmed'
 	it('A submits: it stays pending and does not touch installments or the ledger', async () => {
 		ledgerBefore = await ledgerCount(idA);
 		const result = await register(collectorA, sale.A, fields(installments.A[0], '100,00'));
-		expect(result).toEqual({ redirect: `/portal/${campaignId}/ventas/${sale.A}?enviado=1` });
+		expect(result).toEqual({ redirect: `/portal/${campaignId}/ventas/${sale.A}?enviado=efectivo` });
 		paymentId = await latestCashId(sale.A, 100);
 		expect(await movementRow(paymentId)).toMatchObject({
 			status: 'identified',

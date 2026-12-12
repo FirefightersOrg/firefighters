@@ -22,10 +22,14 @@ import {
 } from '$lib/server/services/collector-payments';
 import {
 	addPaymentToSettlement,
+	attachablePayments,
+	attachConfirmedPayments,
 	closeSettlement,
+	detachConfirmedPayment,
 	removePaymentFromSettlement,
 	SettlementServiceError
 } from '$lib/server/services/settlements';
+import { formatPaddedNumber } from '$lib/format';
 import {
 	annulPayment,
 	correctPaymentMethod,
@@ -83,6 +87,49 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	]);
 	if (totals.error || payments.error || candidates.error || submitted.error)
 		error(500, { message: 'No se pudo cargar la rendición.' });
+	// «Incluir todo lo pendiente» (S1-13): confirmed payments of this collector and campaign with no settlement.
+	const canAttach =
+		open &&
+		hasPermissionIn(locals.permissions, 'settlement.view') &&
+		hasPermissionIn(locals.permissions, 'settlement.update_open') &&
+		hasPermissionIn(locals.permissions, 'payment.create');
+	let pendingConfirmed: {
+		id: string;
+		saleId: string;
+		bond: string;
+		method: 'cash' | 'transfer';
+		amount: string;
+		date: string;
+		ageDays: number;
+		commission: string;
+		operationNumber: string | null;
+		movementId: string;
+	}[] = [];
+	if (canAttach) {
+		try {
+			const rows = await attachablePayments(locals.supabase, params.settlementId, {
+				requestId: locals.requestId,
+				permissions: locals.permissions ?? null
+			});
+			pendingConfirmed = rows.map((row) => ({
+				id: row.payment_id,
+				saleId: row.sale_id,
+				bond:
+					row.bond_number === null
+						? ''
+						: formatPaddedNumber(row.bond_number, campaign.data!.numberDigits),
+				method: row.method,
+				amount: centsToDecimalString(parseMoneyToCents(String(row.amount)) ?? 0),
+				date: row.payment_date,
+				ageDays: row.age_days,
+				commission: centsToDecimalString(parseMoneyToCents(String(row.estimated_commission)) ?? 0),
+				operationNumber: row.operation_number,
+				movementId: row.received_movement_id
+			}));
+		} catch {
+			error(500, { message: 'No se pudo cargar la rendición.' });
+		}
+	}
 	return {
 		campaign: campaign.data,
 		today: todayInBuenosAires(),
@@ -98,6 +145,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		candidates: candidates.data ?? [],
 		/** Collections the collector registered from the portal, waiting to be included or rejected (SAN-147). */
 		submitted: submitted.data ?? [],
+		/** Confirmed payments with no settlement, offered preselected to «Incluir todo lo pendiente». */
+		pendingConfirmed,
 		reasonMax: PAYMENT_ANNULMENT_REASON_MAX,
 		can: {
 			add:
@@ -105,6 +154,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 				hasPermissionIn(locals.permissions, 'settlement.update_open') &&
 				hasPermissionIn(locals.permissions, 'payment.create'),
 			remove: open && hasPermissionIn(locals.permissions, 'settlement.update_open'),
+			attach: canAttach,
 			reviewSubmitted:
 				open &&
 				hasPermissionIn(locals.permissions, 'settlement.update_open') &&
@@ -225,6 +275,97 @@ export const actions: Actions = {
 			};
 		} catch (e) {
 			return serviceFailure(e, 'rejectSubmitted');
+		}
+	},
+	/** «Incluir todo lo pendiente»: the chosen confirmed payments, in one transaction (S1-13). */
+	attachConfirmed: async ({ request, locals, params, url }) => {
+		if (permissionsUnavailable(locals.permissions))
+			return fail(500, {
+				form: 'attachConfirmed',
+				errors: {},
+				message: 'No se pudieron cargar los permisos.'
+			});
+		requireCampaignViewer(locals, url);
+		if (reviewDenied(locals))
+			return fail(403, {
+				form: 'attachConfirmed',
+				errors: {},
+				message: 'No hay permiso para esta acción.'
+			});
+		const ids = (await request.formData())
+			.getAll('paymentId')
+			.map(String)
+			.filter((id) => id !== '');
+		if (!ids.length)
+			return fail(400, {
+				form: 'attachConfirmed',
+				errors: {},
+				message: 'Marcar al menos un pago para incluir.'
+			});
+		if (!ids.every((id) => uuid.safeParse(id).success) || new Set(ids).size !== ids.length)
+			return fail(400, { form: 'attachConfirmed', errors: {}, message: 'Pago no encontrado.' });
+		const missing = await settlementForPaymentCorrection(locals, params, 'attachConfirmed', {});
+		if (missing) return missing;
+		try {
+			const result = await attachConfirmedPayments(locals.supabase, params.settlementId, ids, {
+				requestId: locals.requestId,
+				permissions: locals.permissions ?? null
+			});
+			const n = result?.payment_ids?.length ?? ids.length;
+			return {
+				form: 'attachConfirmed',
+				success: true,
+				message:
+					n === 1
+						? 'Se incluyó 1 pago en la rendición.'
+						: `Se incluyeron ${n} pagos en la rendición.`,
+				errors: {}
+			};
+		} catch (e) {
+			return serviceFailure(e, 'attachConfirmed');
+		}
+	},
+	/** Takes an attached confirmed payment out of the open settlement: it stays confirmed and unsettled. */
+	detachConfirmed: async ({ request, locals, params, url }) => {
+		if (permissionsUnavailable(locals.permissions))
+			return fail(500, {
+				form: 'detachConfirmed',
+				errors: {},
+				message: 'No se pudieron cargar los permisos.'
+			});
+		requireCampaignViewer(locals, url);
+		if (denied(locals, 'settlement.update_open'))
+			return fail(403, {
+				form: 'detachConfirmed',
+				errors: {},
+				message: 'No hay permiso para esta acción.'
+			});
+		const f = await request.formData();
+		const paymentId = field(f, 'paymentId');
+		const reason = field(f, 'reason');
+		if (!uuid.safeParse(paymentId).success)
+			return fail(400, { form: 'detachConfirmed', errors: {}, message: 'Pago no encontrado.' });
+		if (!reason || [...reason].length > PAYMENT_ANNULMENT_REASON_MAX)
+			return fail(400, {
+				form: 'detachConfirmed',
+				errors: { reason: ['Ingresar un motivo dentro del largo máximo.'] },
+				message: 'Revisar los campos marcados.'
+			});
+		const missing = await settlementForPaymentCorrection(locals, params, 'detachConfirmed', {});
+		if (missing) return missing;
+		try {
+			await detachConfirmedPayment(locals.supabase, params.settlementId, paymentId, reason, {
+				requestId: locals.requestId,
+				permissions: locals.permissions ?? null
+			});
+			return {
+				form: 'detachConfirmed',
+				success: true,
+				message: 'Pago sacado de la rendición. Sigue confirmado y queda sin rendir.',
+				errors: {}
+			};
+		} catch (e) {
+			return serviceFailure(e, 'detachConfirmed');
 		}
 	},
 	add: async ({ request, locals, params, url }) => {

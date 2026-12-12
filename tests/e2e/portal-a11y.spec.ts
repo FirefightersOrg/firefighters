@@ -269,9 +269,10 @@ test.describe.serial('portal del cobrador: a11y and mobile pass', () => {
 		await inPage(desktop, 'light', async (page) => {
 			await open(page, `/portal/${ids.campaignId}/bonos`);
 			const nav = page.getByRole('navigation', { name: /Portal del cobrador/ });
-			// UX plan PR 10: «Por cobrar» first, in the order of the collector's day.
+			// UX plan PR 10: «Por cobrar» first, in the order of the collector's day; «A rendir» (S1-13) next.
 			const names = [
 				'Por cobrar',
+				'A rendir',
 				'Mis bonos',
 				'Mis ventas',
 				'Mis compradores',
@@ -358,9 +359,9 @@ test.describe.serial('portal del cobrador: a11y and mobile pass', () => {
 			}
 			await expect(page).toHaveURL(new RegExp(`/portal/${ids.campaignId}/por-cobrar$`));
 			await expect(page.getByRole('heading', { name: 'Por cobrar', level: 1 })).toBeVisible();
-			// On a phone the five sections are a bar at the bottom, with «Por cobrar» current.
+			// On a phone the six sections are a bar at the bottom, with «Por cobrar» current.
 			const tabs = page.locator('[data-portal-tabs]');
-			await expect(tabs.getByRole('link')).toHaveCount(5);
+			await expect(tabs.getByRole('link')).toHaveCount(6);
 			await expect(tabs.getByRole('link', { name: 'Por cobrar' })).toHaveAttribute(
 				'aria-current',
 				'page'
@@ -400,7 +401,7 @@ test.describe.serial('portal del cobrador: a11y and mobile pass', () => {
 			await sheet.getByRole('button', { name: /^Enviar cobro de \$\s900$/ }).tap();
 			// Third screen: the sale, saying the collection was sent.
 			await expect(page).toHaveURL(
-				new RegExp(`/portal/${ids.campaignId}/ventas/${ids.sale}\\?enviado=1$`)
+				new RegExp(`/portal/${ids.campaignId}/ventas/${ids.sale}\\?enviado=efectivo$`)
 			);
 			await expect(page.getByText('Cobro enviado')).toBeVisible();
 

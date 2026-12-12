@@ -1,5 +1,6 @@
 /** Sections of the collector portal inside a campaign: `/portal/[campaignId]/<section>`. */
-export type PortalSection = 'bonos' | 'ventas' | 'compradores' | 'por-cobrar' | 'cuenta';
+export type PortalSection =
+	'bonos' | 'ventas' | 'compradores' | 'por-cobrar' | 'a-rendir' | 'cuenta';
 
 export interface PortalNavItem {
 	section: PortalSection;
@@ -11,8 +12,8 @@ export interface PortalNavItem {
 }
 
 /**
- * In the order of the collector's day: what there is to collect first (decision P5), then the bonds
- * in hand, the sales, the buyers and the account.
+ * In the order of the collector's day: what there is to collect first (decision P5), what there is to
+ * hand in (S1-13), then the bonds in hand, the sales, the buyers and the account.
  */
 export const PORTAL_NAV: readonly PortalNavItem[] = [
 	{
@@ -20,6 +21,12 @@ export const PORTAL_NAV: readonly PortalNavItem[] = [
 		label: 'Por cobrar',
 		tabLabel: 'Por cobrar',
 		permission: 'sale.view_own'
+	},
+	{
+		section: 'a-rendir',
+		label: 'A rendir',
+		tabLabel: 'A rendir',
+		permission: 'movement.view_own'
 	},
 	{ section: 'bonos', label: 'Mis bonos', tabLabel: 'Bonos', permission: 'bond.view_own' },
 	{ section: 'ventas', label: 'Mis ventas', tabLabel: 'Ventas', permission: 'sale.view_own' },

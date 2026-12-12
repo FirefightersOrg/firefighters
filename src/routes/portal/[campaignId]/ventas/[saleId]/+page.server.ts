@@ -12,7 +12,9 @@ import { requireOwnCollector } from '$lib/server/auth/own-collector';
 import { hasPermissionIn } from '$lib/server/auth/permissions';
 import {
 	COLLECTOR_NOTE_MAX,
-	submitCollectorPayment
+	OPERATION_NUMBER_MAX,
+	submitCollectorPayment,
+	submitTransferClaim
 } from '$lib/server/services/collector-payments';
 import { SettlementServiceError } from '$lib/server/services/settlements';
 import { centsToDecimalString, parseMoneyInput } from '$lib/domain/money';
@@ -63,7 +65,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		/** One key per page load: a double click reuses it, so the database answers with the same payment. */
 		requestKey: crypto.randomUUID(),
 		noteMax: COLLECTOR_NOTE_MAX,
-		submitted: url.searchParams.get('enviado') === '1'
+		/** `cash`, `transfer` or null: what the last submission was, to say what happens next. */
+		submitted: (['1', 'efectivo'].includes(url.searchParams.get('enviado') ?? '')
+			? 'cash'
+			: url.searchParams.get('enviado') === 'transferencia'
+				? 'transfer'
+				: null) as 'cash' | 'transfer' | null
 	};
 };
 
@@ -84,7 +91,9 @@ export const actions: Actions = {
 			amount: field(f, 'amount'),
 			paymentMethod: field(f, 'paymentMethod'),
 			paymentDate: field(f, 'paymentDate'),
-			note: field(f, 'note')
+			note: field(f, 'note'),
+			operationNumber: field(f, 'operationNumber'),
+			paidTime: field(f, 'paidTime')
 		};
 		const requestKey = /^[0-9a-f-]{36}$/i.test(field(f, 'requestKey'))
 			? field(f, 'requestKey')
@@ -109,9 +118,42 @@ export const actions: Actions = {
 			errors.paymentDate = ['Ingresar la fecha del cobro.'];
 		else if (values.paymentDate > today)
 			errors.paymentDate = ['La fecha del cobro no puede ser futura.'];
-		if ([...values.note].length > COLLECTOR_NOTE_MAX)
+		const transfer = values.paymentMethod === 'transfer';
+		if (transfer) {
+			if ([...values.operationNumber].length > OPERATION_NUMBER_MAX)
+				errors.operationNumber = [`El número admite hasta ${OPERATION_NUMBER_MAX} caracteres.`];
+			if (values.paidTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.paidTime))
+				errors.paidTime = ['Escribir la hora como 14:30.'];
+			else if (!values.operationNumber && !values.paidTime)
+				errors.paidTime = ['Escribir la hora del comprobante, o el número de operación.'];
+		} else if ([...values.note].length > COLLECTOR_NOTE_MAX)
 			errors.note = [`La nota admite hasta ${COLLECTOR_NOTE_MAX} caracteres.`];
 		if (Object.keys(errors).length) return failure(400, 'Revisar los campos marcados.', errors);
+
+		const ctx = {
+			requestId: requestKey ?? locals.requestId,
+			permissions: locals.permissions ?? null
+		};
+		if (transfer) {
+			try {
+				await submitTransferClaim(
+					locals.supabase,
+					{
+						saleId,
+						installmentId: values.installmentId,
+						amount: centsToDecimalString(cents!),
+						operationNumber: values.operationNumber || undefined,
+						paidDate: values.paymentDate,
+						paidTime: values.paidTime || undefined
+					},
+					ctx
+				);
+			} catch (e) {
+				const err = e instanceof SettlementServiceError ? e : null;
+				return failure(err?.status ?? 500, err?.message ?? GENERIC_ERROR_MESSAGE);
+			}
+			redirect(303, `/portal/${params.campaignId}/ventas/${saleId}?enviado=transferencia`);
+		}
 
 		try {
 			await submitCollectorPayment(
@@ -124,13 +166,13 @@ export const actions: Actions = {
 					paymentDate: values.paymentDate,
 					note: values.note || undefined
 				},
-				{ requestId: requestKey ?? locals.requestId, permissions: locals.permissions ?? null }
+				ctx
 			);
 		} catch (e) {
 			const err = e instanceof SettlementServiceError ? e : null;
 			return failure(err?.status ?? 500, err?.message ?? GENERIC_ERROR_MESSAGE);
 		}
 		// `redirect` throws: keep it outside the try block.
-		redirect(303, `/portal/${params.campaignId}/ventas/${saleId}?enviado=1`);
+		redirect(303, `/portal/${params.campaignId}/ventas/${saleId}?enviado=efectivo`);
 	}
 };

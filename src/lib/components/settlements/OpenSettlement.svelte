@@ -24,6 +24,21 @@
 		installments: number[];
 	}
 
+	/** A confirmed payment with no settlement yet, offered to «Incluir todo lo pendiente» (S1-13). */
+	export interface OpenSettlementPendingConfirmed {
+		id: string;
+		bond: string;
+		method: 'cash' | 'transfer';
+		amount: string;
+		date: string;
+		ageDays: number;
+		/** Estimated with the rule valid at the payment date; the close computes it again. */
+		commission: string;
+		operationNumber: string | null;
+		/** Cash of one movement covering several sales comes in (and leaves) together. */
+		movementId: string;
+	}
+
 	export interface OpenSettlementTotals {
 		totalCash: string;
 		totalTransfer: string;
@@ -50,12 +65,14 @@
 		payments: OpenSettlementPayment[];
 		candidates: PaymentCandidate[];
 		submitted: OpenSettlementSubmitted[];
+		pendingConfirmed?: OpenSettlementPendingConfirmed[];
 		/** Today in Buenos Aires (`aaaa-mm-dd`): the default and the latest payment date. */
 		today: string;
 		reasonMax: number;
 		can: {
 			add: boolean;
 			remove: boolean;
+			attach?: boolean;
 			reviewSubmitted: boolean;
 			close: boolean;
 			correctPayment: boolean;
@@ -119,6 +136,7 @@
 		payments,
 		candidates,
 		submitted,
+		pendingConfirmed = [],
 		today,
 		reasonMax,
 		can,
@@ -274,13 +292,53 @@
 		pesos(submitted.reduce((sum, row) => sum + (parseMoneyToCents(row.amount) ?? 0), 0))
 	);
 
+	// --- «Incluir todo lo pendiente» (S1-13) ------------------------------------------------------
+	/**
+	 * The list comes preselected (decision Q14: the settlement never includes anything by itself, it
+	 * offers everything and one click confirms). Only the ids taken out are kept, so a payment that
+	 * appears after an inclusion starts selected too.
+	 */
+	let leftOut = $state<Record<string, boolean>>({});
+	let attaching = $state(false);
+	/**
+	 * The custody of cash belongs to its movement: when one cash declaration covers several sales,
+	 * its payments are checked and unchecked together (the RPC refuses them apart).
+	 */
+	const choiceKey = (row: OpenSettlementPendingConfirmed) =>
+		row.method === 'cash' ? `movement:${row.movementId}` : row.id;
+	const chosen = $derived(pendingConfirmed.filter((row) => !leftOut[choiceKey(row)]));
+	const sumCents = (rows: { amount: string }[]) =>
+		rows.reduce((sum, row) => sum + (parseMoneyToCents(row.amount) ?? 0), 0);
+	const chosenCommissionCents = $derived(
+		chosen.reduce((sum, row) => sum + (parseMoneyToCents(row.commission) ?? 0), 0)
+	);
+	const age = (days: number) =>
+		days <= 0 ? '' : days === 1 ? ', hace 1 día' : `, hace ${days} días`;
+	const attachLabel = $derived(
+		chosen.length === pendingConfirmed.length
+			? `Incluir todo lo pendiente (${pesos(sumCents(chosen))})`
+			: `Incluir ${plural(chosen.length, 'pago', 'pagos')} (${pesos(sumCents(chosen))})`
+	);
+	const submitAttach: Parameters<typeof enhance>[1] = ({ cancel }) => {
+		if (!chosen.length) {
+			cancel();
+			return;
+		}
+		attaching = true;
+		return async ({ update }) => {
+			await update({ reset: false });
+			attaching = false;
+			leftOut = {};
+		};
+	};
+
 	// --- Close ----------------------------------------------------------------------------------
 	let closeOpen = $state(false);
 	const pending = $derived(submitted.length);
 	const blocked = $derived(pending > 0);
 
 	// --- Row actions: each asks for its reason in a dialog ----------------------------------------
-	type Correction = 'remove' | 'annul';
+	type Correction = 'remove' | 'annul' | 'detach';
 	let correcting = $state<{ kind: Correction; payment: OpenSettlementPayment } | null>(null);
 	let rejecting = $state<OpenSettlementSubmitted | null>(null);
 	const reasonHint = $derived(`Obligatorio, hasta ${reasonMax} caracteres.`);
@@ -288,20 +346,35 @@
 
 	const CORRECTIONS: Record<
 		Correction,
-		{ action: string; title: (bond: string) => string; description: string; confirm: string }
+		{
+			action: string;
+			title: (bond: string) => string;
+			description: string;
+			confirm: string;
+			tone?: 'danger';
+		}
 	> = {
 		remove: {
 			action: '?/remove',
 			title: (bond) => `¿Quitar el pago del ${bond} de esta rendición?`,
 			description: 'El pago deja de contar en los totales de esta rendición.',
-			confirm: 'Quitar pago'
+			confirm: 'Quitar pago',
+			tone: 'danger'
+		},
+		detach: {
+			action: '?/detachConfirmed',
+			title: (bond) => `¿Sacar el pago del ${bond} de esta rendición?`,
+			description:
+				'El pago sigue confirmado y vuelve a quedar sin rendir. Si es efectivo, vuelve a figurar en poder del cobrador.',
+			confirm: 'Sacar de la rendición'
 		},
 		annul: {
 			action: '?/annulPayment',
 			title: (bond) => `¿Anular el pago del ${bond}?`,
 			description:
 				'La anulación revierte la comisión generada y, si fue en efectivo, acredita la comisión retenida. No se puede deshacer.',
-			confirm: 'Anular pago'
+			confirm: 'Anular pago',
+			tone: 'danger'
 		}
 	};
 	const correction = $derived(correcting ? CORRECTIONS[correcting.kind] : null);
@@ -313,8 +386,11 @@
 	 * settlement.
 	 */
 	function rowActions(payment: OpenSettlementPayment): RowAction[] {
-		if (payment.status !== 'pending_in_settlement') return [];
 		const pick = (kind: Correction) => () => (correcting = { kind, payment });
+		// A confirmed payment included from «Confirmados sin rendir» can only be taken out again.
+		if (payment.status === 'confirmed')
+			return can.remove ? [{ label: 'Sacar de la rendición', onselect: pick('detach') }] : [];
+		if (payment.status !== 'pending_in_settlement') return [];
 		if (can.remove)
 			return [{ label: 'Quitar de la rendición', onselect: pick('remove'), tone: 'danger' }];
 		if (can.correctPayment)
@@ -525,6 +601,72 @@
 			</section>
 		{/if}
 
+		{#if can.attach && pendingConfirmed.length}
+			<section aria-labelledby="pending-title" id="pending-confirmed" data-pending-confirmed>
+				<div
+					class="flex flex-wrap items-baseline justify-between gap-2 border-b border-border-strong pb-2"
+				>
+					<h2 id="pending-title" class="m-0 text-heading-3 text-text">Confirmados sin rendir</h2>
+					<p class="m-0 text-body-sm text-muted">
+						{plural(pendingConfirmed.length, 'pago', 'pagos')}, {pesos(sumCents(pendingConfirmed))}
+					</p>
+				</div>
+				<p class="m-0 mt-2 text-body-sm text-muted">
+					Pagos de {collector} que ya están confirmados y no están en ninguna rendición. Vienen todos
+					marcados: desmarcar el efectivo que {collector} no entregó.
+				</p>
+				<form method="POST" action="?/attachConfirmed" use:enhance={submitAttach}>
+					<ul class="m-0 mt-1 list-none p-0" aria-label="Pagos para incluir en la rendición">
+						{#each pendingConfirmed as row (row.id)}
+							<li
+								class="flex min-h-touch items-center gap-3 border-b border-border py-2"
+								data-pending-row
+							>
+								<label class="flex min-h-touch min-w-0 flex-1 cursor-pointer items-center gap-3">
+									<input
+										type="checkbox"
+										name="paymentId"
+										value={row.id}
+										checked={!leftOut[choiceKey(row)]}
+										onchange={(event) => (leftOut[choiceKey(row)] = !event.currentTarget.checked)}
+										class="size-5 shrink-0 accent-primary"
+									/>
+									{#if row.bond}<BondNumber number={row.bond} size="sm" />{/if}
+									<span class="min-w-0">
+										<span class="block text-body"
+											>{methodLabel(row.method)}{#if row.operationNumber}, operación {row.operationNumber}{/if}</span
+										>
+										<span class="block text-body-sm text-muted"
+											>Pagado {row.date === today ? 'hoy' : `el ${formatDate(row.date)}`}{age(
+												row.ageDays
+											)}. Comisión estimada {formatMoney(row.commission)}.</span
+										>
+									</span>
+								</label>
+								<Money value={row.amount} class="shrink-0 text-body font-medium" />
+							</li>
+						{/each}
+					</ul>
+					<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+						<p class="m-0 text-body-sm text-muted" aria-live="polite">
+							{#if chosen.length}
+								Comisión estimada de lo marcado: {pesos(chosenCommissionCents)}. Se calcula de nuevo
+								al cerrar.
+							{:else}
+								No hay pagos marcados.
+							{/if}
+						</p>
+						<Button
+							type="submit"
+							variant="primary"
+							disabled={!chosen.length || attaching}
+							data-attach-confirmed>{attachLabel}</Button
+						>
+					</div>
+				</form>
+			</section>
+		{/if}
+
 		{#if submitted.length}
 			<section aria-labelledby="submitted-title" id="submitted-payments">
 				<div
@@ -712,10 +854,16 @@
 		title={correction.title(bondOf(payment))}
 		description={correction.description}
 		confirmLabel={correction.confirm}
-		tone="danger"
+		tone={correction.tone}
 	>
 		<input type="hidden" name="paymentId" value={payment.id} />
 		<p class="m-0 text-body">{summaryOf(payment)}</p>
+		{#if correcting.kind === 'detach' && payment.method === 'cash'}
+			<p class="m-0 text-body-sm text-muted">
+				Si ese efectivo se declaró junto con el de otras ventas, salen también esos pagos: el
+				efectivo de un mismo cobro se rinde junto.
+			</p>
+		{/if}
 		<Field label="Motivo" id="correction-reason" required hint={reasonHint}>
 			<Textarea name="reason" required />
 		</Field>
