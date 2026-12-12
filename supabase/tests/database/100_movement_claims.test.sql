@@ -234,7 +234,7 @@ select is((select match_note from public.movement_claims where request_id='claim
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account) values('a2100000-0000-0000-0000-0000000000e3','manual','san210-m4','transfer',30,now(),'instant','OPM4','BOMBEROS');
 select pg_temp.act(2); set local role authenticated;
 select is(public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d3:50'),'OPM4',null,null,'claim-m4')->>'status','matched','claim over the movement amount matches');
-select throws_ok($$select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d3:60'),'OPM4B',null,null,'claim-m4-big')$$,'22023',null,'amount over the installment refused at submit');
+select throws_ok($$select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d3:60'),'OPM4B',null,null,'claim-m4-big')$$,'23514',null,'amount over the installment refused at submit');
 select throws_ok($$select public.movement_claim_submit(pg_temp.id('sD'),pg_temp.items('d3:50'),'OPM4C',null,now()+interval '1 hour','claim-m4-future')$$,'22023',null,'future paid_at refused (beyond skew)');
 reset role;
 select is((select needs_review from public.received_movements where id='a2100000-0000-0000-0000-0000000000e3'),false,'invalid claim does not flag the movement');

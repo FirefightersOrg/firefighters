@@ -1,6 +1,6 @@
 -- SAN-217 (S1-16): movement settings (thresholds and windows), audited, one row, wired to the claim window.
 begin;
-select plan(67);
+select plan(71);
 insert into auth.users(id,email) select ('a2170000-0000-0000-0000-00000000000'||n)::uuid,'san217-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2170000-0000-0000-0000-00000000000'||n)::uuid,('a2170000-0000-0000-0000-00000000000'||n)::uuid,'SAN217','san217-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2170000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'admin'),(2,'treasurer'),(3,'collector'),(4,'operator'))v(n,name) join public.roles r on r.name=v.name;
@@ -130,6 +130,21 @@ select pg_temp.act(3); set local role authenticated;
 select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000004","amount":50}]'::jsonb,'OVERRES4',null,null,'claim-over-proposal')$$,'23514',null,'a live proposed allocation (cash or manual) reserves the installment');
 reset role;
 select is((select count(*) from public.movement_claims where request_id in ('claim-over-open','claim-over-matched','claim-part2','claim-over-proposal')),0::bigint,'rejected claims leave no row');
+
+-- portal_transfer_claim_submit without its own capacity pre-check: movement_claim_submit decides, with the carve-out.
+reset role;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,operation_number,receiving_account)
+values('a6170000-0000-0000-0000-000000000003','manual','san217-pn','transfer',50,now(),'instant','PORTALNOTICE','BOMBEROS');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by)
+values('a6170000-0000-0000-0000-000000000003','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000005','a4170000-0000-0000-0000-000000000001',50,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+select is(public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000001',50,'[{"installment_id":"a5170000-0000-0000-0000-000000000005","amount_applied":50}]'::jsonb,'PORTALNOTICE',null,'pn-already')->>'status','matched','a portal notice for a movement already proposed to the installment is accepted');
+reset role;
+select is((select match_note from public.movement_claims where request_id='pn-already'),'already_allocated','the notice ends already_allocated');
+select is((select count(*) from public.movement_allocations where movement_id='a6170000-0000-0000-0000-000000000003'),1::bigint,'exactly one allocation, nothing duplicated');
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.portal_transfer_claim_submit('a3170000-0000-0000-0000-000000000001',20,'[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount_applied":20}]'::jsonb,'PORTALOVER',null,'pn-over')$$,'23514','payment applications exceed installment amount','a portal notice over the capacity reserved by another claim is still refused with the same message');
+reset role;
 
 select * from finish();
 rollback;
