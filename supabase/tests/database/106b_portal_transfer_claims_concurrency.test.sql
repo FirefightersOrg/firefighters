@@ -1,6 +1,6 @@
 -- SAN-214: portal transfer notices race with each other and with cash on the same sale (real committed sessions).
 begin;
-select plan(9);
+select plan(11);
 set local client_min_messages=warning;
 create extension if not exists dblink with schema extensions;
 create temp table race(k text primary key,v text not null);
@@ -120,6 +120,8 @@ delete from auth.users where id=%9$L;
 set session_replication_role=origin;
 $sql$,pg_temp.v('installment'),pg_temp.v('sale'),pg_temp.v('campaign'),pg_temp.v('plan'),pg_temp.v('bond'),pg_temp.v('profile'),pg_temp.v('collector'),pg_temp.v('buyer'),pg_temp.v('user')));
 select is(pg_temp.fetch('cash_setup',format('select count(*)::text from public.received_movements where campaign_id=%L',pg_temp.v('campaign'))),'0','committed notice fixtures cleaned up');
+select is(pg_temp.fetch('cash_setup',format('select count(*)::text from public.movement_claims where sale_id in (%L,%L,%L)',pg_temp.v('sale'),pg_temp.v('sale2'),pg_temp.v('sale3'))),'0','committed notices cleaned up');
+select is(pg_temp.fetch('cash_setup',format('select count(*)::text from public.sales where campaign_id=%L',pg_temp.v('campaign'))),'0','committed sales cleaned up');
 select extensions.dblink_disconnect(n) from unnest(array['cash_setup','cash_a','cash_b','cash_c'])n;
 select * from finish();
 rollback;
