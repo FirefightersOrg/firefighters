@@ -20,9 +20,9 @@ select pg_temp.rx('c210_setup',format($q$
  update public.campaigns set status='active',starts_at=(now() at time zone 'America/Argentina/Buenos_Aires')::date-1,ends_at=(now() at time zone 'America/Argentina/Buenos_Aires')::date+365 where id=%4$L;
  insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values(%5$L,%4$L,'simple','printed',1,100,'available');
  insert into public.buyers(id,type,first_name) values(%6$L,'individual','Race210');
- insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(%7$L,%4$L,%5$L,%6$L,%3$L,'installments',100,%2$L);
- insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(%8$L,%7$L,1,100);
- insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(%9$L,%8$L,1,'2026-01-01',100);
+ insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(%7$L,%4$L,%5$L,%6$L,%3$L,'installments',200,%2$L);
+ insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(%8$L,%7$L,1,200);
+ insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(%9$L,%8$L,1,'2026-01-01',200);
 $q$,pg_temp.rv('auth'),pg_temp.rv('profile'),pg_temp.rv('collector'),pg_temp.rv('campaign'),pg_temp.rv('bond'),pg_temp.rv('buyer'),pg_temp.rv('sale'),pg_temp.rv('plan'),pg_temp.rv('inst')));
 insert into r210 values('pid_b',pg_temp.rf('c210_b','select pg_backend_pid()::text')),('pid_a',pg_temp.rf('c210_a','select pg_backend_pid()::text'));
 select pg_temp.rx('c210_a',format('set role authenticated; set request.jwt.claims=%L',jsonb_build_object('sub',pg_temp.rv('auth'),'role','authenticated')::text));

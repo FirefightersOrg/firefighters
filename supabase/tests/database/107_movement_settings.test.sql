@@ -1,6 +1,6 @@
 -- SAN-217 (S1-16): movement settings (thresholds and windows), audited, one row, wired to the claim window.
 begin;
-select plan(51);
+select plan(67);
 insert into auth.users(id,email) select ('a2170000-0000-0000-0000-00000000000'||n)::uuid,'san217-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2170000-0000-0000-0000-00000000000'||n)::uuid,('a2170000-0000-0000-0000-00000000000'||n)::uuid,'SAN217','san217-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2170000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'admin'),(2,'treasurer'),(3,'collector'),(4,'operator'))v(n,name) join public.roles r on r.name=v.name;
@@ -93,6 +93,43 @@ reset role;
 select pg_temp.act(3); set local role authenticated;
 select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000002","amount":50}]'::jsonb,null,50,now(),'claim-wide')->>'status','matched','6 hour window: the same movement matches');
 reset role;
+
+-- Cash ageing limit follows the setting (was an immutable 30).
+select is((select provolatile::text from pg_proc where oid='public.movement_cash_overdue_days()'::regprocedure),'s','cash overdue days is stable now');
+select ok(not has_function_privilege('authenticated','public.movement_cash_overdue_days()','execute') and not has_function_privilege('anon','public.movement_cash_overdue_days()','execute') and not has_function_privilege('service_role','public.movement_cash_overdue_days()','execute'),'cash overdue days has no grants');
+select is(public.movement_cash_overdue_days(),20,'cash overdue days reads the setting (20 after the first update)');
+insert into public.received_movements(id,campaign_id,source,source_ref,method,gross_amount,paid_at,registered_at,paid_at_precision,collector_id,custody)
+values('a6170000-0000-0000-0000-000000000009','c2170000-0000-0000-0000-000000000001','collector_cash','san217-old','cash',10,now()-interval '12 days',now()-interval '10 days','date_only','d2170000-0000-0000-0000-000000000001','collector');
+select pg_temp.act(2); set local role authenticated;
+select is((select overdue from public.movement_cash_in_custody('c2170000-0000-0000-0000-000000000001') where movement_id='a6170000-0000-0000-0000-000000000009'),false,'10 days held is not overdue with a 20 day limit');
+reset role;
+select pg_temp.act(1); set local role authenticated;
+select lives_ok($$select public.movement_settings_update(5,5,6,0.50,'Cash limit','r-cash5')$$,'admin sets the cash limit to 5 days');
+reset role;
+select pg_temp.act(2); set local role authenticated;
+select is((select overdue from public.movement_cash_in_custody('c2170000-0000-0000-0000-000000000001') where movement_id='a6170000-0000-0000-0000-000000000009'),true,'movement_cash_in_custody: 10 days held is overdue with a 5 day limit');
+reset role;
+select pg_temp.act(3); set local role authenticated;
+select is((select overdue from public.portal_my_cash_in_custody() where movement_id='a6170000-0000-0000-0000-000000000009'),true,'portal_my_cash_in_custody follows the setting');
+reset role;
+select is((select overdue from public.movement_cash_custody_rows() where movement_id='a6170000-0000-0000-0000-000000000009'),true,'custody rows follow the setting');
+
+-- movement_claim_submit validates against other reservations (same number as the portal path).
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000001","amount":50}]'::jsonb,'OVERRES1',null,null,'claim-over-open')$$,'23514',null,'an open claim already reserves the installment');
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000002","amount":50}]'::jsonb,'OVERRES2',null,null,'claim-over-matched')$$,'23514',null,'a matched claim (proposed allocation) already reserves the installment');
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":30}]'::jsonb,'PART1',null,null,'claim-part1')->>'status','open','a partial claim fits');
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":30}]'::jsonb,'PART2',null,null,'claim-part2')$$,'23514',null,'the remainder (20) does not fit another 30');
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":20}]'::jsonb,'PART3',null,null,'claim-part3')->>'status','open','the exact remainder fits');
+select is(public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000003","amount":20}]'::jsonb,'PART3',null,null,'claim-part3')->>'replay','true','a replay is not re-validated against its own reservation');
+reset role;
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,collector_id) values('a6170000-0000-0000-0000-000000000002','manual','san217-prop','transfer',50,now()-interval '30 days','instant','d2170000-0000-0000-0000-000000000001');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,identified_by)
+values('a6170000-0000-0000-0000-000000000002','installment','a3170000-0000-0000-0000-000000000001','a5170000-0000-0000-0000-000000000004','a4170000-0000-0000-0000-000000000001',50,'proposed','manual','b2170000-0000-0000-0000-000000000001');
+select pg_temp.act(3); set local role authenticated;
+select throws_ok($$select public.movement_claim_submit('a3170000-0000-0000-0000-000000000001','[{"installment_id":"a5170000-0000-0000-0000-000000000004","amount":50}]'::jsonb,'OVERRES4',null,null,'claim-over-proposal')$$,'23514',null,'a live proposed allocation (cash or manual) reserves the installment');
+reset role;
+select is((select count(*) from public.movement_claims where request_id in ('claim-over-open','claim-over-matched','claim-part2','claim-over-proposal')),0::bigint,'rejected claims leave no row');
 
 select * from finish();
 rollback;
