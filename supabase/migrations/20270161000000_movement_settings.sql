@@ -107,6 +107,24 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.movement_cash_overdue_days() from public, anon, authenticated, service_role;
 
+-- SAN-217: portal_installment_claimed (body of 20270156) netting the allocations of the claim's own movement. A claim in conflict
+-- (or open) keeps reserving what it asked for, but a live allocation of the SAME movement on the SAME sale and installment
+-- (proposed, or applied once its payment is confirmed) is already counted by movement_installment_open (proposals, payments), so the
+-- claim only counts what exceeds it. Without this, a manual proposal plus a conflict claim on the same movement reserved twice.
+-- If the proposal is released the claim counts in full again. Open claims have no movement and count in full. Matched claims
+-- are still excluded: they reserve through their own proposal.
+create or replace function public.portal_installment_claimed(p_installment_id uuid) returns numeric
+language sql stable security definer set search_path = '' as $$
+  select coalesce(sum(greatest((x->>'amount')::numeric - coalesce((select sum(a.amount) from public.movement_allocations a
+      where a.movement_id = c.movement_id and a.installment_id = p_installment_id and a.sale_id = c.sale_id
+        and a.status in ('proposed','applied')),0), 0)),0)
+  from public.movement_claims c cross join lateral jsonb_array_elements(c.installments) x
+  join public.sales s on s.id=c.sale_id
+  where (x->>'installment_id')::uuid=p_installment_id and c.status in ('open','conflict')
+    and s.status in ('active','pending')
+$$;
+revoke all on function public.portal_installment_claimed(uuid) from public,anon,authenticated,service_role;
+
 -- SAN-217: movement_claim_submit (definition of 20270154, nothing else changed) takes the per-sale reservation lock and
 -- validates the remaining capacity against other claims' reservations and live proposals (closes the S1-9 item of SAN-221).
 create or replace function public.movement_claim_submit(p_sale_id uuid, p_items jsonb, p_operation_number text, p_claimed_amount numeric, p_claimed_paid_at timestamptz, p_request_id text)
