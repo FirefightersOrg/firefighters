@@ -4,7 +4,7 @@ insert into auth.users(id,email) select ('a2040000-0000-0000-0000-00000000000'||
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2040000-0000-0000-0000-00000000000'||n)::uuid,('a2040000-0000-0000-0000-00000000000'||n)::uuid,'SAN204','san204-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2040000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
 create temp table ids(k text primary key,id uuid not null);
-insert into ids select k,gen_random_uuid() from unnest(array['c','buyer','collector','b1','b2','s1','s2','p1','p2','i1','i2','i3','m1','m2','m3','m4','m5','m6','m7','m8']) k;
+insert into ids select k,gen_random_uuid() from unnest(array['c','buyer','collector','b1','b2','s1','s2','p1','p2','i1','i2','i3','m1','m2','m3','m4','m5','m6','m7','m8','pay1b']) k;
 create function pg_temp.id(text) returns uuid language sql stable as $$select id from ids where k=$1$$;
 create function pg_temp.act(int) returns text language sql as $$select set_config('request.jwt.claims',format('{"sub":"a2040000-0000-0000-0000-00000000000%s","role":"authenticated"}',$1),true)$$;
 grant execute on function pg_temp.id(text),pg_temp.act(int) to authenticated;
@@ -35,7 +35,7 @@ select throws_ok($$select pg_temp.payment('pay1','m1')$$,'23514',null,'confirmed
 select set_config('app.movement_confirm','on',true);
 select throws_ok($$select pg_temp.payment('pay1','m1','confirmed',false)$$,'23514',null,'confirmation facts required');
 select lives_ok($$select pg_temp.payment('pay1','m1')$$,'confirmed movement payment without settlement');
-select throws_ok($$select pg_temp.payment('pay2','m1')$$,'23505',null,'duplicate live movement sale refused');
+select lives_ok($$select pg_temp.payment('pay1b','m1')$$,'SAN-221 (5.8): a second live payment of the same movement and sale is allowed');
 insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method)
 values(pg_temp.id('m1'),'installment',pg_temp.id('s1'),pg_temp.id('i1'),pg_temp.id('p1'),50,'proposed','manual');
 select lives_ok($$insert into public.payment_installments values(pg_temp.id('pay1'),pg_temp.id('i1'),50)$$,'same movement reservation excluded');

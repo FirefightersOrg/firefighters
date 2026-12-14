@@ -15,12 +15,14 @@ vi.mock('$lib/server/services/movements', async (original) => {
 		releaseAllocation: vi.fn(),
 		disposeMovement: vi.fn(),
 		clearReview: vi.fn(),
+		clearCampaign: vi.fn(),
 		resolveClaims: vi.fn()
 	};
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	allocateMovement,
+	clearCampaign,
 	releaseAllocation,
 	confirmMovement,
 	disposeMovement,
@@ -144,11 +146,12 @@ describe('movement detail route', () => {
 		);
 	});
 
-	it('refuses a new allocation to a sale that already has a confirmed payment from this movement', async () => {
+	it('SAN-221 (5.8): allocates the remainder to a sale this movement already paid', async () => {
 		vi.mocked(readMovement).mockResolvedValue({
 			...detail(),
 			allocations: [{ id: 'x', status: 'applied', sale_id: sale }]
 		} as never);
+		vi.mocked(allocateMovement).mockResolvedValue(undefined as never);
 		const result = await actions.allocate!(
 			event(undefined, '', {
 				_action: 'allocate',
@@ -157,11 +160,8 @@ describe('movement detail route', () => {
 				[`amount-${installment}`]: '10'
 			})
 		);
-		expect(result).toMatchObject({
-			status: 400,
-			data: { message: expect.stringContaining('ya tiene un pago') }
-		});
-		expect(allocateMovement).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ success: true });
+		expect(allocateMovement).toHaveBeenCalled();
 	});
 
 	it('rejects a cash declaration whole: no amount goes to the service', async () => {
@@ -295,5 +295,18 @@ describe('movement detail route', () => {
 				message: expect.stringContaining('regenerarlo antes de congelarlo')
 			});
 		});
+	});
+
+	it('SAN-221: clears the campaign of this movement with a reason', async () => {
+		vi.mocked(clearCampaign).mockResolvedValue(undefined);
+		const done = await actions.campaign!(
+			event(undefined, '', { _action: 'campaign', reason: 'Reclamo equivocado' })
+		);
+		expect(clearCampaign).toHaveBeenCalledWith(
+			expect.anything(),
+			{ movementId: movement, reason: 'Reclamo equivocado' },
+			expect.anything()
+		);
+		expect(done).toMatchObject({ success: true, message: expect.stringContaining('sin campaña') });
 	});
 });

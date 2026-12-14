@@ -51,6 +51,10 @@
 	const confirmable = $derived(data.can.confirm && canConfirm(data.detail));
 	const identifiable = $derived(data.can.identify && pending && m.remainder > 0 && !m.needs_review);
 	const conflicts = $derived(data.detail.claims.filter((c) => c.status === 'conflict'));
+	// A matched or conflicting claim keeps the movement in its campaign until it is resolved (SAN-221).
+	const claimsOpen = $derived(
+		data.detail.claims.some((c) => c.status === 'matched' || c.status === 'conflict')
+	);
 	/** Proposals this person may release: a return or «no corresponde» also needs movement.reject. */
 	const releasable = $derived(
 		data.can.identify
@@ -61,10 +65,6 @@
 	const cashDeclaration = $derived(m.source === 'collector_cash' && applied === 0);
 	const disposable = $derived(
 		data.can.reject && pending && !m.needs_review && (m.remainder > 0 || cashDeclaration)
-	);
-	/** Sales that already have a confirmed payment from this movement: one live payment per sale. */
-	const paidSales = $derived(
-		new Set(live.filter((a) => a.status === 'applied' && a.sale_id).map((a) => a.sale_id))
 	);
 	const base = $derived(
 		resolve('/campaigns/[id]/movimientos/[movementId]', {
@@ -566,12 +566,7 @@
 									.join(', ')}{sale.status === 'pending' ? '. Venta sin confirmar' : ''}
 							</p>
 						</div>
-						{#if paidSales.has(sale.sale_id)}
-							<p class="text-body-sm">
-								Este movimiento ya tiene un pago confirmado para esta venta. Para cambiar cuánto se
-								aplica, corregir ese pago.
-							</p>
-						{:else if !open.length}
+						{#if !open.length}
 							<p class="text-body-sm">Esta venta no tiene cuotas con saldo.</p>
 						{:else}
 							<form method="POST" action="?/allocate" class="flex flex-col gap-3">
@@ -604,6 +599,22 @@
 					{/if}
 				{/if}
 			</section>
+		{/if}
+
+		{#if data.can.identify && m.campaign_id && !live.length && !m.reversed_at && !claimsOpen}
+			<Disclosure summary="Quitar de esta campaña" defaultOpen={!!failed('campaign')}>
+				<form method="POST" action="?/campaign" class="flex flex-col gap-3" data-campaign-clear>
+					<input type="hidden" name="_action" value="campaign" />
+					<p class="m-0 max-w-[60ch] text-body-sm">
+						Una asignación que ya se liberó dejó el movimiento en esta campaña. Quitarlo lo devuelve
+						a la bandeja sin campaña, para asignarlo donde corresponda.
+					</p>
+					<Field label="Motivo" required hint="Queda en el registro de auditoría.">
+						<Textarea name="reason" rows={2} required maxlength={1000} />
+					</Field>
+					<div><Button type="submit">Quitar de esta campaña</Button></div>
+				</form>
+			</Disclosure>
 		{/if}
 
 		{#if disposable && cashDeclaration}

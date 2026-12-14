@@ -39,10 +39,6 @@ const MESSAGES: [RegExp, string][] = [
 		/installment balance is insufficient|exceeds open balance|exceed installment amount/,
 		'El importe supera lo que queda por pagar de la cuota.'
 	],
-	[
-		/movement already has a live payment for this sale/,
-		'El movimiento ya tiene un pago para esa venta.'
-	],
 	[/movement cannot be allocated/, 'El movimiento ya no admite asignaciones.'],
 	[/allocation exceeds movement/, 'Las asignaciones superan el importe del movimiento.'],
 	[/allocation cannot be released/, 'Esa asignación ya no se puede liberar.'],
@@ -73,6 +69,15 @@ const MESSAGES: [RegExp, string][] = [
 		/disposition exceeds the remainder/,
 		'El importe supera lo que queda sin asignar del movimiento.'
 	],
+	[
+		/movement campaign is in use/,
+		'El movimiento tiene una asignación o un pago vivo: no se puede quitar de la campaña.'
+	],
+	[
+		/movement has open claims/,
+		'El movimiento tiene reclamos de cobradores sin resolver. Primero hay que resolverlos o retirarlos.'
+	],
+	[/movement has no campaign/, 'El movimiento ya no está asignado a ninguna campaña.'],
 	[
 		/a returned movement requires a refund reference/,
 		'La devolución necesita la referencia de la transferencia.'
@@ -468,6 +473,21 @@ export async function clearReview(
 	authorizeWrite(ctx, 'movement.identify');
 	const value = parse(reviewClearSchema, input, 'Escribir el motivo.');
 	await call(client, 'movement_review_clear', {
+		p_movement_id: value.movementId,
+		p_reason: value.reason,
+		p_request_id: ctx.requestId
+	});
+}
+
+/** SAN-221: gives a movement whose campaign was fixed by a released allocation back to every campaign's inbox. */
+export async function clearCampaign(
+	client: SupabaseClient,
+	input: z.input<typeof reviewClearSchema>,
+	ctx: MovementRequestContext
+) {
+	authorizeWrite(ctx, 'movement.identify');
+	const value = parse(reviewClearSchema, input, 'Escribir el motivo.');
+	await call(client, 'movement_campaign_clear', {
 		p_movement_id: value.movementId,
 		p_reason: value.reason,
 		p_request_id: ctx.requestId

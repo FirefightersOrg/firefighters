@@ -225,12 +225,6 @@ describe('movement corrections (SAN-211)', () => {
 			'validation',
 			/medio de pago del movimiento/
 		],
-		[
-			'22023',
-			'the movement already has a live payment for that sale',
-			'validation',
-			/pago vigente/
-		],
 		['22023', 'movement is already reverted', 'conflict', /ya está revertido/],
 		[
 			'55000',
