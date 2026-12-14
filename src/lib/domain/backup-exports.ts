@@ -508,7 +508,7 @@ export const BACKUP_EXPORTS: Record<BackupExportKind, BackupExportDefinition> = 
 		table: 'movement_settings',
 		// One global row (not per campaign): every campaign's backup carries the same row.
 		select:
-			'id, claim_expiry_days, cash_max_days_without_settlement, match_window_hours, amount_tolerance::text, updated_by, created_at, updated_at',
+			'id, claim_expiry_days, cash_max_days_without_settlement, match_window_hours, amount_tolerance::text, legacy_payments_enabled, legacy_cutover_at, legacy_cutover_by, updated_by, created_at, updated_at',
 		order: ['id'],
 		permissions: ['movement.view'],
 		scope: 'global',
@@ -518,6 +518,9 @@ export const BACKUP_EXPORTS: Record<BackupExportKind, BackupExportDefinition> = 
 			col('cash_max_days_without_settlement', 'cash_max_days_without_settlement'),
 			col('match_window_hours', 'match_window_hours'),
 			col('amount_tolerance', 'amount_tolerance'),
+			col('legacy_payments_enabled', 'legacy_payments_enabled'),
+			col('legacy_cutover_at', 'legacy_cutover_at'),
+			col('legacy_cutover_by', 'legacy_cutover_by'),
 			col('updated_by', 'updated_by'),
 			col('created_at', 'created_at'),
 			col('updated_at', 'updated_at')

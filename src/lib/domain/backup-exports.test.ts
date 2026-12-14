@@ -317,6 +317,12 @@ describe('received money backups (SAN-216)', () => {
 			'received_movements.campaign_id'
 		);
 	});
+	it('movement settings carry the legacy cutover flag (SAN-218)', () => {
+		for (const c of ['legacy_payments_enabled', 'legacy_cutover_at', 'legacy_cutover_by']) {
+			expect(headers('movement-settings')).toContain(c);
+			expect(BACKUP_EXPORTS['movement-settings'].select).toContain(c);
+		}
+	});
 	it('payments carry the movement and confirmation columns', () => {
 		for (const c of [
 			'received_movement_id',

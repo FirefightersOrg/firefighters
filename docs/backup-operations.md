@@ -184,7 +184,7 @@ is an explicit column list (never `*`). Amounts are exact text.
   kinds, `received-movements-unassigned` and `movement-allocations-unassigned` (allocations of
   returned or not-applicable movements have no sale). They list every such row regardless of the
   campaign page they are downloaded from. Back up both kinds, plus the per-campaign ones, to cover
-  all the money received. `movement-settings` is one global row.
+  all the money received. `movement-settings` is one global row; it also carries the legacy cutover flag and its audit columns (`legacy_payments_enabled`, `legacy_cutover_at`, `legacy_cutover_by`, SAN-218), so a restore keeps the cutover state.
 
 ### Checklist in the app
 

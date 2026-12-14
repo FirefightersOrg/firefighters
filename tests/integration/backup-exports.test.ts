@@ -433,6 +433,8 @@ describe('received money backups (SAN-216, local Supabase)', () => {
 		const settings = await table('movement-settings');
 		expect(settings.rows).toHaveLength(1);
 		expect(settings.get(settings.rows[0]!, 'match_window_hours')).toMatch(/^\d+$/);
+		expect(settings.header).toContain('legacy_payments_enabled');
+		expect(settings.get(settings.rows[0]!, 'legacy_payments_enabled')).toMatch(/^(true|false)$/);
 	});
 
 	it('payments export carries the movement columns', async () => {
