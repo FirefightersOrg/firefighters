@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
 	import { institutionName } from '$lib/institution';
 	import {
 		Button,
@@ -136,3 +137,12 @@
 		</p>
 	{/if}
 </form>
+
+{#if data.canEdit}
+	<p class="mt-8 text-body-sm" data-legacy-link>
+		Pagos cargados antes del registro de movimientos:
+		<a class="underline" href={resolve('/configuracion/movimientos/registro-anterior')}
+			>Registro anterior de pagos</a
+		>.
+	</p>
+{/if}

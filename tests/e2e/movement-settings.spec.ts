@@ -60,3 +60,24 @@ test('a viewer without movement.settings sees the values read-only', async ({ pa
 	}
 	await expect(page.getByRole('button', { name: 'Guardar' })).toHaveCount(0);
 });
+
+/** SAN-218: the legacy-payments page. The cutover is not exercised here: it is a global flag the other specs share. */
+test('admin opens the legacy payments register, completes it and the page is accessible', async ({
+	page
+}) => {
+	await open(page, '/configuracion/movimientos');
+	await page.getByRole('link', { name: 'Registro anterior de pagos' }).click();
+	await expect(page).toHaveURL(/\/configuracion\/movimientos\/registro-anterior$/);
+	await expect(
+		page.getByRole('heading', { name: 'Registro anterior de pagos', level: 1 })
+	).toBeVisible();
+	await expect(page.getByText('El camino anterior está habilitado')).toBeVisible();
+	await expect(page.getByRole('table', { name: 'Campañas abiertas' })).toBeVisible();
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Completar el registro' }).click();
+	await expect(
+		page.getByText(/No había pagos sin movimiento\.|Se crearon? \d+ movimientos?\./)
+	).toBeVisible();
+	const results = await new AxeBuilder({ page }).analyze();
+	expect(results.violations).toEqual([]);
+});

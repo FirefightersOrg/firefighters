@@ -63,7 +63,12 @@ const ATTACH_MESSAGES: [RegExp, string][] = [
 	],
 	[/cash movement collector does not match settlement/, 'Ese efectivo es de otro cobrador.'],
 	[/payment is not attached/, 'Ese pago ya no está en esta rendición.'],
-	[/settlement must be open/, 'La rendición ya no está abierta.']
+	[/settlement must be open/, 'La rendición ya no está abierta.'],
+	// SAN-218: after the cutover the legacy «Registrar pago» is closed.
+	[
+		/legacy payments are disabled/,
+		'Los pagos ya no se registran dentro de la rendición. El efectivo lo registra el cobrador desde el portal y las transferencias se cargan en Movimientos recibidos; después se incluyen con «Incluir todo lo pendiente».'
+	]
 ];
 export function mapSettlementRpcError(error: RpcError) {
 	if (error.code === '42501')
