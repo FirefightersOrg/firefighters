@@ -6,6 +6,9 @@ import { resolveSeedConfig } from '../../scripts/seed-admin';
 import { loadPermissions } from './permissions';
 import type { UserProfile } from '../../src/app';
 import { load } from '../../src/routes/campaigns/[id]/reports/movimientos/+page.server';
+import { GET as exportReport } from '../../src/routes/campaigns/[id]/reports/export/[report]/+server';
+import { MOVEMENT_REPORT_EXPORTS } from '../../src/lib/domain/movement-report-exports';
+import { parseCsv } from '../../src/lib/domain/csv';
 
 // SAN-216: the received-money readers against the real database and the real permission grants.
 const { supabaseUrl, anonKey, seedEnv } = inject('integrationEnv');
@@ -148,5 +151,88 @@ describe('received money reports (SAN-216)', () => {
 		});
 		expect(error).toBeNull();
 		expect(JSON.stringify(data)).not.toMatch(/Pago de prueba|payer|concept/i);
+	});
+});
+
+describe('movement report exports (SAN-216, S1-15 part 3)', () => {
+	function exportEvent(caller: Caller, report: string, search = '') {
+		return {
+			locals: {
+				supabase: caller.client,
+				user: caller.user,
+				profile: caller.profile,
+				permissions: caller.permissions,
+				requestId: rid('export')
+			},
+			params: { id: campaignId, report },
+			url: new URL(`http://localhost/campaigns/${campaignId}/reports/export/${report}${search}`)
+		} as unknown as Parameters<typeof exportReport>[0];
+	}
+
+	it('lets admin and treasurer download every movement report as CSV and Excel', async () => {
+		for (const role of ['admin', 'treasurer'] as const) {
+			for (const key of Object.keys(MOVEMENT_REPORT_EXPORTS)) {
+				const csv = await exportReport(exportEvent(users[role], key));
+				expect(csv.status, `${role} ${key}`).toBe(200);
+				expect(csv.headers.get('content-type')).toContain('text/csv');
+				const rows = parseCsv(await csv.text()).map((r) => r.cells);
+				expect(rows[0]).toEqual(
+					MOVEMENT_REPORT_EXPORTS[key as keyof typeof MOVEMENT_REPORT_EXPORTS].columns.map(
+						(c) => c.header
+					)
+				);
+				const xlsx = await exportReport(exportEvent(users[role], key, '?format=xlsx'));
+				expect(xlsx.headers.get('content-type')).toContain('spreadsheetml');
+				expect((await xlsx.arrayBuffer()).byteLength).toBeGreaterThan(0);
+			}
+		}
+	});
+
+	it('exports the unassigned movement in the ageing and the campaign total in the reconciliation', async () => {
+		const aging = parseCsv(
+			await (await exportReport(exportEvent(users.admin, 'movement-inbox-aging'))).text()
+		).map((r) => r.cells);
+		expect(aging.slice(1).some((r) => r[0] === '8 a 15 días' && r[1] === 'Sin identificar')).toBe(
+			true
+		);
+		const reconciliation = parseCsv(
+			await (await exportReport(exportEvent(users.admin, 'movement-reconciliation'))).text()
+		).map((r) => r.cells);
+		expect(reconciliation).toHaveLength(2);
+		expect(reconciliation[1]![0]).toBe('Total de la campaña (0 movimientos)');
+	});
+
+	it('never writes payer data into any export', async () => {
+		for (const key of Object.keys(MOVEMENT_REPORT_EXPORTS)) {
+			const text = await (await exportReport(exportEvent(users.admin, key))).text();
+			expect(text).not.toMatch(/Pago de prueba|payer|concept/i);
+		}
+	});
+
+	it('is 403 for operator, read-only and collector even with report.export, and for any caller missing one permission', async () => {
+		for (const role of ['operator', 'read-only', 'collector'] as const) {
+			const caller = { ...users[role], permissions: [...users[role].permissions, 'report.export'] };
+			expect(
+				await status(() => exportReport(exportEvent(caller, 'movement-cash-in-custody')))
+			).toBe(403);
+		}
+		for (const missing of ['movement.view', 'report.view_financial']) {
+			const caller = {
+				...users.admin,
+				permissions: users.admin.permissions.filter((p) => p !== missing)
+			};
+			expect(await status(() => exportReport(exportEvent(caller, 'movement-reconciliation')))).toBe(
+				403
+			);
+		}
+	});
+
+	it('is 404 for an unknown key and 400 for a bad format', async () => {
+		expect(await status(() => exportReport(exportEvent(users.admin, 'movement-payers')))).toBe(404);
+		expect(
+			await status(() =>
+				exportReport(exportEvent(users.admin, 'movement-inbox-aging', '?format=pdf'))
+			)
+		).toBe(400);
 	});
 });

@@ -82,6 +82,23 @@ test('the movement reports open from the operational reports and switch views (S
 	await expect(page.getByLabel('Totales del reporte')).toBeAttached();
 });
 
+test('the movement reports export CSV and Excel from each tab (SAN-216)', async ({ page }) => {
+	await open(page, `${campaign()}/reports/movimientos?view=cash`);
+	const csv = page.getByRole('link', { name: 'Exportar CSV', exact: true });
+	expect(await csv.getAttribute('href')).toContain('/reports/export/movement-cash-in-custody?');
+	const [download] = await Promise.all([page.waitForEvent('download'), csv.click()]);
+	expect(download.suggestedFilename()).toMatch(/^report-movement-cash-in-custody-.*\.csv$/);
+	expect(await download.failure()).toBeNull();
+	await page
+		.getByRole('navigation', { name: 'Vistas del reporte' })
+		.getByRole('link', { name: 'Conciliación', exact: true })
+		.click();
+	const xlsx = page.getByRole('link', { name: 'Exportar Excel', exact: true });
+	const [workbook] = await Promise.all([page.waitForEvent('download'), xlsx.click()]);
+	expect(workbook.suggestedFilename()).toMatch(/^report-movement-reconciliation-.*\.xlsx$/);
+	expect(await workbook.failure()).toBeNull();
+});
+
 for (const theme of ['light', 'dark'] as const) {
 	test(`all report views and administration pass axe, fit 375 px and keep 44 px controls (${theme})`, async ({
 		page

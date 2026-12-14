@@ -8,7 +8,7 @@ import {
 	totalConfirmedUnsettled,
 	totalSettlementDelay
 } from '$lib/domain/received-money-reports';
-import { requirePermissionIn } from '$lib/server/auth/permissions';
+import { hasPermissionIn, requirePermissionIn } from '$lib/server/auth/permissions';
 import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
@@ -61,6 +61,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	}
 
 	return {
+		// The export needs report.export on top of the two view permissions this page already requires.
+		canExport: hasPermissionIn(locals.permissions, 'report.export'),
 		view: reportView(url.searchParams, MOVEMENT_REPORT_VIEWS),
 		page: reportPage(url.searchParams.get('page')),
 		campaign: campaign.data,
