@@ -237,6 +237,70 @@ describe('homeTasks: draw alerts of received money (S1-14, SAN-179)', () => {
 			action: 'Ver ventas por confirmar'
 		});
 	});
+	it('names the nearest cutoff once and counts the other draws', () => {
+		const draw = (n: number) => ({
+			...alerts.beforeCutoff[0],
+			drawId: `d${n}`,
+			name: `Sorteo ${n}`
+		});
+		const two = homeTasks(
+			input({ drawAlerts: { ...alerts, beforeCutoff: [draw(1), draw(2)] } })
+		).filter((t) => t.key.startsWith('cutoff-'));
+		expect(two.map((t) => t.key)).toEqual(['cutoff-d1']);
+		expect(plain(two[0].detail)).toMatch(
+			/en el sorteo\. «Sorteo 2» también tiene movimientos sin confirmar antes de su corte\.$/
+		);
+		const three = homeTasks(
+			input({ drawAlerts: { ...alerts, beforeCutoff: [draw(1), draw(2), draw(3)] } })
+		).filter((t) => t.key.startsWith('cutoff-'));
+		expect(three).toHaveLength(1);
+		expect(plain(three[0].detail)).toMatch(
+			/Otros 2 sorteos también tienen movimientos sin confirmar antes de su corte\.$/
+		);
+	});
+	it('lists unprocessed collector cash once, as «cobro enviado» with the draw it would miss', () => {
+		const tasks = homeTasks(
+			input({
+				submitted: submitted([
+					{ name: 'Jorge Medina', count: 1, amount: '10000.00', settlement: 's1' }
+				]),
+				drawAlerts: {
+					...alerts,
+					beforeCutoff: [
+						{
+							...alerts.beforeCutoff[0],
+							movements: 1,
+							amount: 10000,
+							cashMovements: 1,
+							cashAmount: 10000
+						},
+						{
+							...alerts.beforeCutoff[0],
+							drawId: 'd2',
+							name: 'Sorteo final',
+							movements: 2,
+							amount: 30000,
+							cashMovements: 1,
+							cashAmount: 10000
+						}
+					]
+				},
+				can: { viewSettlements: true, openSettlement: true, viewMovements: true }
+			})
+		);
+		expect(tasks.map((t) => t.key)).toEqual([
+			'submitted-c1',
+			'cutoff-d2',
+			'pending-sale-movements'
+		]);
+		expect(plain(tasks[0].detail)).toMatch(
+			/Si no se procesa antes de congelar el padrón de «Sorteo de noviembre», no cuenta en ese sorteo\.$/
+		);
+		expect(plain(tasks[1].title)).toBe(
+			'1 movimiento sin confirmar con fecha anterior al corte de «Sorteo final»'
+		);
+		expect(plain(tasks[1].detail)).toMatch(/^\$ 20\.000\./);
+	});
 	it('says it without a link when the role cannot go there', () => {
 		const tasks = homeTasks(input({ drawAlerts: alerts }));
 		expect(tasks.every((t) => t.target === null && t.action === '')).toBe(true);

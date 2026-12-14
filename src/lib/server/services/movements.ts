@@ -212,6 +212,8 @@ type DrawAlertsRow = {
 		payment_cutoff_at: string;
 		movements: number;
 		amount: number | string;
+		cash_movements?: number;
+		cash_amount?: number | string;
 	}[];
 	pending_sale: {
 		movements: number;
@@ -247,7 +249,9 @@ export async function readDrawAlerts(
 			drawDate: d.draw_date,
 			paymentCutoffAt: d.payment_cutoff_at,
 			movements: Number(d.movements),
-			amount: Number(d.amount)
+			amount: Number(d.amount),
+			cashMovements: Number(d.cash_movements ?? 0),
+			cashAmount: Number(d.cash_amount ?? 0)
 		})),
 		pendingSale: {
 			movements: Number(pending?.movements ?? 0),

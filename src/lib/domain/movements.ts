@@ -267,6 +267,9 @@ export interface DrawCutoffAlert {
 	paymentCutoffAt: string;
 	movements: number;
 	amount: number;
+	/** The part that is collector cash still unprocessed («cobro enviado sin procesar» on the home). */
+	cashMovements?: number;
+	cashAmount?: number;
 }
 /** SAN-179: pending movements proposed to a pending sale; they cannot be confirmed until the sale is. */
 export interface PendingSaleAlert {
