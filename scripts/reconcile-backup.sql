@@ -10,7 +10,9 @@
 --     < scripts/reconcile-backup.sql
 --
 -- Sections 1-4b are totals per campaign (bonds, payments, settlements, collector balances).
--- Section 5 lists integrity checks that must return zero rows. Section 6 is pending (Phase 11).
+-- Section 5 lists integrity checks that must return zero rows. Section 6 covers draws and prizes. Section 7 (SAN-216) covers received money:
+-- movements, allocations, claims and settings totals (7-7d) and integrity checks 7e-7g. Payer data
+-- (payer accounts, payloads, concepts) is never exported, so it is not reconciled here.
 
 \echo '== 1. bonds per campaign and commercial status (count, total_value)'
 select campaign_id, commercial_status, count(*) as bonds, coalesce(sum(total_value), 0)::text as total_value
@@ -134,3 +136,82 @@ left join public.prize_awards pa on pa.prize_id = pr.id
 group by pr.id, pr.status
 having count(pa.id) filter (where pa.status <> 'annulled') > 1
   or (pr.status = 'delivered') <> (count(pa.id) filter (where pa.status = 'delivered') = 1);
+
+\echo '== 7. received movements per campaign, status and method (count, gross); campaign is empty while unidentified (SAN-216)'
+select campaign_id, status, method, count(*) as movements, coalesce(sum(gross_amount), 0)::text as gross_amount
+from public.received_movements
+group by campaign_id, status, method
+order by campaign_id nulls first, status, method;
+
+\echo '== 7b. movement allocations per status and kind (count, amount)'
+select a.status, a.kind, count(*) as allocations, coalesce(sum(a.amount), 0)::text as amount
+from public.movement_allocations a
+group by a.status, a.kind
+order by a.status, a.kind;
+
+\echo '== 7c. movement claims per status'
+select status, count(*) as claims
+from public.movement_claims
+group by status
+order by status;
+
+\echo '== 7d. movement settings (single row)'
+select claim_expiry_days, cash_max_days_without_settlement, match_window_hours, amount_tolerance::text as amount_tolerance
+from public.movement_settings;
+
+\echo '== 7e. integrity: live payments of a movement differ from its applied installment allocations (expect 0 rows)'
+select m.id as movement_id,
+  coalesce(p.amount, 0)::text as live_payments,
+  coalesce(a.amount, 0)::text as applied_allocations
+from public.received_movements m
+left join (
+  select received_movement_id, sum(amount) as amount
+  from public.payments
+  where received_movement_id is not null and status not in ('annulled', 'adjusted')
+  group by received_movement_id
+) p on p.received_movement_id = m.id
+left join (
+  select movement_id, sum(amount) as amount
+  from public.movement_allocations
+  where kind = 'installment' and status = 'applied'
+  group by movement_id
+) a on a.movement_id = m.id
+where coalesce(p.amount, 0) <> coalesce(a.amount, 0);
+
+\echo '== 7e2. integrity: an applied installment allocation whose payment is missing, annulled or of another movement (expect 0 rows)'
+select a.id as allocation_id, a.payment_id
+from public.movement_allocations a
+left join public.payments p on p.id = a.payment_id
+where a.kind = 'installment' and a.status = 'applied'
+  and (p.id is null or p.status in ('annulled', 'adjusted') or p.received_movement_id is distinct from a.movement_id);
+
+\echo '== 7f. integrity: movement status differs from the status derived from its allocations (expect 0 rows)'
+select m.id as movement_id, m.status, d.expected
+from public.received_movements m
+join lateral (
+  select case
+      when m.reversed_at is not null then 'reverted'
+      when x.applied and (x.reserved < m.gross_amount or x.proposed) then 'partially_applied'
+      when x.applied then 'confirmed'
+      when x.proposed then 'identified'
+      when x.reserved < m.gross_amount and (x.ret or x.na) then 'partially_applied'
+      when x.reserved = m.gross_amount and x.ret then 'returned'
+      when x.reserved = m.gross_amount and x.na then 'not_applicable'
+      else 'unidentified' end as expected
+  from (
+    select coalesce(sum(amount) filter (where status in ('proposed', 'applied')), 0) as reserved,
+      coalesce(bool_or(kind = 'installment' and status = 'proposed'), false) as proposed,
+      coalesce(bool_or(kind = 'installment' and status = 'applied'), false) as applied,
+      coalesce(bool_or(kind = 'return' and status in ('proposed', 'applied')), false) as ret,
+      coalesce(bool_or(kind = 'not_applicable' and status in ('proposed', 'applied')), false) as na
+    from public.movement_allocations where movement_id = m.id
+  ) x
+) d on true
+where m.status is distinct from d.expected;
+
+\echo '== 7g. integrity: live allocations (proposed or applied) exceed the movement gross (expect 0 rows)'
+select m.id as movement_id, m.gross_amount::text as gross_amount, sum(a.amount)::text as allocated
+from public.received_movements m
+join public.movement_allocations a on a.movement_id = m.id and a.status in ('proposed', 'applied')
+group by m.id, m.gross_amount
+having sum(a.amount) > m.gross_amount;

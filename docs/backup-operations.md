@@ -49,6 +49,8 @@ Recommended policy:
 - Current account.
 - Draws and rosters.
 - Winners and prizes.
+- Received money: movements, their allocations to installments, transfer claims and the movement
+  settings (SAN-216).
 - Audit.
 
 ## Storage
@@ -117,15 +119,21 @@ Even if backups exist, the system must allow exporting administrative reports:
 Generated on demand as CSV (UTF-8 with BOM, CRLF, formula-safe text cells) at
 `/campaigns/[id]/backups` (page) and `/campaigns/[id]/backups/export/[kind]` (download):
 
-| Export                     | `kind`                   | Source                                                     | Extra permission        |
-| -------------------------- | ------------------------ | ---------------------------------------------------------- | ----------------------- |
-| Bonds per campaign         | `bonds`                  | `bonds` + active `bond_numbers`                            | `bond.view`             |
-| Payments by period         | `payments`               | `payments` (`?from=&to=` on `payment_date`)                | `payment.view`          |
-| Settlements                | `settlements`            | `settlements` + collector name                             | `settlement.view`       |
-| Collector current accounts | `collector-ledger`       | `collector_ledger_entries` (`?from=&to=` on `occurred_at`) | `collector.ledger.view` |
-| Settlement corrections     | `settlement-corrections` | `settlement_corrections` (via its settlement's campaign)   | `settlement.view`       |
-| Frozen rosters             | `frozen-rosters`         | `draw_roster_entries` of `frozen` rosters + draw           | `draw.view`             |
-| Winners and prizes         | `winners-prizes`         | `prizes` + draw, winning number, awards, reversals         | `draw.view`             |
+| Export                     | `kind`                            | Source                                                              | Extra permission             |
+| -------------------------- | --------------------------------- | ------------------------------------------------------------------- | ---------------------------- |
+| Bonds per campaign         | `bonds`                           | `bonds` + active `bond_numbers`                                     | `bond.view`                  |
+| Payments by period         | `payments`                        | `payments` (`?from=&to=` on `payment_date`)                         | `payment.view`               |
+| Settlements                | `settlements`                     | `settlements` + collector name                                      | `settlement.view`            |
+| Collector current accounts | `collector-ledger`                | `collector_ledger_entries` (`?from=&to=` on `occurred_at`)          | `collector.ledger.view`      |
+| Settlement corrections     | `settlement-corrections`          | `settlement_corrections` (via its settlement's campaign)            | `settlement.view`            |
+| Frozen rosters             | `frozen-rosters`                  | `draw_roster_entries` of `frozen` rosters + draw                    | `draw.view`                  |
+| Winners and prizes         | `winners-prizes`                  | `prizes` + draw, winning number, awards, reversals                  | `draw.view`                  |
+| Received movements         | `received-movements`              | `received_movements` of the campaign                                | `movement.view`              |
+| Unidentified movements     | `received-movements-unassigned`   | `received_movements` with no campaign yet                           | `movement.view`              |
+| Movement allocations       | `movement-allocations`            | `movement_allocations` (via the movement's campaign)                | `movement.view`              |
+| Unassigned allocations     | `movement-allocations-unassigned` | allocations of movements with no campaign (returns, not applicable) | `movement.view`              |
+| Transfer claims            | `movement-claims`                 | `movement_claims` (via the claimed sale's campaign)                 | `movement.view`, `sale.view` |
+| Movement settings          | `movement-settings`               | `movement_settings` (one global row, same in every campaign)        | `movement.view`              |
 
 Correction links (SAN-114): `payments` includes `replaces_payment_id` (links an `adjusted` payment to
 its replacement), `collector-ledger` includes `corrects_sale_id` (links cross-collector
@@ -156,6 +164,27 @@ status, `excludes_from_consolation`, annulment date and reason, the winning numb
 award, else the latest annulled one): award id and status, bond, buyer and collector ids, award and
 delivery times and delivery notes. `awards_count` and `delivery_reversals_count` show the history
 behind the current award. Times are Buenos Aires wall-clock.
+
+Received money (SAN-216): `payments` also carries `received_movement_id`, `paid_at`, `confirmed_at`,
+`confirmed_by`, `rendered_at`, `counts_from_date` and `counts_from_date_overridden`. Every selection
+is an explicit column list (never `*`). Amounts are exact text.
+
+- **Payer data is never exported.** The tables `payer_accounts`, `payer_account_buyers` and
+  `ingestion_events` (raw payloads and verification results) are not in any export, and neither are
+  `received_movements.payer_account_id`, `received_movements.concept` (free text that often holds the
+  payer's name) nor `received_movements.collector_note`. `operation_number` and `receiving_account`
+  stay, because a restore needs them (they are unique together). A unit test fails if a forbidden
+  table or column appears in any backup or report export.
+- **Purged payer data stays purged after a restore.** A restore from these CSVs never brings payer
+  accounts, payloads or concepts back. A restore from a Supabase backup brings back whatever the
+  backup held, so the purge jobs (payload, unlinked payer accounts) must be run again on the
+  restored database before reopening, and payer data purged since the backup must be purged again.
+- **Movements without a campaign.** `received_movements.campaign_id` is empty while a movement is
+  unidentified, so the per-campaign export would never see it. Those rows are exported by their own
+  kinds, `received-movements-unassigned` and `movement-allocations-unassigned` (allocations of
+  returned or not-applicable movements have no sale). They list every such row regardless of the
+  campaign page they are downloaded from. Back up both kinds, plus the per-campaign ones, to cover
+  all the money received. `movement-settings` is one global row.
 
 ### Checklist in the app
 
@@ -246,7 +275,10 @@ It reports: bonds per campaign and status (count and value), payments per campai
 (count and amount), correction link counts and deltas, settlements per campaign and status (totals), collector balances per campaign
 (credits minus debits, annulled entries excluded), frozen roster entry counts per draw (section 6;
 compare them with the source before reopening), prizes per draw and status with their winning
-numbers and awards (section 6b) and integrity checks that must return no rows (sections 5a-5c, 6c). Differences must be explained by the
+numbers and awards (section 6b) and received money totals (sections 7-7d: movements per campaign, status and method; allocations per
+status and kind; claims per status; the settings row) and integrity checks that must return no rows
+(sections 5a-5c, 6c, 7e-7g: live payments of a movement against its applied allocations, movement
+status against its allocations, live allocations exceeding the movement's gross). Differences must be explained by the
 accepted loss window only; anything else blocks reopening.
 
 ### Restore drills
