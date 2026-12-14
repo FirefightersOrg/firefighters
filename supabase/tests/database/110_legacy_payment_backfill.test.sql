@@ -155,7 +155,8 @@ select results_eq($$select mismatched,ok from public.movement_legacy_reconcile()
 reset role;
 -- undo inside the test: rebuild the allocation as applied (a new row)
 insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,payment_id)
-select movement_id,kind,sale_id,installment_id,payment_plan_id,amount,'applied','manual',payment_id from public.movement_allocations where id=(select id from saved);
+select movement_id,kind,sale_id,installment_id,payment_plan_id,amount,'proposed','manual',payment_id from public.movement_allocations where id=(select id from saved);
+update public.movement_allocations set status='applied' where payment_id=pg_temp.id('p2') and status='proposed';
 
 -- Cutover
 select pg_temp.act(1); set local role authenticated;

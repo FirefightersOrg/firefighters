@@ -40,14 +40,15 @@ begin
   values(p.campaign_id,'legacy','legacy:'||p.id,p.payment_method,p.amount,
     p.payment_date::timestamp at time zone 'America/Argentina/Buenos_Aires','date_only','unverified','bomberos',p_actor)
   returning id into v_movement;
+  -- The payment is linked first: an applied allocation is accepted only for a payment of its movement (SAN-221).
+  update public.payments set received_movement_id = v_movement,
+      paid_at = coalesce(paid_at, payment_date::timestamp at time zone 'America/Argentina/Buenos_Aires')
+    where id = p.id;
   insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method,
     identified_by,payment_id)
   select v_movement,'installment',p.sale_id,i.id,i.payment_plan_id,pi.amount_applied,'applied','manual',p_actor,p.id
     from public.payment_installments pi join public.installments i on i.id = pi.installment_id
     where pi.payment_id = p.id order by i.id;
-  update public.payments set received_movement_id = v_movement,
-      paid_at = coalesce(paid_at, payment_date::timestamp at time zone 'America/Argentina/Buenos_Aires')
-    where id = p.id;
   perform set_config('app.legacy_backfill','',true);
   return v_movement;
 end $$;
