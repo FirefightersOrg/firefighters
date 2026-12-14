@@ -98,6 +98,11 @@ describe('/campaigns/[id]/reports/movimientos load', () => {
 		for (const [, args] of rpc.mock.calls) expect(args.p_campaign_id).toBe(CAMPAIGN_ID);
 	});
 
+	it('tells the page whether the person may export (report.export on top of both view permissions)', async () => {
+		expect((await load(event(setup().locals)))!.canExport).toBe(false);
+		expect((await load(event(setup([...BOTH, 'report.export']).locals)))!.canExport).toBe(true);
+	});
+
 	it('accepts a view and a page, ignores an unknown view', async () => {
 		const { locals } = setup();
 		expect((await load(event(locals, '?view=reconciliation&page=2')))!).toMatchObject({

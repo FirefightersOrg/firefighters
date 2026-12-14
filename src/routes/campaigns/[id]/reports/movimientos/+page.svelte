@@ -4,6 +4,7 @@
 	import { PageHeader } from '$lib/components/ui';
 	import ReportView from '$lib/components/reports/ReportView.svelte';
 	import { movementModel } from '$lib/components/reports/movement-models';
+	import { MOVEMENT_VIEW_EXPORT_KEYS } from '$lib/domain/movement-report-exports';
 	import { MOVEMENT_REPORT_VIEWS } from '$lib/report-views';
 	import type { PageProps } from './$types';
 
@@ -38,7 +39,8 @@
 		rows={model.rows}
 		totals={model.totals}
 		empty={model.empty}
-		canExport={false}
+		report={MOVEMENT_VIEW_EXPORT_KEYS[view]}
+		canExport={data.canExport}
 	/>
 	{#if model.note}<p class="text-body-sm text-muted">{model.note}</p>{/if}
 </div>

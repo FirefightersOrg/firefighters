@@ -22,7 +22,7 @@ const ZERO = {
 	paymentDifference: '0.00'
 };
 
-function page(view: string, populated = true) {
+function page(view: string, populated = true, canExport = false) {
 	const aging = populated
 		? [
 				{
@@ -75,6 +75,7 @@ function page(view: string, populated = true) {
 			data: {
 				campaign: mapCampaignRow(campaignRow()),
 				view,
+				canExport,
 				page: 1,
 				aging: buildAgingMatrix(aging),
 				cash: { rows: cash, totals: totalCashInCustody(cash) },
@@ -138,5 +139,19 @@ describe('received money report views', () => {
 		expect(page('delay', false)).toContain('Todavía no se rindió ningún pago de movimientos.');
 		expect(page('unsettled', false)).toContain('No hay pagos confirmados esperando una rendición.');
 		expect(page('reconciliation', false)).toContain('no hay diferencias');
+	});
+
+	it.each([
+		['aging', 'movement-inbox-aging'],
+		['cash', 'movement-cash-in-custody'],
+		['delay', 'movement-settlement-delay'],
+		['unsettled', 'movement-confirmed-unsettled'],
+		['reconciliation', 'movement-reconciliation']
+	])('shows the CSV and Excel links of view %s only with permission to export', (view, key) => {
+		const body = page(view, true, true);
+		expect(body).toContain(`/reports/export/${key}?format=csv`);
+		expect(body).toContain(`/reports/export/${key}?format=xlsx`);
+		expect(body).toContain('Exportar CSV');
+		expect(page(view, true, false)).not.toContain('/reports/export/');
 	});
 });
