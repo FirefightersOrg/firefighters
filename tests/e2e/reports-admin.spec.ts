@@ -3,7 +3,11 @@ import { expect, test } from '@playwright/test';
 import { findDemoIds, signedInClient, type DemoIds } from '../../scripts/demo-screens';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import { seedDemo } from '../../scripts/seed-demo';
-import { OPERATIONAL_VIEWS, FINANCIAL_VIEWS } from '../../src/lib/report-views';
+import {
+	OPERATIONAL_VIEWS,
+	FINANCIAL_VIEWS,
+	MOVEMENT_REPORT_VIEWS
+} from '../../src/lib/report-views';
 import { baDay, createDraftCampaign, login, open, runId } from './helpers';
 
 let ids: DemoIds;
@@ -58,6 +62,26 @@ test('legacy report URLs still work, tabs preserve filters and paging keeps the 
 	expect(await download.failure()).toBeNull();
 });
 
+test('the movement reports open from the operational reports and switch views (SAN-216)', async ({
+	page
+}) => {
+	await open(page, `${campaign()}/reports`);
+	await page.getByRole('link', { name: 'Reportes de movimientos', exact: true }).click();
+	await expect(page).toHaveURL(/\/reports\/movimientos/);
+	await expect(
+		page.getByRole('heading', { name: 'Antigüedad de los movimientos pendientes', exact: true })
+	).toBeVisible();
+	await page
+		.getByRole('navigation', { name: 'Vistas del reporte' })
+		.getByRole('link', { name: 'Conciliación', exact: true })
+		.click();
+	await expect(page).toHaveURL(/view=reconciliation/);
+	await expect(
+		page.getByRole('heading', { name: 'Conciliación de movimientos y pagos', exact: true })
+	).toBeVisible();
+	await expect(page.getByLabel('Totales del reporte')).toBeAttached();
+});
+
 for (const theme of ['light', 'dark'] as const) {
 	test(`all report views and administration pass axe, fit 375 px and keep 44 px controls (${theme})`, async ({
 		page
@@ -69,6 +93,10 @@ for (const theme of ['light', 'dark'] as const) {
 			...OPERATIONAL_VIEWS.map((v) => ({ path: `/reports?view=${v.id}`, report: true })),
 			...FINANCIAL_VIEWS.map((v) => ({
 				path: `/reports/financial?view=${v.id}${v.id === 'ledger' ? `&collector=${ids.collector}` : v.id === 'roster' ? `&draw=${ids.finishedDraw}` : ''}`,
+				report: true
+			})),
+			...MOVEMENT_REPORT_VIEWS.map((v) => ({
+				path: `/reports/movimientos?view=${v.id}`,
 				report: true
 			})),
 			...['audit', 'commissions', 'configuracion', 'backups'].map((path) => ({

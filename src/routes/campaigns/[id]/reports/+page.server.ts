@@ -94,6 +94,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		collectors: collectors.data ?? [],
 		canExport: hasPermissionIn(locals.permissions, 'report.export'),
 		canViewFinancial: hasPermissionIn(locals.permissions, 'report.view_financial'),
+		/** SAN-216: the received-money reports need both permissions. */
+		canViewMovementReports:
+			hasPermissionIn(locals.permissions, 'report.view_financial') &&
+			hasPermissionIn(locals.permissions, 'movement.view'),
 		bondsByStatus: buildStatusMatrix(byStatus.data!),
 		bondsByCollector: { rows: byCollector.data!, totals: totalBondsByCollector(byCollector.data!) },
 		installments: pivotInstallments(installments.data!),

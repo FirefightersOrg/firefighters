@@ -85,7 +85,12 @@
 		{ label: 'Reportes operativos', href: resolve('/campaigns/[id]/reports', { id: campaign.id }) },
 		{ label: 'Reportes financieros' }
 	]}
-/>
+>
+	{#snippet actions()}{#if data.canViewMovementReports}<Button
+				href={resolve('/campaigns/[id]/reports/movimientos', { id: campaign.id })}
+				>Reportes de movimientos</Button
+			>{/if}{/snippet}
+</PageHeader>
 <div class="min-w-0 space-y-4">
 	<Disclosure summary="Filtrar reportes">
 		<form method="GET" class="grid gap-3 sm:grid-cols-3 sm:items-end">
