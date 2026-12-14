@@ -92,12 +92,12 @@ select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10
 select lives_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'cash', pg_temp.app('i_a1', 10), pg_temp.today(), null, ' Entregado en mano ') $$,
   'today is accepted, with a note');
 select is((select note from public.portal_my_sale_submissions(pg_temp.id('sale_a')) where amount = 10), 'Entregado en mano', 'the note is trimmed and returned');
-select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 40, 'transfer', pg_temp.app('i_a1', 40)) $$,
+select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 40, 'cash', pg_temp.app('i_a1', 40)) $$,
   '23514', 'payment applications exceed installment amount', 'other drafts reserve the installment balance (60 + 10 + 40 > 100)');
 select lives_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 30, 'cash', pg_temp.app('i_a1', 30)) $$,
   'the exact remaining balance is accepted');
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 0, 'cash', pg_temp.app('i_a2', 1)) $$, '22023', null, 'zero amount');
-select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'check', pg_temp.app('i_a2', 10)) $$, '22023', null, 'method outside cash/transfer');
+select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'check', pg_temp.app('i_a2', 10)) $$, '22023', null, 'method outside cash');
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'cash', pg_temp.app('i_a2', 9)) $$, '22023',
   'payment applications must equal the payment amount', 'applications must add up to the amount');
 select throws_ok($$ select public.portal_payment_submit(pg_temp.id('sale_a'), 10, 'cash', pg_temp.app('i_b1', 10)) $$, '23514', null,

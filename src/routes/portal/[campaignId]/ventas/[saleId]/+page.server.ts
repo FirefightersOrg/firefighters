@@ -162,7 +162,7 @@ export const actions: Actions = {
 					saleId,
 					installmentId: values.installmentId,
 					amount: centsToDecimalString(cents!),
-					paymentMethod: values.paymentMethod as 'cash' | 'transfer',
+					paymentMethod: 'cash',
 					paymentDate: values.paymentDate,
 					note: values.note || undefined
 				},

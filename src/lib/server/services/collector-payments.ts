@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { PAYMENT_ANNULMENT_REASON_MAX, PAYMENT_METHODS } from '$lib/domain/payments';
+import { PAYMENT_ANNULMENT_REASON_MAX } from '$lib/domain/payments';
 import { hasPermissionIn } from '$lib/server/auth/permissions';
 import type { PermissionCode } from '$lib/server/auth/permission-codes';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
@@ -8,7 +8,8 @@ import { SettlementServiceError } from './settlements';
 import { buenosAiresInstant } from './movements';
 
 /**
- * Collector-submitted payments (SAN-147). Cash creates a received movement; transfers create a claim.
+ * Collector-submitted payments (SAN-147). `submitCollectorPayment` registers cash only and creates a received
+ * movement; a transfer is notified with `submitTransferClaim` (S1-13), never as a payment (SAN-223).
  * Cash counts after manual confirmation, independently of settlement close. The collector is NEVER an input: the RPC resolves it
  * from the session. Errors are translated to neutral Spanish here (the database messages are English).
  */
@@ -23,7 +24,7 @@ export const submitCollectorPaymentSchema = z.object({
 	saleId: uuid,
 	installmentId: uuid,
 	amount: money,
-	paymentMethod: z.enum(PAYMENT_METHODS),
+	paymentMethod: z.literal('cash'),
 	paymentDate: z.string().date().optional(),
 	note: z
 		.string()
@@ -49,6 +50,10 @@ export interface CollectorPaymentContext {
 type RpcError = { code?: string; message?: string };
 
 const MESSAGES: [RegExp, string][] = [
+	[
+		/transfer payments must be notified/,
+		'Las transferencias se avisan con «Avisar transferencia», no como cobro en efectivo.'
+	],
 	[/date cannot be in the future/, 'La fecha del cobro no puede ser futura.'],
 	[
 		/payment date cannot be before the sale date/,
@@ -109,7 +114,7 @@ async function rpc<T>(client: SupabaseClient, name: string, args: Record<string,
 	return result.data as T;
 }
 
-/** Collector: register a collection of one installment. Returns a cash movement id or a transfer claim id. */
+/** Collector: register a cash collection of one installment. Returns the cash movement id. Transfers go through `submitTransferClaim`. */
 export async function submitCollectorPayment(
 	client: SupabaseClient,
 	input: SubmitCollectorPaymentInput,

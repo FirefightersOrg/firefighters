@@ -60,6 +60,8 @@ describe('collector payments service', () => {
 			{ amount: '0' },
 			{ amount: '1.005' },
 			{ paymentMethod: 'check' },
+			// SAN-223: a transfer is a notice (submitTransferClaim), never a payment.
+			{ paymentMethod: 'transfer' },
 			{ saleId: 'x' },
 			{ paymentDate: 'ayer' },
 			{ note: 'x'.repeat(501) }
@@ -100,6 +102,14 @@ describe('collector payments service', () => {
 				{ code: '22023', message: 'payment date cannot be in the future' },
 				'validation',
 				'La fecha del cobro no puede ser futura.'
+			],
+			[
+				{
+					code: '22023',
+					message: 'transfer payments must be notified with portal_transfer_claim_submit'
+				},
+				'validation',
+				'Las transferencias se avisan con «Avisar transferencia», no como cobro en efectivo.'
 			],
 			[
 				{ code: '23514', message: 'payment applications exceed installment amount' },
