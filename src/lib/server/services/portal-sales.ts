@@ -21,8 +21,7 @@ export const portalSaleSchema = saleRegisterSchema
 	.extend({
 		buyerId: z.guid().nullable(),
 		newBuyer: newPortalBuyerSchema.nullable(),
-		collectInitial: z.boolean(),
-		paymentMethod: z.enum(['cash', 'transfer'])
+		collectInitial: z.boolean()
 	})
 	.refine((v) => (v.buyerId !== null) !== (v.newBuyer !== null));
 export type PortalSaleInput = z.output<typeof portalSaleSchema>;
@@ -101,7 +100,8 @@ export async function submitPortalSale(
 		p_request_id: ctx.requestId,
 		p_new_buyer: v.newBuyer,
 		p_collect_initial: v.collectInitial,
-		p_payment_method: v.paymentMethod
+		// The initial collection is cash only; transfers are notified once the sale is approved (SAN-224).
+		p_payment_method: 'cash'
 	});
 	if (typeof id !== 'string' || !z.guid().safeParse(id).success)
 		throw new SaleServiceError('internal', GENERIC_ERROR_MESSAGE);
