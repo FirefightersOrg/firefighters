@@ -740,6 +740,8 @@ See 5.5 and 3.6: `settlement_totals` and `settlement_close` read every attached 
 
 ### 8.7 Migration of existing `payments` (Decision Q6, agreed in the review of #225)
 
+Implemented in SAN-218 (`20270164000000`); the cutover checklist and rollback notes are in `docs/legacy-payments-cutover.md`. Since the register's screens shipped before this ticket, the feature flag closes the **legacy** path (`settlement_add_payment`) instead of gating the new one, and collector drafts block the cutover instead of being converted (point 3, second option).
+
 Decision: **backfill**, so the register really is the single source of truth. The backfill **does** write payment rows: it sets `payments.received_movement_id` (and `paid_at` where known) on existing payments. It does not change amount, status, dates, installments, draws or the ledger.
 
 1. One `legacy` movement per existing payment of campaigns that are not `closed`/`annulled`: `source = 'legacy'`, `source_ref = 'legacy:<payment id>'`, `gross_amount = payment.amount`, `method = payment.payment_method`, `paid_at` = the payment's date at the start of its Buenos Aires day with `paid_at_precision = 'date_only'`, `verification = 'unverified'`, `custody = 'bomberos'` (cash already settled) and status from the payment (`confirmed` -> `confirmed`). `annulled` and `adjusted` payments are not backfilled.
