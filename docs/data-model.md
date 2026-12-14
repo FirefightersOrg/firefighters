@@ -1254,3 +1254,8 @@ From the reviews of #226 to #233; none closes a bug reachable today.
     - a concept that is the number alone also counts;
     - a year, an amount or «cuota 2» proposes nothing.
   - `movement_dispose` refuses a disposition larger than the remainder with its own message.
+- **`20270168000000_bond_installment_lock_order.sql`:** one lock order for bonds and installments.
+  - `movement_confirm` locks bond, then sale, then installments.
+  - `settlement_close` and `payment_apply_correction` used to lock installments first and update the bond snapshot last, so a confirmation and a close or correction on the same installment could deadlock (40P01). Both now lock the affected bonds (`for no key update`, ordered by id) before any installment.
+  - `112b` covers it: while a confirmation holds the bond, the close and the correction wait on it without having locked the installment.
+  - It also covers the S1-7 races. Attach and annul on the same payment: the annulment waits and then asks to detach. Attach and a second confirmation batch of the same movement: attaching a transfer locks only its payment, so both complete.
