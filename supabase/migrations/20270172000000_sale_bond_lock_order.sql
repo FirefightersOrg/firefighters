@@ -192,7 +192,6 @@ begin
     raise exception 'sale id and reason (1..1000 characters) are required'
       using errcode = 'invalid_parameter_value';
   end if;
-  -- Lock order sale -> bond, the same as marking and as payment admission.
   -- SAN-226: bond before sale, the order of movement_confirm. A sale's bond never changes.
   perform 1 from public.bonds where id = (select s.bond_id from public.sales s where s.id = p_sale_id) for update;
   select * into v_sale from public.sales where id = p_sale_id for update;
