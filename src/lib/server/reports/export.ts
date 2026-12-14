@@ -5,6 +5,10 @@
  */
 import ExcelJS from 'exceljs';
 import { buildCsv } from '$lib/domain/csv-export';
+import {
+	reconciliationExportRows,
+	RECONCILIATION_EXPORT_LIMIT
+} from '$lib/domain/movement-report-exports';
 import type { FinancialFilters } from '$lib/domain/financial-reports';
 import {
 	excelCellValue,
@@ -29,6 +33,13 @@ import {
 	getInstallmentsReport,
 	getOverdueSales
 } from '$lib/server/repositories/reports';
+import {
+	getCashInCustody,
+	getConfirmedUnsettled,
+	getInboxAging,
+	getMovementReconciliation,
+	getSettlementDelay
+} from '$lib/server/repositories/received-money-reports';
 import type { RepositoryResult } from '$lib/server/repositories/campaigns';
 
 export interface ReportDataset {
@@ -102,6 +113,32 @@ export async function loadReportDataset(
 		case 'prizes':
 			result = await getPrizesReport(supabase, campaignId, financial);
 			break;
+		// Movement reports (SAN-216): no filters. The SQL readers check movement.view + report.view_financial.
+		case 'movement-inbox-aging':
+			result = await getInboxAging(supabase, campaignId);
+			break;
+		case 'movement-cash-in-custody':
+			result = await getCashInCustody(supabase, campaignId);
+			break;
+		case 'movement-settlement-delay':
+			result = await getSettlementDelay(supabase, campaignId);
+			break;
+		case 'movement-confirmed-unsettled':
+			result = await getConfirmedUnsettled(supabase, campaignId);
+			break;
+		case 'movement-reconciliation': {
+			// The reader has no offset, so it cannot be paged: take its maximum (1000 differing movements, the
+			// worst first) plus the total row of the whole campaign. A capped list says so in the total row.
+			const report = await getMovementReconciliation(
+				supabase,
+				campaignId,
+				RECONCILIATION_EXPORT_LIMIT
+			);
+			result = report.error
+				? { data: null, error: report.error }
+				: { data: reconciliationExportRows(report.data), error: null };
+			break;
+		}
 	}
 	if (result.error) return { ok: false, kind: 'failed', error: result.error };
 	const def = REPORT_EXPORTS[key];

@@ -1229,6 +1229,37 @@ The «A rendir» page reads `portal_my_cash_in_custody()` filtered by campaign (
 - `movement_legacy_reconcile()` (`movement.settings`), per campaign that is not closed or annulled: confirmed payments and amount, applied amount (allocations to those payments), confirmed payments without a movement, `mismatched` (applied allocations not equal to the payment), payments pending in a settlement, collector drafts, and `ok` when all of those are zero and the amounts match.
 - `movement_legacy_cutover(enabled, reason, request_id)` (`movement.settings`): `false` requires every campaign `ok` (checked under the settings row lock) and records who and when; `true` (rollback) is always allowed. Audited as `movement.legacy_cutover` with the reason; a retried request id is answered from its audit row.
 
+### Hardening of the received-money core (SAN-221)
+
+From the reviews of #226 to #233; none closes a bug reachable today.
+
+- **`20270166000000_movement_guards_hardening.sql`:**
+  - `ingestion_events` keeps `source`, `source_ref`, `received_at` and `payload_hash` immutable; `payer_purge` can still scrub the payload.
+  - `movement_allocations`:
+    - an allocation is born `suggested` or `proposed`; it is born `applied` only for the payment of the same movement and sale that is a correction's replacement (only an audited correction creates one) or that the legacy backfill names (`app.legacy_backfill`, SAN-218);
+    - a `released` row is frozen;
+    - nothing new is reserved or applied on a reverted movement;
+    - `payment_id` only on `installment` allocations.
+  - `payments`:
+    - `received_movement_id`, `paid_at` and `confirmed_at/by` are born in `movement_confirm` (or copied by a correction) and go from null to a value only in the legacy backfill;
+    - no insert is born with `counts_from_date_overridden`.
+- **`20270167000000_movement_intake_hardening.sql`:**
+  - `movement_ingest` refuses an operation number that normalizes to nothing or has more than 60 characters.
+  - A failed check of an automated source (`bank_statement`, `email`, `mercadopago`) keeps the event as `failed` with its error (design 7.4). Manual entry and collector cash still raise, so the person sees the error.
+  - The event never stores the third-party payer keys (`payer`, `payer_cuil`, `payer_cuit`, `payer_tax_id`), whatever its outcome: they are removed at insert. Before, a failed or ignored event kept them, out of reach of `payer_purge` because it has no movement. The hash is still computed from the original payload.
+  - The same `(source, source_ref)` with another payload hash is refused (`source reference reused with different content`) instead of being answered as a replay.
+  - `movement_create_manual` normalizes the receiving account: trimmed, single spaces, upper case.
+  - The concept rule reads bond numbers through `movement_concept_bond_numbers(concept)`:
+    - a number counts only after `bono(s)`, `nro(s)`, `n°`, `num`, `número(s)` or `#`, and a list joined by «,», «y» or «e» after the word counts too («bonos 12 y 15»); «-» and «/» do not join (dates and ranges);
+    - a concept that is the number alone also counts;
+    - a year, an amount or «cuota 2» proposes nothing.
+  - `movement_dispose` refuses a disposition larger than the remainder with its own message.
+- **`20270168000000_bond_installment_lock_order.sql`:** one lock order for bonds and installments.
+  - `movement_confirm` locks bond, then sale, then installments.
+  - `settlement_close` and `payment_apply_correction` used to lock installments first and update the bond snapshot last, so a confirmation and a close or correction on the same installment could deadlock (40P01). Both now lock the affected bonds (`for no key update`, ordered by id) before any installment, and so does `movement_revert`, which locks its payments' installments before calling the correction.
+  - `112b` covers it: while a confirmation holds the bond, the close and the correction wait on it without having locked the installment.
+  - It also covers the S1-7 races. Attach and annul on the same payment: the annulment waits and then asks to detach. Attach and a second confirmation batch of the same movement: attaching a transfer locks only its payment, so both complete.
+
 ### Lock order of bond and sale (SAN-226)
 
 `20270172000000_sale_bond_lock_order.sql` (follow-up of the review of #247).

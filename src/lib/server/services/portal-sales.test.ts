@@ -14,8 +14,7 @@ const input = {
 	buyerId: null,
 	newBuyer: { name: 'Ana', phone: '1234', address: '', document: '' },
 	paymentMode: 'full_payment' as const,
-	collectInitial: true,
-	paymentMethod: 'cash' as const
+	collectInitial: true
 };
 const mock = () => {
 	const rpc = vi.fn().mockResolvedValue({ data: uuid, error: null });

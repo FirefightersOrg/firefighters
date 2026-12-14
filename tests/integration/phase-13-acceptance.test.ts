@@ -30,6 +30,8 @@ import { GET as exportReport } from '../../src/routes/campaigns/[id]/reports/exp
  * the tests) so every figure can be compared across screens; each test only reads, so order is
  * irrelevant. The fixture uses relative dates and a 2099 campaign end: nothing expires.
  */
+// The movement exports (SAN-216) have their own acceptance in received-money-reports.test.ts.
+const PHASE_13_EXPORT_KEYS = REPORT_EXPORT_KEYS.filter((k) => !k.startsWith('movement-'));
 const { supabaseUrl, anonKey, seedEnv } = inject('integrationEnv');
 const seed = resolveSeedConfig(seedEnv);
 const options = { auth: { autoRefreshToken: false, persistSession: false } };
@@ -585,7 +587,7 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 					? `?draw=${drawId}`
 					: '';
 
-		it.each(REPORT_EXPORT_KEYS)(
+		it.each(PHASE_13_EXPORT_KEYS)(
 			'%s: header, row count and values agree in CSV and xlsx',
 			async (key) => {
 				const columns = REPORT_EXPORTS[key].columns;
@@ -776,7 +778,7 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 
 		it.each(ROLES)('%s: every export', async (role) => {
 			const [op, fin, canExport] = MATRIX[role];
-			for (const key of REPORT_EXPORT_KEYS) {
+			for (const key of PHASE_13_EXPORT_KEYS) {
 				const viewable = OPERATIONAL.includes(key) ? op : fin;
 				const search =
 					key === 'collector-ledger'
@@ -829,7 +831,7 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			expect((await outcome(() => operational(users.admin, { permissions }))).status).toBe(500);
 			expect((await outcome(() => financial(users.admin, { permissions }))).status).toBe(500);
 			expect((await outcome(() => dashboard(users.admin, { permissions }))).status).toBe(500);
-			for (const key of REPORT_EXPORT_KEYS) {
+			for (const key of PHASE_13_EXPORT_KEYS) {
 				expect(
 					(await outcome(() => exportCall(users.admin, key, 'csv', { permissions }))).status,
 					key

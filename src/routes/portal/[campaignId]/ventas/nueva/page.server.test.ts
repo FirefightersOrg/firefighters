@@ -21,7 +21,6 @@ const fields = {
 	name: 'Ana',
 	phone: '1234',
 	paymentMode: 'full_payment',
-	paymentMethod: 'cash',
 	saleDate: '2026-11-30',
 	firstDueDate: '2026-11-30'
 };

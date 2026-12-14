@@ -15,6 +15,14 @@ create function pg_temp.apps(text,numeric default 100) returns jsonb language sq
 create function pg_temp.pay(text) returns uuid language sql stable security definer as $$select id from public.payments where received_movement_id=pg_temp.id($1) and status='confirmed'$$;
 grant select,insert on ids to authenticated;
 grant execute on function pg_temp.id(text),pg_temp.day(),pg_temp.act(int),pg_temp.apps(text,numeric),pg_temp.pay(text) to authenticated,anon,service_role;
+-- SAN-224: «Nueva venta» no longer creates a transfer claim (portal_sale_submit is cash only). Claims created by the old
+-- path still exist, so the fixture builds one by direct insert (table guards: open, no movement, items + amount + date).
+create function pg_temp.legacy_initial_claim(text,text) returns void language sql as $$
+  insert into public.movement_claims(claimed_by,collector_id,claimed_amount,claimed_paid_at,sale_id,installments,request_id)
+  select 'b2090000-0000-0000-0000-000000000004'::uuid,pg_temp.id('ca'),i.amount,now(),pg_temp.id($1),
+    jsonb_build_array(jsonb_build_object('installment_id',i.id,'amount',i.amount)),$2
+  from public.installments i join public.payment_plans pp on pp.id=i.payment_plan_id
+  where pp.sale_id=pg_temp.id($1) and pp.status='active' and i.installment_number=1 $$;
 insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode,starts_at,ends_at)
 values(pg_temp.id('c'),'SAN209 cash',100,1,100,'base_number',pg_temp.day()-100,pg_temp.day()+365);
 update public.campaigns set status='active' where id=pg_temp.id('c');
@@ -94,12 +102,13 @@ select is((select pending_amount from public.portal_my_sale_installments(pg_temp
 select is((select submitted_amount from public.portal_my_sale_reserved(pg_temp.id('s2'))),60::numeric,'form reserves open claim');
 select throws_ok($$select public.portal_payment_submit(pg_temp.id('s2'),41,'cash',pg_temp.apps('i2',41),pg_temp.day(),'209-deny-claim-over')$$,'23514',null,'open claims reduce cash open balance');
 insert into ids values('pending',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free1'),null,'full_payment',p_request_id=>'209-initial',p_new_buyer=>'{"name":"Pending","phone":"123"}',p_collect_initial=>true));
-insert into ids values('pending-transfer',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free2'),null,'full_payment',p_request_id=>'209-initial-transfer',p_new_buyer=>'{"name":"Transfer","phone":"321"}',p_collect_initial=>true,p_payment_method=>'transfer'));
+insert into ids values('pending-transfer',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free2'),null,'full_payment',p_request_id=>'209-initial-transfer',p_new_buyer=>'{"name":"Transfer","phone":"321"}'));
 reset role;
 insert into ids select 'initial-cash',m.id from public.received_movements m join public.movement_allocations a on a.movement_id=m.id where a.sale_id=pg_temp.id('pending');
 select is((select status from public.sales where id=pg_temp.id('pending')),'pending','initial payment leaves sale pending');
 select is((select status from public.received_movements where id=pg_temp.id('initial-cash')),'identified','initial pending sale has cash movement');
-select is((select count(*)::int from public.movement_claims where sale_id=pg_temp.id('pending-transfer')),1,'pending sale transfer creates claim');
+select pg_temp.legacy_initial_claim('pending-transfer','209-initial-transfer');
+select is((select count(*)::int from public.movement_claims where sale_id=pg_temp.id('pending-transfer')),1,'legacy initial transfer claim exists on the pending sale');
 select pg_temp.act(2); set local role authenticated;
 select throws_ok($$select public.movement_confirm(pg_temp.id('initial-cash'),'209-deny-pending-confirm')$$,'42501',null,'treasurer cannot confirm pending sale without sale.create');
 reset role;
@@ -266,8 +275,9 @@ select is((select status from public.received_movements where id=pg_temp.id('mat
 select is((select count(*)::int from public.audit_log where request_id='209-sale-reject-matched' and action='movement_claim.withdraw'),1,'claim withdrawal audited');
 -- A claim in conflict is withdrawn the same way.
 select pg_temp.act(4); set local role authenticated;
-insert into ids values('pending-conflict',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free4'),null,'full_payment',p_request_id=>'209-initial-conflict',p_new_buyer=>'{"name":"Conflict","phone":"322"}',p_collect_initial=>true,p_payment_method=>'transfer'));
+insert into ids values('pending-conflict',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free4'),null,'full_payment',p_request_id=>'209-initial-conflict',p_new_buyer=>'{"name":"Conflict","phone":"322"}'));
 reset role;
+select pg_temp.legacy_initial_claim('pending-conflict','209-initial-conflict');
 insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision)
 values('manual','209-conflict-transfer','transfer',100,pg_temp.day()::timestamp,'date_only');
 -- The claim may have matched the bank movement left unidentified above; either way it ends in conflict.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExportRow } from '$lib/domain/backup-exports';
-import { keysetFilter, paginateAll, type FetchPage } from './export';
+import { exportPageFetcher, keysetFilter, paginateAll, type FetchPage } from './export';
 
 const rowsOf = (n: number, start = 0): ExportRow[] =>
 	Array.from({ length: n }, (_, i) => ({ id: start + i }));
@@ -69,5 +69,39 @@ describe('keysetFilter', () => {
 				'and(payment_date.eq."2026-11-01",created_at.gt."2026-11-01T10:00:00.5+00:00"),' +
 				'and(payment_date.eq."2026-11-01",created_at.eq."2026-11-01T10:00:00.5+00:00",id.gt."abc")'
 		);
+	});
+});
+
+describe('exportPageFetcher scope (SAN-216)', () => {
+	function fakeClient() {
+		const calls: string[] = [];
+		const q: Record<string, unknown> = {};
+		for (const m of ['select', 'eq', 'is', 'gte', 'lte', 'lt', 'or', 'order']) {
+			q[m] = (...args: unknown[]) => {
+				calls.push(`${m}:${args.join(',')}`);
+				return q;
+			};
+		}
+		q.limit = async () => ({ data: [], error: null });
+		return { calls, client: { from: () => q } as never };
+	}
+	it('filters a campaign export by the campaign column', async () => {
+		const { calls, client } = fakeClient();
+		await exportPageFetcher(client, 'received-movements', 'camp', { from: null, to: null })(null);
+		expect(calls).toContain('eq:campaign_id,camp');
+	});
+	it('exports unidentified (null campaign) movements apart, through the same column', async () => {
+		const { calls, client } = fakeClient();
+		await exportPageFetcher(client, 'movement-allocations-unassigned', 'camp', {
+			from: null,
+			to: null
+		})(null);
+		expect(calls).toContain('is:received_movements.campaign_id,');
+		expect(calls.some((c) => c.startsWith('eq:'))).toBe(false);
+	});
+	it('applies no campaign filter to the global settings row', async () => {
+		const { calls, client } = fakeClient();
+		await exportPageFetcher(client, 'movement-settings', 'camp', { from: null, to: null })(null);
+		expect(calls.some((c) => c.startsWith('eq:') || c.startsWith('is:'))).toBe(false);
 	});
 });
