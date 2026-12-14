@@ -1259,3 +1259,12 @@ From the reviews of #226 to #233; none closes a bug reachable today.
   - `settlement_close` and `payment_apply_correction` used to lock installments first and update the bond snapshot last, so a confirmation and a close or correction on the same installment could deadlock (40P01). Both now lock the affected bonds (`for no key update`, ordered by id) before any installment, and so does `movement_revert`, which locks its payments' installments before calling the correction.
   - `112b` covers it: while a confirmation holds the bond, the close and the correction wait on it without having locked the installment.
   - It also covers the S1-7 races. Attach and annul on the same payment: the annulment waits and then asks to detach. Attach and a second confirmation batch of the same movement: attaching a transfer locks only its payment, so both complete.
+
+### Lock order of bond and sale (SAN-226)
+
+`20270172000000_sale_bond_lock_order.sql` (follow-up of the review of #247).
+
+- `movement_confirm` locks bond, then sale, then installments.
+- Before this change, `sale_apply_correction` (behind `sale_correct_buyer` and `sale_correct_collector`) locked sale, installments and only then the bond, and `sale_mark_uncollectible` / `sale_revert_uncollectible` locked sale and then bond. Each could deadlock (40P01) with a confirmation on the same sale.
+- All three now lock the sale's bond first. A sale's bond never changes, so reading `bond_id` without a lock is safe.
+- `117b` covers the four entry points: while a confirmation holds the bond, each waits on it without having locked the sale, and completes once the bond is free.
