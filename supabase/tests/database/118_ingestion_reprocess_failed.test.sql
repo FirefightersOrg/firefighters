@@ -1,5 +1,5 @@
 begin;
-select plan(49);
+select plan(54);
 -- SAN-228: a failed automated event is reprocessed by a resend or by hand; processed and ignored events are unchanged.
 insert into auth.users(id,email) select ('a2280000-0000-0000-0000-00000000000' || n)::uuid, 'san228-' || n || '@example.com' from generate_series(1,2) n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2280000-0000-0000-0000-00000000000' || n)::uuid, ('a2280000-0000-0000-0000-00000000000' || n)::uuid, 'SAN228', 'san228-' || n || '@example.com', 'active' from generate_series(1,2) n;
@@ -80,6 +80,16 @@ select is((select payload_hash from public.ingestion_events where source_ref='sa
 select ok((select payer_account_id is null from public.received_movements where source_ref='san228-m'),'manual: payer account not linked');
 select ok((select not (payload ?| array['payer','payer_cuil','payer_cuit','payer_tax_id']) from public.ingestion_events where source_ref='san228-m'),'manual: no payer keys');
 select is((select actor_user_id from public.audit_log where action='ingestion.reprocess_requested' and request_id='san228-m-r1'),'b2280000-0000-0000-0000-000000000001'::uuid,'manual request audited with the actor');
+-- 9. the reader of the inbox: failed events only, no payer data, same permissions
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000001","role":"authenticated"}',true);
+select is((select count(*)::int from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-c')),1,'reader lists a failed event');
+select is((select count(*)::int from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-a')),0,'reader skips a processed event');
+select is((select can_reprocess from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-c')),true,'the event has its intake');
+select is((select count(*)::int from public.ingestion_events_failed() f where f::text ~* '(payer|20123456786)'),0,'reader returns no payer data');
+select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000002","role":"authenticated"}',true);
+select throws_ok($$select * from public.ingestion_events_failed()$$,'42501',null,'operator denied');
+reset role;
 select ok(not has_function_privilege('anon','public.ingestion_event_reprocess(uuid,text)','execute') and not has_function_privilege('service_role','public.ingestion_event_reprocess(uuid,text)','execute') and has_function_privilege('authenticated','public.ingestion_event_reprocess(uuid,text)','execute'),'grants');
 select * from finish();
 rollback;

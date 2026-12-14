@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
 		Alert,
@@ -16,6 +17,7 @@
 	import {
 		INBOX_FILTERS,
 		INBOX_FILTER_LABELS,
+		ingestionErrorText,
 		MOVEMENT_METHOD_LABELS,
 		MOVEMENT_SOURCE_LABELS,
 		pendingSaleAlertText,
@@ -26,7 +28,7 @@
 	import { INBOX_PAGE_SIZE } from '$lib/movements-page';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	const base = $derived(resolve('/campaigns/[id]/movimientos', { id: data.campaign.id }));
 	const filterHref = (filter: InboxFilter) =>
@@ -123,6 +125,56 @@
 			</Alert>
 		{/if}
 	</div>
+{/if}
+
+{#if form?.message && form.action === 'reprocess'}
+	<div class="mb-5 max-w-[72ch]">
+		<Alert tone={form.success ? 'success' : 'danger'}>{form.message}</Alert>
+	</div>
+{/if}
+
+{#if data.failedEvents.length}
+	<section class="mb-6" aria-labelledby="failed-events-title" data-failed-events>
+		<h2 id="failed-events-title" class="m-0 mb-1 text-heading-3">
+			Ingresos automáticos que fallaron
+		</h2>
+		<p class="m-0 mb-3 max-w-[72ch] text-body-sm text-muted">
+			Estos ingresos no llegaron a ser un movimiento. Si ya se arregló la causa, volver a
+			procesarlos. Al volver a procesar desde acá no se vincula la cuenta de quien pagó.
+		</p>
+		<RowList label="Ingresos automáticos que fallaron">
+			{#each data.failedEvents as event (event.eventId)}
+				<Row
+					title={`${MOVEMENT_SOURCE_LABELS[event.source]}, recibido el ${formatDateTime(event.receivedAt)}`}
+				>
+					{#snippet lead()}
+						<span class="inline-block w-[6.5rem] font-figure text-heading-2 tabular-nums sm:w-32">
+							{#if event.grossAmount !== null}<Money value={event.grossAmount} />{:else}-{/if}
+						</span>
+					{/snippet}
+					{#snippet meta()}
+						<span class="text-body-sm text-muted"
+							>{ingestionErrorText(event.error)}{event.operationNumber
+								? ` Operación ${event.operationNumber}.`
+								: ''}</span
+						>
+					{/snippet}
+					{#snippet trailing()}
+						{#if event.canReprocess}
+							<form method="POST" action="?/reprocess" use:enhance>
+								<input type="hidden" name="eventId" value={event.eventId} />
+								<Button type="submit">Volver a procesar</Button>
+							</form>
+						{:else}
+							<span class="text-body-sm text-muted"
+								>Este ingreso no se puede volver a procesar desde acá.</span
+							>
+						{/if}
+					{/snippet}
+				</Row>
+			{/each}
+		</RowList>
+	</section>
 {/if}
 
 <nav aria-label="Filtrar movimientos" class="mb-5 flex flex-wrap gap-2">

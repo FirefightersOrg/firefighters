@@ -293,3 +293,30 @@ export function pendingSaleAlertText(a: PendingSaleAlert): string {
 	const sales = count(a.sales, 'venta pendiente', 'ventas pendientes');
 	return `${moves} a ${sales} de confirmación. No se ${a.movements === 1 ? 'puede' : 'pueden'} confirmar hasta que se confirme la venta, y mientras tanto no ${a.movements === 1 ? 'cuenta' : 'cuentan'} para los sorteos.`;
 }
+
+/** SAN-228: a failed automated ingestion event, as the inbox shows it. No payer data. */
+export interface FailedIngestionEvent {
+	eventId: string;
+	source: MovementSource;
+	receivedAt: string;
+	error: string | null;
+	grossAmount: number | null;
+	operationNumber: string | null;
+	canReprocess: boolean;
+}
+
+const INGESTION_ERRORS: [string, string][] = [
+	['unsupported currency', 'La moneda no es pesos argentinos.'],
+	['unsupported direction', 'No es un ingreso de dinero.'],
+	['invalid verification or collector', 'El nivel de verificación o el cobrador no es válido.'],
+	['invalid operation number', 'El número de operación no es válido.'],
+	[
+		'operation number requires receiving account',
+		'El número de operación necesita la cuenta receptora.'
+	]
+];
+/** The error of a failed event in Spanish when it is a known code; the raw text otherwise. */
+export function ingestionErrorText(error: string | null): string {
+	if (!error) return 'Sin detalle del error.';
+	return INGESTION_ERRORS.find(([code]) => code === error)?.[1] ?? error;
+}

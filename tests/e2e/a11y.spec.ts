@@ -187,6 +187,7 @@ const ROUTES: Route[] = [
 		'reports (financial, collector account and draw roster)',
 		(i) => `${campaign(i)}/reports/financial?collector=${i.collector}&draw=${i.draw}`
 	),
+	r('movements inbox', (i) => `${campaign(i)}/movimientos`),
 	r('reports (movements)', (i) => `${campaign(i)}/reports/movimientos`),
 	r(
 		'reports (movements, reconciliation)',

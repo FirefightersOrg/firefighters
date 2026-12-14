@@ -191,3 +191,20 @@ begin
 end $$;
 revoke all on function public.ingestion_event_reprocess(uuid,text) from public, anon, authenticated, service_role;
 grant execute on function public.ingestion_event_reprocess(uuid,text) to authenticated;
+
+-- 4. Reader of the failed events, for the movements inbox. Same permissions as the reprocess. No payer data: not the
+-- payload, not the verification result; only the source, the reception time, the error and what the intake says of the
+-- amount and the operation number. An event is not tied to a campaign (movement_ingest receives none), so every
+-- campaign inbox shows all of them.
+create function public.ingestion_events_failed(p_limit integer default 50)
+returns table(event_id uuid, source text, received_at timestamptz, error text, gross_amount numeric, operation_number text, can_reprocess boolean)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not coalesce(public.has_permission('ingestion.view'),false) or not coalesce(public.has_permission('movement.identify'),false) then
+    raise exception 'permission denied: ingestion.view and movement.identify are required' using errcode = '42501';
+  end if;
+  return query select e.id, e.source, e.received_at, e.error, (e.intake->>'gross_amount')::numeric, nullif(e.intake->>'operation_number',''), e.intake is not null
+    from public.ingestion_events e where e.status = 'failed' order by e.received_at, e.id limit greatest(1,least(coalesce(p_limit,50),200));
+end $$;
+revoke all on function public.ingestion_events_failed(integer) from public, anon, authenticated, service_role;
+grant execute on function public.ingestion_events_failed(integer) to authenticated;
