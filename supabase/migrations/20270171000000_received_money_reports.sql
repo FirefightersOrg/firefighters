@@ -93,6 +93,7 @@ begin
 end $$;
 
 -- C. Settlement delay: confirmed movement payments already rendered, per collector, days from paid_at to rendered_at (Buenos Aires dates).
+-- Legacy payments (SAN-218) stay in: they are real rendered settlements and their paid_at is the declared payment_date.
 create function public.report_settlement_delay(p_campaign_id uuid)
 returns table(collector_id uuid, collector_name text, payment_count bigint, total_amount text, average_days numeric, max_days integer)
 language plpgsql stable security definer set search_path = '' as $$

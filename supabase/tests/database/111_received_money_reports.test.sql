@@ -1,5 +1,5 @@
 begin;
-select plan(78);
+select plan(88);
 -- SAN-216 (S1-15, part 2): received-money reports. Users: 1 operator (movement.view only), 2 treasurer (both),
 -- 3 collector (neither), 4 read-only (report.view_financial only), 5 admin (both).
 insert into auth.users(id,email) select ('a2160000-0000-0000-0000-00000000000'||n)::uuid,'san216-'||n||'@example.com' from generate_series(1,5)n;
@@ -72,6 +72,35 @@ values(pg_temp.id('m-cash1'),'installment',pg_temp.id('s2'),pg_temp.id('i3'),pg_
       (pg_temp.id('m-cashb'),'installment',pg_temp.id('s2'),pg_temp.id('i3'),pg_temp.id('p2'),20,'proposed','manual');
 
 
+-- Legacy payments (SAN-218), built as the legacy path leaves them: a collector with no cash movements, one sale of 100.
+-- L1 (60) is pending in a settlement that is closed (so it is confirmed and rendered); L2 (40) is confirmed in an open
+-- settlement. Both then get their `legacy` movement from movement_backfill_legacy().
+insert into ids(k) select unnest(array['cc','b3','s3','p3','i4','lset1','lset2','l1','l2']);
+insert into public.collectors(id,display_name) values(pg_temp.id('cc'),'Carla Legacy');
+insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status)
+values(pg_temp.id('b3'),pg_temp.id('c'),'simple','printed',1,100,'available');
+insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values(pg_temp.id('c'),pg_temp.id('b3'),99,'base');
+insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by)
+values(pg_temp.id('s3'),pg_temp.id('c'),pg_temp.id('b3'),pg_temp.id('buyer'),pg_temp.id('cc'),'installments',100,'b2160000-0000-0000-0000-000000000001');
+insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id('p3'),pg_temp.id('s3'),1,100);
+insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id('i4'),pg_temp.id('p3'),1,pg_temp.day()-5,100);
+insert into public.settlements(id,campaign_id,collector_id,settlement_number,created_by) values
+ (pg_temp.id('lset1'),pg_temp.id('c'),pg_temp.id('cc'),101,'b2160000-0000-0000-0000-000000000001'),
+ (pg_temp.id('lset2'),pg_temp.id('c'),pg_temp.id('cc'),102,'b2160000-0000-0000-0000-000000000001');
+insert into public.payments(id,campaign_id,sale_id,collector_id,buyer_id,settlement_id,amount,payment_method,payment_date,status,created_by)
+values(pg_temp.id('l1'),pg_temp.id('c'),pg_temp.id('s3'),pg_temp.id('cc'),pg_temp.id('buyer'),pg_temp.id('lset1'),60,'cash',pg_temp.day()-5,'pending_in_settlement','b2160000-0000-0000-0000-000000000001'),
+      (pg_temp.id('l2'),pg_temp.id('c'),pg_temp.id('s3'),pg_temp.id('cc'),pg_temp.id('buyer'),pg_temp.id('lset2'),40,'cash',pg_temp.day()-2,'pending_in_settlement','b2160000-0000-0000-0000-000000000001');
+insert into public.payment_installments(payment_id,installment_id,amount_applied) values(pg_temp.id('l1'),pg_temp.id('i4'),60),(pg_temp.id('l2'),pg_temp.id('i4'),40);
+select pg_temp.act(2); set local role authenticated;
+select lives_ok($$select public.settlement_close(pg_temp.id('lset1'),'216-legacy-close')$$,'legacy settlement closed the legacy way (confirms and renders L1)');
+reset role;
+update public.payments set status='confirmed' where id=pg_temp.id('l2');
+select pg_temp.act(5); set local role authenticated;
+select is((select count(*)::int from public.payments where id in (pg_temp.id('l1'),pg_temp.id('l2')) and status='confirmed' and received_movement_id is null),2,'both legacy payments are confirmed without a movement');
+select lives_ok($$select public.movement_backfill_legacy('216-backfill')$$,'backfill creates the legacy movements');
+reset role;
+select is((select count(*)::int from public.received_movements m join public.payments p on p.received_movement_id=m.id where m.source='legacy' and p.id in (pg_temp.id('l1'),pg_temp.id('l2'))),2,'one legacy movement per legacy payment');
+
 -- Permissions: none, only movement.view, only report.view_financial, both.
 create temp table readers(sig text);
 insert into readers values('report_movement_inbox_aging(pg_temp.id(''c''))'),('report_cash_in_custody(pg_temp.id(''c''))'),
@@ -115,10 +144,18 @@ select is((select overdue_count from public.report_cash_in_custody(pg_temp.id('c
 select is((select collector_name from public.report_cash_in_custody(pg_temp.id('c')) order by collector_name limit 1),'Ana Cobradora','collector names, ordered');
 
 -- C. Settlement delay: paid 5 days ago, rendered today.
-select is((select payment_count from public.report_settlement_delay(pg_temp.id('c'))),1::bigint,'only the rendered payment');
-select is((select average_days from public.report_settlement_delay(pg_temp.id('c'))),5.0::numeric,'average delay in Buenos Aires days');
-select is((select max_days from public.report_settlement_delay(pg_temp.id('c'))),5,'max delay');
-select is((select total_amount from public.report_settlement_delay(pg_temp.id('c'))),'50.00','delay amount');
+select is((select payment_count from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('ca')),1::bigint,'only the rendered payment of the collector');
+select is((select average_days from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('ca')),5.0::numeric,'average delay in Buenos Aires days');
+select is((select max_days from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('ca')),5,'max delay');
+select is((select total_amount from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('ca')),'50.00','delay amount');
+
+-- Legacy payments stay in the delay report: they are real rendered settlements and paid_at is the declared payment_date.
+select is((select payment_count from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('cc')),1::bigint,'the rendered legacy payment counts in the delay');
+select is((select max_days from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('cc')),5,'legacy delay from the declared payment date');
+select is((select total_amount from public.report_settlement_delay(pg_temp.id('c')) where collector_id=pg_temp.id('cc')),'60.00','the unrendered legacy payment does not count');
+-- Legacy movements are not in the inbox ageing nor in the cash in custody.
+select is((select sum(movement_count) from public.report_movement_inbox_aging(pg_temp.id('c')))::int,6,'ageing: only the 6 pending movements, no legacy one');
+select is((select count(*)::int from public.report_cash_in_custody(pg_temp.id('c')) where collector_id=pg_temp.id('cc')),0,'custody: legacy movements are held by Bomberos');
 
 -- D. Confirmed and unsettled: the second payment (paid 8 days ago, confirmed today). Estimate equals the settlement's.
 select is((select payment_count from public.report_confirmed_unsettled(pg_temp.id('c'))),1::bigint,'one unsettled payment');
@@ -130,11 +167,13 @@ select is((select estimated_commission from public.report_confirmed_unsettled(pg
   (select sum(estimated_commission)::numeric(14,2)::text from public.settlement_attachable_payments(pg_temp.id('settlement2'))),'estimate equals what settlement_attachable_payments computes');
 select is((select count(*)::int from public.settlement_attachable_payments(pg_temp.id('settlement2')) where payment_id=pg_temp.id('pay2')),1,'the unsettled payment is the attachable one');
 
+select is((select count(*)::int from public.report_confirmed_unsettled(pg_temp.id('c')) where collector_id=pg_temp.id('cc')),0,'unsettled: legacy payments are in a settlement');
+
 -- E. Reconciliation: consistent movements produce no rows, only the total.
 select is((select count(*)::int from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='movement'),0,'no differences yet');
-select is((select movement_count from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='total'),7::bigint,'total counts every movement of the campaign (movements in c)');
-select is((select applied_installments from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='total'),'100.00','total applied installments');
-select is((select gross_amount from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='total'),'245.00','total gross');
+select is((select movement_count from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='total'),9::bigint,'total counts every movement of the campaign, legacy ones included');
+select is((select applied_installments from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='total'),'200.00','total applied installments (legacy ones included)');
+select is((select gross_amount from public.report_movement_reconciliation(pg_temp.id('c')) where row_kind='total'),'345.00','total gross');
 -- Break one movement behind the triggers: applied allocation 40 against a 50 payment.
 reset role;
 set local session_replication_role = replica;
