@@ -1,5 +1,5 @@
 begin;
-select plan(54);
+select plan(43);
 -- SAN-228: a failed automated event is reprocessed by a resend or by hand; processed and ignored events are unchanged.
 insert into auth.users(id,email) select ('a2280000-0000-0000-0000-00000000000' || n)::uuid, 'san228-' || n || '@example.com' from generate_series(1,2) n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2280000-0000-0000-0000-00000000000' || n)::uuid, ('a2280000-0000-0000-0000-00000000000' || n)::uuid, 'SAN228', 'san228-' || n || '@example.com', 'active' from generate_series(1,2) n;
@@ -59,37 +59,17 @@ select throws_ok($$update public.ingestion_events set payload_hash=repeat('a',64
 select throws_ok($$update public.ingestion_events set payload_hash=repeat('a',64) where source_ref='san228-d'$$,'23001',null,'hash immutable when ignored');
 select lives_ok($$update public.ingestion_events set payload_hash=repeat('a',64) where source_ref='san228-c'$$,'hash changes while failed');
 
--- 8. manual reprocess: failed by an invalid verification; the cause is fixed on the stored intake
-select is((pg_temp.ing('san228-m','{"k":1,"payer":{"tax_id":"20123456786"}}','bogus')->>'failed')::boolean,true,'m fails');
-select throws_ok($$select public.ingestion_event_reprocess((select id from public.ingestion_events where source_ref='san228-m'),'san228-m-r1')$$,'42501',null,'postgres has no profile: denied');
-set local role authenticated;
-select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000002","role":"authenticated"}',true);
-select throws_ok($$select public.ingestion_event_reprocess((select id from public.ingestion_events where source_ref='san228-m'),'san228-m-r1')$$,'42501',null,'operator without ingestion.view denied');
-select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000001","role":"authenticated"}',true);
-reset role;
-update public.ingestion_events set intake = jsonb_set(intake,'{verification}','"authenticated"') where source_ref='san228-m';
-set local role authenticated;
-select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000001","role":"authenticated"}',true);
-select throws_ok($$select public.ingestion_event_reprocess((select id from public.ingestion_events where source_ref='san228-m'),' ')$$,'22023',null,'blank request refused');
-select is((public.ingestion_event_reprocess((select id from public.ingestion_events where source_ref='san228-m'),'san228-m-r1')->>'created')::boolean,true,'admin reprocesses by hand');
-select is((public.ingestion_event_reprocess((select id from public.ingestion_events where source_ref='san228-m'),'san228-m-r1')->>'replay')::boolean,true,'same request id is a replay');
-select throws_ok($$select public.ingestion_event_reprocess((select id from public.ingestion_events where source_ref='san228-m'),'san228-m-r2')$$,'55000',null,'a processed event is not reprocessed');
-reset role;
-select is((select status from public.ingestion_events where source_ref='san228-m'),'processed','manual: processed');
-select is((select payload_hash from public.ingestion_events where source_ref='san228-m'),encode(extensions.digest(convert_to('{"k": 1, "payer": {"tax_id": "20123456786"}}','UTF8'),'sha256'),'hex'),'manual: original hash kept') ;
-select ok((select payer_account_id is null from public.received_movements where source_ref='san228-m'),'manual: payer account not linked');
-select ok((select not (payload ?| array['payer','payer_cuil','payer_cuit','payer_tax_id']) from public.ingestion_events where source_ref='san228-m'),'manual: no payer keys');
-select is((select actor_user_id from public.audit_log where action='ingestion.reprocess_requested' and request_id='san228-m-r1'),'b2280000-0000-0000-0000-000000000001'::uuid,'manual request audited with the actor');
 -- 9. the reader of the inbox: failed events only, no payer data, same permissions
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000001","role":"authenticated"}',true);
 select is((select count(*)::int from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-c')),1,'reader lists a failed event');
 select is((select count(*)::int from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-a')),0,'reader skips a processed event');
-select is((select can_reprocess from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-c')),true,'the event has its intake');
+select is((select gross_amount from public.ingestion_events_failed() f where f.event_id=(select id from public.ingestion_events where source_ref='san228-c')),100::numeric,'the reader shows the amount of the intake');
 select is((select count(*)::int from public.ingestion_events_failed() f where f::text ~* '(payer|20123456786)'),0,'reader returns no payer data');
 select set_config('request.jwt.claims','{"sub":"a2280000-0000-0000-0000-000000000002","role":"authenticated"}',true);
 select throws_ok($$select * from public.ingestion_events_failed()$$,'42501',null,'operator denied');
 reset role;
-select ok(not has_function_privilege('anon','public.ingestion_event_reprocess(uuid,text)','execute') and not has_function_privilege('service_role','public.ingestion_event_reprocess(uuid,text)','execute') and has_function_privilege('authenticated','public.ingestion_event_reprocess(uuid,text)','execute'),'grants');
+select ok(not has_function_privilege('anon','public.ingestion_events_failed(integer)','execute') and not has_function_privilege('service_role','public.ingestion_events_failed(integer)','execute') and has_function_privilege('authenticated','public.ingestion_events_failed(integer)','execute'),'grants');
+select ok(not exists (select 1 from pg_proc where proname='ingestion_event_reprocess'),'no manual reprocess function');
 select * from finish();
 rollback;

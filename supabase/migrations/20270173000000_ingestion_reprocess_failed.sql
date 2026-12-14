@@ -4,9 +4,8 @@
 --     again it stays `failed` with the new error. `processed` and `ignored` events are unchanged (replay or refusal).
 --  2. History: every reprocess writes an `ingestion.reprocess` audit row with the request id, the previous payload hash,
 --     status and error. The payer keys never reach the event payload nor the audit rows.
---  3. ingestion_event_reprocess(event, request): manual reprocess, from the intake arguments kept on the event
---     (`ingestion_events.intake`, no payer data) and its redacted payload. The payer account is not linked: the raw
---     payer data was never stored.
+--  3. ingestion_events_failed(limit): reader of the failed events for the movements inbox (no payer data). There is
+--     no manual reprocess: every failure cause depends on the call arguments, so the source resends the corrected event.
 --  4. Guard: payload_hash and intake can change only when the OLD status is `failed`.
 --  Lock order: the event row is locked FOR UPDATE before any movement.
 
@@ -40,10 +39,7 @@ declare
   v_created boolean := false; v_payer uuid; v_conflict boolean; v_levels text[] := array['unverified','declared','authenticated','provider_confirmed','statement_confirmed'];
   v_hash text := encode(extensions.digest(convert_to(coalesce(p_payload, 'null'::jsonb)::text, 'UTF8'), 'sha256'), 'hex');
   v_error text; v_reprocess boolean := false;
-  -- SAN-228: the manual reprocess (ingestion_event_reprocess) works from the stored redacted payload, whose hash is not
-  -- the original one: it keeps the stored hash.
-  v_keep_hash boolean := coalesce(current_setting('app.ingestion_manual_reprocess', true), '') = 'on';
-  -- SAN-228: the normalized arguments of the call, kept on the event so a failed event can be reprocessed by hand. The
+  -- SAN-228: the normalized arguments of the call, kept on the event, to show the amount and the operation number of a failed one. The
   -- payer keys are not among them.
   v_intake jsonb := jsonb_build_object('gross_amount',p_gross_amount,'currency',p_currency,'paid_at',p_paid_at,'paid_at_precision',p_paid_at_precision,
     'direction',p_direction,'operation_number',p_operation_number,'receiving_account',p_receiving_account,'provider_fee',p_provider_fee,
@@ -69,9 +65,9 @@ begin
       insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,request_id)
       values(p_created_by,'ingestion.reprocess','ingestion_event',e.id::text,
         jsonb_build_object('payload_hash',e.payload_hash,'status',e.status,'error',e.error,'processed_at',e.processed_at),
-        jsonb_build_object('payload_hash',case when v_keep_hash then e.payload_hash else v_hash end,'source',e.source,'source_ref',e.source_ref),p_request_id);
+        jsonb_build_object('payload_hash',v_hash,'source',e.source,'source_ref',e.source_ref),p_request_id);
       update public.ingestion_events set payload = p_payload - 'payer' - 'payer_cuil' - 'payer_cuit' - 'payer_tax_id',
-        payload_hash = case when v_keep_hash then payload_hash else v_hash end, verification_result = p_verification_result,
+        payload_hash = v_hash, verification_result = p_verification_result,
         intake = v_intake, status = 'received', error = null, processed_at = null where id = e.id returning * into e;
       v_reprocess := true;
     else
@@ -158,52 +154,19 @@ revoke all on function public.movement_ingest(text,text,numeric,text,timestamptz
 grant execute on function public.movement_ingest(text,text,numeric,text,timestamptz,text,text,text,text,numeric,text,jsonb,jsonb,text,text,uuid,uuid,text) to service_role;
 
 
--- 3. Manual reprocess of a failed event. ingestion.view (who sees the events) and movement.identify (who works the
--- movements): the event screen is admin-only, and creating a movement is what the reprocess may do.
-create function public.ingestion_event_reprocess(p_event_id uuid, p_request_id text) returns jsonb
-language plpgsql security definer set search_path = '' as $$
-declare e public.ingestion_events; v_actor uuid := public.current_profile_id(); i jsonb; r jsonb;
-begin
-  if not coalesce(public.has_permission('ingestion.view'),false) or not coalesce(public.has_permission('movement.identify'),false) then
-    raise exception 'permission denied: ingestion.view and movement.identify are required' using errcode = '42501';
-  end if;
-  if nullif(btrim(p_request_id),'') is null or p_request_id <> btrim(p_request_id) or length(p_request_id) > 1000 then
-    raise exception 'invalid request id' using errcode = '22023';
-  end if;
-  select * into e from public.ingestion_events where id = p_event_id for update;
-  if not found then raise exception 'ingestion event not found' using errcode = 'P0002'; end if;
-  if exists (select 1 from public.audit_log where action = 'ingestion.reprocess_requested' and entity_type = 'ingestion_event'
-      and entity_id = e.id::text and request_id = p_request_id and actor_user_id is not distinct from v_actor) then
-    return jsonb_build_object('movement_id',e.movement_id,'event_id',e.id,'created',false,'replay',true,'needs_review',false,'failed',e.status = 'failed');
-  end if;
-  if e.status <> 'failed' then raise exception 'only a failed event can be reprocessed' using errcode = '55000'; end if;
-  i := e.intake;
-  if i is null then raise exception 'the event has no stored intake' using errcode = '55000'; end if;
-  insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,request_id)
-  values(v_actor,'ingestion.reprocess_requested','ingestion_event',e.id::text,
-    jsonb_build_object('payload_hash',e.payload_hash,'status',e.status,'error',e.error),p_request_id);
-  perform set_config('app.ingestion_manual_reprocess','on',true);
-  r := public.movement_ingest(e.source,e.source_ref,(i->>'gross_amount')::numeric,i->>'currency',(i->>'paid_at')::timestamptz,i->>'paid_at_precision',
-    i->>'direction',i->>'operation_number',i->>'receiving_account',(i->>'provider_fee')::numeric,i->>'concept',e.payload,e.verification_result,
-    i->>'verification',i->>'method',(i->>'collector_id')::uuid,(i->>'created_by')::uuid,p_request_id);
-  perform set_config('app.ingestion_manual_reprocess','off',true);
-  return r;
-end $$;
-revoke all on function public.ingestion_event_reprocess(uuid,text) from public, anon, authenticated, service_role;
-grant execute on function public.ingestion_event_reprocess(uuid,text) to authenticated;
-
--- 4. Reader of the failed events, for the movements inbox. Same permissions as the reprocess. No payer data: not the
+-- 3. Reader of the failed events, for the movements inbox, for who sees the events and works the movements (`ingestion.view` and
+-- `movement.identify`). No payer data: not the
 -- payload, not the verification result; only the source, the reception time, the error and what the intake says of the
 -- amount and the operation number. An event is not tied to a campaign (movement_ingest receives none), so every
 -- campaign inbox shows all of them.
 create function public.ingestion_events_failed(p_limit integer default 50)
-returns table(event_id uuid, source text, received_at timestamptz, error text, gross_amount numeric, operation_number text, can_reprocess boolean)
+returns table(event_id uuid, source text, received_at timestamptz, error text, gross_amount numeric, operation_number text)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not coalesce(public.has_permission('ingestion.view'),false) or not coalesce(public.has_permission('movement.identify'),false) then
     raise exception 'permission denied: ingestion.view and movement.identify are required' using errcode = '42501';
   end if;
-  return query select e.id, e.source, e.received_at, e.error, (e.intake->>'gross_amount')::numeric, nullif(e.intake->>'operation_number',''), e.intake is not null
+  return query select e.id, e.source, e.received_at, e.error, (e.intake->>'gross_amount')::numeric, nullif(e.intake->>'operation_number','')
     from public.ingestion_events e where e.status = 'failed' order by e.received_at, e.id limit greatest(1,least(coalesce(p_limit,50),200));
 end $$;
 revoke all on function public.ingestion_events_failed(integer) from public, anon, authenticated, service_role;

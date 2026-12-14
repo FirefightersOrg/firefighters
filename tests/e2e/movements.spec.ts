@@ -121,7 +121,7 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		await operator.close();
 	});
 
-	test('SAN-228: a failed automated event is reprocessed from the inbox; a treasurer does not see it', async ({
+	test('SAN-228: a failed automated event is listed (no button) until the source resends it corrected; a treasurer does not see it', async ({
 		browser
 	}) => {
 		const run = runId();
@@ -163,9 +163,9 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
 		expect(axe.violations).toEqual([]);
 
-		// Nothing was fixed yet: it fails again, and says why.
-		await row.getByRole('button', { name: 'Volver a procesar' }).click();
-		await expect(page.getByText('El ingreso volvió a fallar:')).toBeVisible();
+		// There is no button: the source resends the corrected event, or the person loads it by hand.
+		await expect(section.getByRole('button')).toHaveCount(0);
+		await expect(section.getByText('se procesa solo')).toBeVisible();
 
 		// The cause is fixed (the source resends it with the account): the event goes away and the movement shows up.
 		expect((await ingest('BOMBEROS', `e2e-228-b-${run}`)).error).toBeNull();

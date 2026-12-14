@@ -138,7 +138,6 @@ describe('movements inbox rendering', () => {
 			error: 'unsupported currency',
 			grossAmount: 12500.5,
 			operationNumber: 'OP77',
-			canReprocess: true,
 			...over
 		});
 		const withEvents = (failedEvents: unknown[], form?: unknown) => {
@@ -154,30 +153,25 @@ describe('movements inbox rendering', () => {
 			expect(html).not.toContain('Volver a procesar');
 		});
 
-		it('lists each event with the error in Spanish and the button, and no payer data', () => {
+		it('lists each event with the error in Spanish, and no button', () => {
 			const html = withEvents([failed()]);
 			expect(html).toContain('Ingresos automáticos que fallaron');
 			expect(html).toContain('Aviso del banco');
 			expect(html).toContain('La moneda no es pesos argentinos.');
 			expect(html).toContain('12.500,50');
 			expect(html).toContain('OP77');
-			expect(html).toContain('Volver a procesar');
-			expect(html).toContain('action="?/reprocess"');
-		});
-
-		it('an event without intake has no button, only the explanation', () => {
-			const html = withEvents([failed({ canReprocess: false })]);
 			expect(html).not.toContain('Volver a procesar');
-			expect(html).toContain('Este ingreso no se puede volver a procesar desde acá.');
+			expect(html).not.toContain('<form');
+			expect(html).toContain('se procesa solo');
 		});
 
-		it('shows the result of the action', () => {
-			const html = withEvents([], {
-				success: true,
-				action: 'reprocess',
-				message: 'Se volvió a procesar el ingreso. Se creó el movimiento.'
-			});
-			expect(html).toContain('Se volvió a procesar el ingreso. Se creó el movimiento.');
+		it('links «Cargar transferencia» only for who can create movements', () => {
+			const p = props([], 'pending', true);
+			p.data.failedEvents = [failed()];
+			expect(render(Page, { props: p }).body).toContain('movimientos/nuevo');
+			const q = props([], 'pending', false);
+			q.data.failedEvents = [failed()];
+			expect(render(Page, { props: q }).body).not.toContain('/nuevo"');
 		});
 	});
 });

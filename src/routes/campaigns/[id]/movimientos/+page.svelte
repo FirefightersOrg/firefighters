@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import {
 		Alert,
@@ -28,7 +27,7 @@
 	import { INBOX_PAGE_SIZE } from '$lib/movements-page';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data }: PageProps = $props();
 
 	const base = $derived(resolve('/campaigns/[id]/movimientos', { id: data.campaign.id }));
 	const filterHref = (filter: InboxFilter) =>
@@ -127,20 +126,19 @@
 	</div>
 {/if}
 
-{#if form?.message && form.action === 'reprocess'}
-	<div class="mb-5 max-w-[72ch]">
-		<Alert tone={form.success ? 'success' : 'danger'}>{form.message}</Alert>
-	</div>
-{/if}
-
 {#if data.failedEvents.length}
 	<section class="mb-6" aria-labelledby="failed-events-title" data-failed-events>
 		<h2 id="failed-events-title" class="m-0 mb-1 text-heading-3">
 			Ingresos automáticos que fallaron
 		</h2>
 		<p class="m-0 mb-3 max-w-[72ch] text-body-sm text-muted">
-			Estos ingresos no llegaron a ser un movimiento. Si ya se arregló la causa, volver a
-			procesarlos. Al volver a procesar desde acá no se vincula la cuenta de quien pagó.
+			Si la fuente vuelve a enviar el ingreso corregido, se procesa solo. Si hace falta, se puede
+			cargar a mano con
+			{#if data.canCreate}<a
+					class="underline"
+					href={resolve('/campaigns/[id]/movimientos/nuevo', { id: data.campaign.id })}
+					>«Cargar transferencia»</a
+				>{:else}«Cargar transferencia»{/if}.
 		</p>
 		<RowList label="Ingresos automáticos que fallaron">
 			{#each data.failedEvents as event (event.eventId)}
@@ -158,18 +156,6 @@
 								? ` Operación ${event.operationNumber}.`
 								: ''}</span
 						>
-					{/snippet}
-					{#snippet trailing()}
-						{#if event.canReprocess}
-							<form method="POST" action="?/reprocess" use:enhance>
-								<input type="hidden" name="eventId" value={event.eventId} />
-								<Button type="submit">Volver a procesar</Button>
-							</form>
-						{:else}
-							<span class="text-body-sm text-muted"
-								>Este ingreso no se puede volver a procesar desde acá.</span
-							>
-						{/if}
 					{/snippet}
 				</Row>
 			{/each}

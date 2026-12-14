@@ -302,7 +302,6 @@ export interface FailedIngestionEvent {
 	error: string | null;
 	grossAmount: number | null;
 	operationNumber: string | null;
-	canReprocess: boolean;
 }
 
 const INGESTION_ERRORS: [string, string][] = [

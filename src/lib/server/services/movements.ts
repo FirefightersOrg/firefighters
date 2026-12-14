@@ -66,8 +66,6 @@ const MESSAGES: [RegExp, string][] = [
 		/invalid operation number/,
 		'El número de operación tiene que tener letras o números, hasta 60 caracteres.'
 	],
-	[/only a failed event can be reprocessed/, 'Ese ingreso ya no está fallido.'],
-	[/the event has no stored intake/, 'Este ingreso no se puede volver a procesar desde acá.'],
 	[
 		/source reference reused with different content/,
 		'Esta carga ya se hizo con otros datos. Volver a cargar la página y revisar la bandeja.'
@@ -214,10 +212,9 @@ type FailedEventRow = {
 	error: string | null;
 	gross_amount: number | string | null;
 	operation_number: string | null;
-	can_reprocess: boolean;
 };
-/** SAN-228: the failed automated events, for who can reprocess them (`ingestion.view` and `movement.identify`). */
-export function canReprocessIngestion(permissions: readonly string[] | null | undefined) {
+/** SAN-228: the failed automated events, for who can see them (`ingestion.view` and `movement.identify`). */
+export function canViewFailedIngestion(permissions: readonly string[] | null | undefined) {
 	return (
 		hasPermissionIn(permissions, 'ingestion.view') &&
 		hasPermissionIn(permissions, 'movement.identify')
@@ -229,7 +226,7 @@ export async function readFailedIngestionEvents(
 	limit = 50
 ): Promise<FailedIngestionEvent[]> {
 	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
-	if (!canReprocessIngestion(ctx.permissions))
+	if (!canViewFailedIngestion(ctx.permissions))
 		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
 	const rows = await call<FailedEventRow[] | null>(client, 'ingestion_events_failed', {
 		p_limit: limit
@@ -240,34 +237,9 @@ export async function readFailedIngestionEvents(
 		receivedAt: r.received_at,
 		error: r.error,
 		grossAmount: r.gross_amount == null ? null : Number(r.gross_amount),
-		operationNumber: r.operation_number,
-		canReprocess: r.can_reprocess
+		operationNumber: r.operation_number
 	}));
 }
-/** Reprocesses a failed event by hand. The result says whether it now created a movement or failed again. */
-export async function reprocessIngestionEvent(
-	client: SupabaseClient,
-	eventId: string,
-	ctx: MovementRequestContext
-): Promise<{ failed: boolean; movementId: string | null; error: string | null }> {
-	authorize(ctx, 'ingestion.view');
-	authorize(ctx, 'movement.identify');
-	if (!ctx.requestId?.trim())
-		throw new SettlementServiceError('validation', 'Falta identificar la solicitud.');
-	parse(uuid, eventId, 'Ingreso inválido.');
-	const result = await call<{ movement_id: string | null; failed?: boolean }>(
-		client,
-		'ingestion_event_reprocess',
-		{ p_event_id: eventId, p_request_id: ctx.requestId }
-	);
-	// A currency failure does not say `failed` in the result: the event itself tells.
-	if (result.movement_id) return { failed: false, movementId: result.movement_id, error: null };
-	const still = (await readFailedIngestionEvents(client, ctx, 200)).find(
-		(r) => r.eventId === eventId
-	);
-	return { failed: Boolean(still), movementId: null, error: still?.error ?? null };
-}
-
 type DrawAlertsRow = {
 	before_cutoff: {
 		draw_id: string;

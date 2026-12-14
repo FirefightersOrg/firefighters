@@ -1,5 +1,5 @@
-import { error, fail, redirect } from '@sveltejs/kit';
-import type { Actions, PageServerLoad } from './$types';
+import { error, redirect } from '@sveltejs/kit';
+import type { PageServerLoad } from './$types';
 import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { pageParam, requireUuid } from '$lib/server/portal/route';
@@ -7,15 +7,13 @@ import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	INBOX_PAGE_SIZE,
 	MovementServiceError,
-	canReprocessIngestion,
+	canViewFailedIngestion,
 	readDrawAlerts,
 	readFailedIngestionEvents,
-	readInbox,
-	reprocessIngestionEvent
+	readInbox
 } from '$lib/server/services/movements';
 import {
 	NO_DRAW_ALERTS,
-	ingestionErrorText,
 	parseInboxFilter,
 	type DrawAlerts,
 	type FailedIngestionEvent
@@ -47,7 +45,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	});
 	// SAN-228: failed automated events, only for who can reprocess them. They carry no campaign (the intake has none),
 	// so every campaign inbox lists them all. Advisory: a failure leaves the section out.
-	const failedEvents = canReprocessIngestion(locals.permissions)
+	const failedEvents = canViewFailedIngestion(locals.permissions)
 		? await readFailedIngestionEvents(locals.supabase, ctx).catch(
 				(cause): FailedIngestionEvent[] => {
 					console.error('[movements] failed ingestion events failed', {
@@ -83,39 +81,4 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		canConfirmSales: locals.permissions?.includes('sale.create') ?? false,
 		canCreate: locals.permissions?.includes('movement.create') ?? false
 	};
-};
-
-/** SAN-228: «Volver a procesar» a failed automated event. */
-export const actions: Actions = {
-	reprocess: async ({ locals, params, url, request }) => {
-		requireCampaignViewer(locals, url);
-		requirePermissionIn(locals.permissions, 'movement.view');
-		requireUuid(params.id, 'Campaña no encontrada.');
-		const form = await request.formData();
-		const eventId = String(form.get('eventId') ?? '');
-		try {
-			const result = await reprocessIngestionEvent(locals.supabase, eventId, {
-				permissions: locals.permissions,
-				requestId: crypto.randomUUID()
-			});
-			return result.failed
-				? {
-						success: false,
-						action: 'reprocess',
-						message: `El ingreso volvió a fallar: ${ingestionErrorText(result.error)}`
-					}
-				: {
-						success: true,
-						action: 'reprocess',
-						message: `Se volvió a procesar el ingreso.${result.movementId ? ' Se creó el movimiento.' : ''}`
-					};
-		} catch (cause) {
-			const e = cause instanceof MovementServiceError ? cause : null;
-			return fail(e?.status ?? 500, {
-				success: false,
-				action: 'reprocess',
-				message: e?.message ?? GENERIC_ERROR_MESSAGE
-			});
-		}
-	}
 };
