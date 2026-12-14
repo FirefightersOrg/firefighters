@@ -4,7 +4,7 @@
 --     movement can be applied later to another installment of a sale it already paid.
 --  2. From the review of #234: a movement's campaign is fixed by its first allocation. When that allocation is
 --     released (a wrong claim or manual allocation), movement_campaign_clear gives the movement back to the inbox
---     of every campaign, audited, while it has no live allocation and no live payment.
+--     of every campaign, audited, while it has no live allocation, no live payment and no matched or conflicting claim.
 
 -- 1.
 drop index public.payments_movement_sale_live_key;
@@ -370,6 +370,11 @@ begin
     or exists (select 1 from public.movement_allocations where movement_id=m.id and status in ('proposed','applied'))
     or exists (select 1 from public.payments where received_movement_id=m.id and status not in ('annulled','adjusted')) then
     raise exception 'movement campaign is in use' using errcode='55000';
+  end if;
+  -- A matched or conflicting claim points at a sale of this campaign: it is resolved or withdrawn first. The claim
+  -- flows lock the movement before the claim, so none can match while this one holds it.
+  if exists (select 1 from public.movement_claims where movement_id=m.id and status in ('matched','conflict')) then
+    raise exception 'movement has open claims' using errcode='55000';
   end if;
   v_flag := current_setting('app.movement_campaign',true);
   perform set_config('app.movement_campaign',m.id::text,true);

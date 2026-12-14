@@ -51,6 +51,10 @@
 	const confirmable = $derived(data.can.confirm && canConfirm(data.detail));
 	const identifiable = $derived(data.can.identify && pending && m.remainder > 0 && !m.needs_review);
 	const conflicts = $derived(data.detail.claims.filter((c) => c.status === 'conflict'));
+	// A matched or conflicting claim keeps the movement in its campaign until it is resolved (SAN-221).
+	const claimsOpen = $derived(
+		data.detail.claims.some((c) => c.status === 'matched' || c.status === 'conflict')
+	);
 	/** Proposals this person may release: a return or «no corresponde» also needs movement.reject. */
 	const releasable = $derived(
 		data.can.identify
@@ -597,7 +601,7 @@
 			</section>
 		{/if}
 
-		{#if data.can.identify && m.campaign_id && !live.length && !m.reversed_at}
+		{#if data.can.identify && m.campaign_id && !live.length && !m.reversed_at && !claimsOpen}
 			<Disclosure summary="Quitar de esta campaña" defaultOpen={!!failed('campaign')}>
 				<form method="POST" action="?/campaign" class="flex flex-col gap-3" data-campaign-clear>
 					<input type="hidden" name="_action" value="campaign" />

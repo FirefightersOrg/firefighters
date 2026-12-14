@@ -73,6 +73,10 @@ const MESSAGES: [RegExp, string][] = [
 		/movement campaign is in use/,
 		'El movimiento tiene una asignación o un pago vivo: no se puede quitar de la campaña.'
 	],
+	[
+		/movement has open claims/,
+		'El movimiento tiene reclamos de cobradores sin resolver. Primero hay que resolverlos o retirarlos.'
+	],
 	[/movement has no campaign/, 'El movimiento ya no está asignado a ninguna campaña.'],
 	[
 		/a returned movement requires a refund reference/,

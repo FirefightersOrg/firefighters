@@ -123,7 +123,7 @@ select pg_temp.transfer('m4','s6');
 set local role authenticated;
 select throws_ok($$select public.payment_reassociate_transfer(pg_temp.id('r3p'),pg_temp.id('s6'),pg_temp.apps('i6'),'Otro bono','211-deny-reserved')$$,'22023',null,'proposed allocation reserves the destination');
 reset role;
--- One live payment per (movement, sale): a movement already paying s1 cannot get a second payment there.
+-- A destination installment without room is refused, even on a sale the movement already paid (the positive case is in 113).
 insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision)
 values('manual','211-m7','transfer',200,pg_temp.day()::timestamp,'date_only');
 insert into ids select 'm7',id from public.received_movements where source_ref='211-m7';
