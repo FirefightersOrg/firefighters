@@ -5,7 +5,7 @@ reset role;
 create extension if not exists dblink with schema extensions;
 create temp table r210(k text primary key,v text not null);
 create function pg_temp.rv(k text) returns text language sql stable as $$select v from r210 where r210.k=$1$$;
-insert into r210 select k,gen_random_uuid()::text from unnest(array['auth','profile','campaign','collector','bond','buyer','sale','plan','inst','buyer_sale'])k;
+insert into r210 select k,gen_random_uuid()::text from unnest(array['auth','profile','campaign','collector','bond','buyer','sale','plan','inst','buyer_sale','bond2','sale2','plan2','inst2'])k;
 select extensions.dblink_connect(c,format('host=%s port=%s dbname=%s user=postgres password=postgres',coalesce(host(inet_server_addr()),'127.0.0.1'),coalesce(inet_server_port(),5432),current_database())) from unnest(array['c210_setup','c210_a','c210_b','c210_c'])c;
 create function pg_temp.rx(c text,q text) returns void language plpgsql as $$begin perform extensions.dblink_exec(c,q);end$$;
 create function pg_temp.rf(c text,q text) returns text language sql as $$select v from extensions.dblink(c,q) as t(v text)$$;
@@ -23,7 +23,12 @@ select pg_temp.rx('c210_setup',format($q$
  insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(%7$L,%4$L,%5$L,%6$L,%3$L,'installments',100,%2$L);
  insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(%8$L,%7$L,1,100);
  insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(%9$L,%8$L,1,'2026-01-01',100);
-$q$,pg_temp.rv('auth'),pg_temp.rv('profile'),pg_temp.rv('collector'),pg_temp.rv('campaign'),pg_temp.rv('bond'),pg_temp.rv('buyer'),pg_temp.rv('sale'),pg_temp.rv('plan'),pg_temp.rv('inst')));
+ -- A second sale of the same collector: the lock-order scenario claims its own installment (the first one is reserved by the first claim).
+ insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values(%10$L,%4$L,'simple','printed',1,100,'available');
+ insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,created_by) values(%11$L,%4$L,%10$L,%6$L,%3$L,'installments',100,%2$L);
+ insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(%12$L,%11$L,1,100);
+ insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(%13$L,%12$L,1,'2026-01-01',100);
+$q$,pg_temp.rv('auth'),pg_temp.rv('profile'),pg_temp.rv('collector'),pg_temp.rv('campaign'),pg_temp.rv('bond'),pg_temp.rv('buyer'),pg_temp.rv('sale'),pg_temp.rv('plan'),pg_temp.rv('inst'),pg_temp.rv('bond2'),pg_temp.rv('sale2'),pg_temp.rv('plan2'),pg_temp.rv('inst2')));
 insert into r210 values('pid_b',pg_temp.rf('c210_b','select pg_backend_pid()::text')),('pid_a',pg_temp.rf('c210_a','select pg_backend_pid()::text'));
 select pg_temp.rx('c210_a',format('set role authenticated; set request.jwt.claims=%L',jsonb_build_object('sub',pg_temp.rv('auth'),'role','authenticated')::text));
 create function pg_temp.run210() returns setof text language plpgsql as $$
@@ -48,9 +53,9 @@ declare s text;
 begin
  perform pg_temp.rx('c210_c','begin');
  perform pg_temp.rf('c210_c',$q$select '1' from public.received_movements where source_ref='race210b-mv' for update$q$);
- perform extensions.dblink_send_query('c210_a',format($q$select public.movement_claim_submit(%L,jsonb_build_array(jsonb_build_object('installment_id',%L,'amount',100)),'RACE210B',null,null,'race210b-claim')->>'status'$q$,pg_temp.rv('sale'),pg_temp.rv('inst')));
+ perform extensions.dblink_send_query('c210_a',format($q$select public.movement_claim_submit(%L,jsonb_build_array(jsonb_build_object('installment_id',%L,'amount',100)),'RACE210B',null,null,'race210b-claim')->>'status'$q$,pg_temp.rv('sale2'),pg_temp.rv('inst2')));
  return next ok(pg_temp.rwait(pg_temp.rv('pid_a')::int),'lock order: the claim waits for the movement before touching the sale');
- s:=pg_temp.rf('c210_c',format($q$select '1' from public.sales where id=%L for update$q$,pg_temp.rv('sale')));
+ s:=pg_temp.rf('c210_c',format($q$select '1' from public.sales where id=%L for update$q$,pg_temp.rv('sale2')));
  return next is(s,'1','lock order: the confirm side takes the sale without a deadlock');
  perform pg_temp.rx('c210_c','commit');
  return next is(pg_temp.rr('c210_a'),'matched','lock order: the claim completes after the movement is released');
@@ -75,8 +80,8 @@ select pg_temp.rx('c210_setup',format($q$
  delete from public.movement_claims where request_id like 'race210%%';
  delete from public.ingestion_events where source_ref like 'race210%%';
  delete from public.received_movements where source_ref like 'race210%%';
- delete from public.installments where payment_plan_id=%3$L;
- delete from public.payment_plans where id=%3$L;
+ delete from public.installments where payment_plan_id in (select id from public.payment_plans where sale_id in (select id from public.sales where campaign_id=%4$L));
+ delete from public.payment_plans where sale_id in (select id from public.sales where campaign_id=%4$L);
  delete from public.sales where campaign_id=%4$L;
  delete from public.bonds where campaign_id=%4$L;
  delete from public.buyers where id=%5$L;
