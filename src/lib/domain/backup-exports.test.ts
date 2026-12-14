@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { REPORT_EXPORTS } from './report-exports';
 import { buildCsv } from './csv-export';
 import { parseCsv } from './csv';
 import {
@@ -254,5 +255,110 @@ describe('exportDateInBuenosAires', () => {
 			])?.id
 		).toBe('new');
 		expect(currentAward({ id: 'only', status: 'awarded' })?.id).toBe('only');
+	});
+});
+
+/** Payer privacy (SAN-216, docs/received-money-design.md 8.5): backups never carry payer data. */
+const FORBIDDEN_TABLES = ['payer_accounts', 'payer_account_buyers', 'ingestion_events'];
+const FORBIDDEN_COLUMNS = [
+	'payer_account_id',
+	'concept',
+	'collector_note',
+	'payload',
+	'verification_result',
+	'payload_hash'
+];
+const FORBIDDEN_TOKEN = /payer|payload|verification_result|\bconcept\b|collector_note/i;
+// A select-list token is a column when it is a bare identifier (optionally `::text`); embeds are `name(...)`.
+const selectedNames = (select: string) =>
+	select
+		.match(/[a-z_]+!?[a-z_]*\(|[a-z_]+(?=::|,|$|\s|\))/gi)
+		?.map((t) => t.replace(/[(!].*$/, '')) ?? [];
+
+describe('backup exports never carry payer data (SAN-216)', () => {
+	for (const kind of BACKUP_EXPORT_KINDS) {
+		const def = BACKUP_EXPORTS[kind];
+		it(`${kind}: no payer table, column, payload or free concept`, () => {
+			expect(FORBIDDEN_TABLES).not.toContain(def.table);
+			expect(def.select).not.toContain('*');
+			const names = selectedNames(def.select);
+			for (const forbidden of [...FORBIDDEN_COLUMNS, ...FORBIDDEN_TABLES]) {
+				expect(names, `select of ${kind}`).not.toContain(forbidden);
+			}
+			expect(def.select).not.toMatch(FORBIDDEN_TOKEN);
+			expect(def.campaignColumn ?? '').not.toMatch(FORBIDDEN_TOKEN);
+			for (const c of def.columns)
+				expect(c.header, `column of ${kind}`).not.toMatch(FORBIDDEN_TOKEN);
+		});
+	}
+	it('report export columns carry no payer data either', () => {
+		for (const [key, def] of Object.entries(REPORT_EXPORTS)) {
+			for (const c of def.columns)
+				expect(c.header, `column of ${key}`).not.toMatch(FORBIDDEN_TOKEN);
+		}
+	});
+});
+
+describe('received money backups (SAN-216)', () => {
+	const headers = (kind: (typeof BACKUP_EXPORT_KINDS)[number]) =>
+		BACKUP_EXPORTS[kind].columns.map((c) => c.header);
+	it('keeps what a restore needs: operation number, receiving account, amounts as text', () => {
+		const def = BACKUP_EXPORTS['received-movements'];
+		expect(headers('received-movements')).toEqual(
+			expect.arrayContaining(['operation_number', 'receiving_account', 'gross_amount', 'status'])
+		);
+		expect(def.select).toContain('gross_amount::text');
+		expect(def.permissions).toEqual(['movement.view']);
+		expect(BACKUP_EXPORTS['received-movements-unassigned'].scope).toBe('unassigned');
+		expect(BACKUP_EXPORTS['movement-allocations-unassigned'].scope).toBe('unassigned');
+		expect(BACKUP_EXPORTS['movement-settings'].scope).toBe('global');
+		expect(BACKUP_EXPORTS['movement-claims'].campaignColumn).toBe('sales.campaign_id');
+		expect(BACKUP_EXPORTS['movement-allocations'].campaignColumn).toBe(
+			'received_movements.campaign_id'
+		);
+	});
+	it('movement settings carry the legacy cutover flag (SAN-218)', () => {
+		for (const c of ['legacy_payments_enabled', 'legacy_cutover_at', 'legacy_cutover_by']) {
+			expect(headers('movement-settings')).toContain(c);
+			expect(BACKUP_EXPORTS['movement-settings'].select).toContain(c);
+		}
+	});
+	it('payments carry the movement and confirmation columns', () => {
+		for (const c of [
+			'received_movement_id',
+			'paid_at',
+			'confirmed_at',
+			'confirmed_by',
+			'rendered_at',
+			'counts_from_date',
+			'counts_from_date_overridden'
+		]) {
+			expect(headers('payments')).toContain(c);
+			expect(BACKUP_EXPORTS.payments.select).toContain(c);
+		}
+	});
+	it('every column key comes from the select list', () => {
+		for (const kind of ['received-movements', 'movement-allocations', 'movement-claims'] as const) {
+			const probe = Object.fromEntries(
+				selectedNames(BACKUP_EXPORTS[kind].select).map((n) => [n, `v_${n}`])
+			);
+			const csv = buildCsv(BACKUP_EXPORTS[kind].columns, [
+				{ ...probe, installments: [], received_movements: {}, sales: {} }
+			]);
+			expect(csv).toContain(`v_`);
+		}
+	});
+	it('serializes claim installments as JSON and neutralizes free text', () => {
+		const csv = buildCsv(BACKUP_EXPORTS['movement-claims'].columns, [
+			{
+				id: 'c1',
+				installments: [{ installment_id: 'i1', amount: '100.00' }],
+				status_reason: '=x',
+				sales: { campaign_id: 'camp' }
+			}
+		]);
+		expect(csv).toContain('installment_id');
+		expect(csv).toContain("'=x");
+		expect(csv).toContain('camp');
 	});
 });
