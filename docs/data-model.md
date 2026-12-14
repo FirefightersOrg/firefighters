@@ -1228,3 +1228,12 @@ The «A rendir» page reads `portal_my_cash_in_custody()` filtered by campaign (
 - `movement_backfill_payment(payment, actor)` (internal) gives one confirmed payment of an open campaign a `legacy` movement (`source_ref = 'legacy:<payment id>'`, `date_only` at the start of the payment's Buenos Aires day, `unverified`, custody `bomberos`) with one `applied` allocation per `payment_installments` row, then sets `payments.received_movement_id` and `paid_at`. Lock order: settlement (share), payment (update). A payment whose applications do not add up to its amount aborts with `23514`. `movement_backfill_legacy_internal(actor)` runs it for every eligible payment, oldest first. The migration runs it once and audits one `movement.legacy_backfill` row. `movement_backfill_legacy(request_id)` (`movement.settings`) runs it again and audits each run.
 - `movement_legacy_reconcile()` (`movement.settings`), per campaign that is not closed or annulled: confirmed payments and amount, applied amount (allocations to those payments), confirmed payments without a movement, `mismatched` (applied allocations not equal to the payment), payments pending in a settlement, collector drafts, and `ok` when all of those are zero and the amounts match.
 - `movement_legacy_cutover(enabled, reason, request_id)` (`movement.settings`): `false` requires every campaign `ok` (checked under the settings row lock) and records who and when; `true` (rollback) is always allowed. Audited as `movement.legacy_cutover` with the reason; a retried request id is answered from its audit row.
+
+### Lock order of bond and sale (SAN-226)
+
+`20270172000000_sale_bond_lock_order.sql` (follow-up of the review of #247).
+
+- `movement_confirm` locks bond, then sale, then installments.
+- Before this change, `sale_apply_correction` (behind `sale_correct_buyer` and `sale_correct_collector`) locked sale, installments and only then the bond, and `sale_mark_uncollectible` / `sale_revert_uncollectible` locked sale and then bond. Each could deadlock (40P01) with a confirmation on the same sale.
+- All three now lock the sale's bond first. A sale's bond never changes, so reading `bond_id` without a lock is safe.
+- `117b` covers the four entry points: while a confirmation holds the bond, each waits on it without having locked the sale, and completes once the bond is free.
