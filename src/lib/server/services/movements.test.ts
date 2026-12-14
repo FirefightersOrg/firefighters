@@ -324,6 +324,15 @@ describe('mapMovementError', () => {
 		['22023', 'movement cannot be confirmed', 'validation', /no se puede confirmar/],
 		['22023', 'invalid installment or amount exceeds open balance', 'validation', /supera/],
 		['23514', 'allocation exceeds movement', 'validation', /superan el importe/],
+		// SAN-221
+		['22023', 'invalid operation number', 'validation', /hasta 60 caracteres/],
+		[
+			'22023',
+			'source reference reused with different content',
+			'validation',
+			/ya se hizo con otros datos/
+		],
+		['22023', 'disposition exceeds the remainder', 'validation', /queda sin asignar/],
 		[
 			'55000',
 			'confirmed cash requires an audited correction',
