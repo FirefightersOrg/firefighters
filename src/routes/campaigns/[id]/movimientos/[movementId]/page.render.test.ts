@@ -226,4 +226,21 @@ describe('movement detail rendering', () => {
 			expect(html).not.toContain('action="?/eligibility"');
 		});
 	});
+
+	it('SAN-221: offers to clear the campaign only without live allocations', () => {
+		const free = render(Page, {
+			props: props({
+				movement: movement({ campaign_id: 'c1', status: 'unidentified' }),
+				allocations: []
+			})
+		}).body;
+		expect(free).toContain('Quitar de esta campaña');
+		const busy = render(Page, {
+			props: props({
+				movement: movement({ campaign_id: 'c1', status: 'identified' }),
+				allocations: [allocation({ status: 'proposed' })]
+			})
+		}).body;
+		expect(busy).not.toContain('data-campaign-clear');
+	});
 });

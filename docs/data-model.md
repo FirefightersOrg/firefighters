@@ -1259,3 +1259,11 @@ From the reviews of #226 to #233; none closes a bug reachable today.
   - `settlement_close` and `payment_apply_correction` used to lock installments first and update the bond snapshot last, so a confirmation and a close or correction on the same installment could deadlock (40P01). Both now lock the affected bonds (`for no key update`, ordered by id) before any installment, and so does `movement_revert`, which locks its payments' installments before calling the correction.
   - `112b` covers it: while a confirmation holds the bond, the close and the correction wait on it without having locked the installment.
   - It also covers the S1-7 races. Attach and annul on the same payment: the annulment waits and then asks to detach. Attach and a second confirmation batch of the same movement: attaching a transfer locks only its payment, so both complete.
+- **`20270169000000_movement_batches_and_campaign_clear.sql`:**
+  - Design 5.8, decided by Juan and confirmed by Santi on #50: one payment per confirmation batch. The index `payments_movement_sale_live_key` and the checks in `movement_confirm` and in the reassociation of `payment_apply_correction` go away, so the remainder of a movement can be applied later to another installment of a sale it already paid. What limits it is the installment's open balance.
+  - `movement_campaign_clear(movement, reason, request_id)` (`movement.identify`, audited as `movement.campaign_clear`) gives a movement back to the inbox of every campaign (`campaign_id` back to null).
+    - Used when a released allocation left the campaign fixed: a wrong claim or a manual allocation.
+    - Only while the movement has no live allocation, no live payment and is not reverted.
+    - `received_movements_guard` allows that change only under its flag, which names the movement.
+    - The movement detail offers «Quitar de esta campaña».
+  - Reports reviewed (the review of #233 asked): none reads a `confirmed` payment with `settlement_id` as already settled. The portal uses `rendered_at`, the settlement print lists pending and confirmed while the settlement is open, and `report_settlements_by_collector` groups by settlement status.

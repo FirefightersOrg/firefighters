@@ -133,7 +133,7 @@ from (values('s1','i1'),('s9','i9'))v(s,i);
 select public.movement_confirm(pg_temp.id('m7'),'211-confirm-m7');
 select throws_ok(format($$select public.payment_reassociate_transfer(%L,pg_temp.id('s1'),pg_temp.apps('i1'),'Duplicado','211-deny-duplicate')$$,
   (select id from public.payments where received_movement_id=pg_temp.id('m7') and sale_id=pg_temp.id('s9'))),
-  '22023','the movement already has a live payment for that sale','one live payment per movement and sale');
+  '22023','invalid destination installment or insufficient remaining amount','SAN-221 (5.8): a sale the movement already paid is a valid destination; what limits it is the open balance');
 reset role;
 select is((select count(*)::int from public.audit_log where request_id in ('211-deny-method','211-deny-reserved','211-deny-duplicate')),0,'refused corrections write no audit');
 

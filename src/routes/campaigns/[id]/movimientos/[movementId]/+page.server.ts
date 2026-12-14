@@ -6,6 +6,7 @@ import { requireUuid } from '$lib/server/portal/route';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	allocateMovement,
+	clearCampaign,
 	clearReview,
 	confirmMovement,
 	disposeMovement,
@@ -130,14 +131,8 @@ const text = (form: FormData, name: string) => String(form.get(name) ?? '');
 
 export const actions: Actions = {
 	allocate: (event) =>
-		act(event, async (form, { movementId, campaignId, detail }) => {
+		act(event, async (form, { movementId, campaignId }) => {
 			const saleId = text(form, 'saleId');
-			// One live payment per (movement, sale): movement_confirm would refuse a new proposal there.
-			if (detail.allocations.some((a) => a.status === 'applied' && a.sale_id === saleId))
-				throw new MovementServiceError(
-					'validation',
-					'Este movimiento ya tiene un pago confirmado para esta venta. Para cambiar cuánto se aplica, corregir ese pago.'
-				);
 			// The sale must belong to this campaign before the write RPC runs.
 			const sale = await event.locals.supabase
 				.from('sales')
@@ -224,6 +219,15 @@ export const actions: Actions = {
 			return result.stale_draw_ids.length
 				? 'Fecha cambiada. Hay un padrón generado que quedó desactualizado: regenerarlo antes de congelarlo.'
 				: 'Fecha cambiada. Queda en el informe de cambios de fecha.';
+		}),
+	campaign: (event) =>
+		act(event, async (form, { movementId }) => {
+			await clearCampaign(
+				event.locals.supabase,
+				{ movementId, reason: text(form, 'reason') },
+				ctx(event.locals)
+			);
+			return 'El movimiento volvió a la bandeja sin campaña. Se puede asignar en cualquier campaña.';
 		}),
 	resolve: (event) =>
 		act(event, async (form, { movementId }) => {

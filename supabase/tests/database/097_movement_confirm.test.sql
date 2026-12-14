@@ -73,9 +73,10 @@ select is((select status from public.received_movements where id=pg_temp.id('m3'
 select is((select count(*) from public.audit_log where request_id='review-denied'),0::bigint,'review denial writes no audit');
 insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values(pg_temp.id('m3'),'installment',pg_temp.id('s3'),pg_temp.id('i4'),pg_temp.id('p3'),10,'proposed','manual');
 set local role authenticated;
-select throws_ok($$select public.movement_confirm(pg_temp.id('m3'),'repeat-sale')$$,'22023',null,'existing movement sale payment refused');
+-- SAN-221 (design 5.8): a later batch on a sale the movement already paid creates its own payment.
+select lives_ok($$select public.movement_confirm(pg_temp.id('m3'),'repeat-sale')$$,'a second batch on the same sale is confirmed');
 reset role;
-select is((select count(*) from public.audit_log where request_id='repeat-sale'),0::bigint,'repeat sale denial creates no audit');
+select is((select count(*) from public.payments where received_movement_id=pg_temp.id('m3') and sale_id=pg_temp.id('s3') and status='confirmed'),2::bigint,'with its own payment for that sale');
 select is((select count(*) from public.payments where received_movement_id=pg_temp.id('m5')),0::bigint,'review denial writes no payment');
 select ok(not has_function_privilege('anon','public.movement_confirm(uuid,text)','execute') and not has_function_privilege('service_role','public.movement_confirm(uuid,text)','execute') and has_function_privilege('authenticated','public.movement_confirm(uuid,text)','execute'),'RPC grants');
 
