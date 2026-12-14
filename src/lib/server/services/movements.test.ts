@@ -8,6 +8,7 @@ import {
 	disposeMovement,
 	lookupSale,
 	mapMovementError,
+	readDrawAlerts,
 	readInbox,
 	readMovement,
 	releaseAllocation,
@@ -336,5 +337,63 @@ describe('mapMovementError', () => {
 			kind,
 			message: expect.stringMatching(text)
 		});
+	});
+});
+
+describe('readDrawAlerts (S1-14)', () => {
+	it('reads with movement.view or report.view_operational, and maps the numbers', async () => {
+		const c = client({
+			before_cutoff: [
+				{
+					draw_id: other,
+					name: 'Diciembre',
+					draw_date: '2026-12-20',
+					payment_cutoff_at: '2026-12-18T23:59:59-03:00',
+					movements: 3,
+					amount: '175000.00'
+				}
+			],
+			pending_sale: { movements: 1, sales: 1, amount: '25.50', oldest_registered_at: null }
+		});
+		const result = await readDrawAlerts(c as never, id, {
+			permissions: ['report.view_operational']
+		});
+		expect(c.rpc).toHaveBeenCalledWith('movement_draw_alerts', { p_campaign_id: id });
+		expect(result).toEqual({
+			beforeCutoff: [
+				{
+					drawId: other,
+					name: 'Diciembre',
+					drawDate: '2026-12-20',
+					paymentCutoffAt: '2026-12-18T23:59:59-03:00',
+					movements: 3,
+					amount: 175000
+				}
+			],
+			pendingSale: { movements: 1, sales: 1, amount: 25.5, oldestRegisteredAt: null }
+		});
+		await expect(
+			readDrawAlerts(client() as never, id, { permissions: ['movement.view'] })
+		).resolves.toEqual({
+			beforeCutoff: [],
+			pendingSale: { movements: 0, sales: 0, amount: 0, oldestRegisteredAt: null }
+		});
+	});
+	it('fails closed before any RPC', async () => {
+		const c = client();
+		await expect(
+			readDrawAlerts(c as never, id, { permissions: ['draw.view'] })
+		).rejects.toMatchObject({
+			kind: 'permission'
+		});
+		await expect(readDrawAlerts(c as never, id, { permissions: null })).rejects.toMatchObject({
+			kind: 'internal'
+		});
+		await expect(
+			readDrawAlerts(c as never, 'x', { permissions: ['movement.view'] })
+		).rejects.toMatchObject({
+			kind: 'validation'
+		});
+		expect(c.rpc).not.toHaveBeenCalled();
 	});
 });

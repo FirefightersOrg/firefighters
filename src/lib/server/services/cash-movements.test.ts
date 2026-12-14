@@ -49,6 +49,37 @@ describe('cash movement services', () => {
 			p_request_id: '209-test'
 		});
 	});
+	it.each([
+		[
+			'22023',
+			'eligibility date must be between declaration and registration',
+			400,
+			'La fecha tiene que estar entre el día declarado y el día en que se registró el cobro.'
+		],
+		[
+			'55000',
+			'an affected draw has a frozen roster',
+			409,
+			'Un sorteo afectado ya tiene el padrón congelado: la fecha no se puede cambiar. Si hace falta, corregir el pago.'
+		],
+		[
+			'42501',
+			'permission denied: only an admin can override cash in a closed settlement',
+			403,
+			'Con la rendición cerrada, solo un administrador puede cambiar esta fecha.'
+		],
+		[
+			'55000',
+			'only confirmed collector cash has an eligibility override',
+			409,
+			'Solo se puede cambiar la fecha del efectivo de un cobrador ya confirmado.'
+		]
+	])('S1-14: says the override refusal %s «%s» precisely', async (code, message, status, text) => {
+		const c = client({ code, message });
+		await expect(
+			overridePaymentEligibilityDate(c.db, input, context(['movement.override_eligibility_date']))
+		).rejects.toMatchObject({ status, message: text });
+	});
 	it('rejects invalid dates and reasons in Unicode code points before calling SQL', async () => {
 		const c = client();
 		for (const patch of [

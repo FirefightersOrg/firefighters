@@ -194,3 +194,32 @@ export async function listBondDrawRosterEntries(
 		error: null
 	};
 }
+
+/** SAN-182: how many bonds of the generated roster would change if it were generated now. */
+export interface DrawRosterStaleness {
+	rosterId: string;
+	generatedAt: string;
+	changedBonds: number;
+	nowEligible: number;
+	noLongerEligible: number;
+}
+/** Null when the draw has no generated roster (none yet, or frozen: a frozen roster is never recalculated). */
+export async function getDrawRosterStaleness(
+	client: SupabaseClient,
+	drawId: string
+): Promise<RepositoryResult<DrawRosterStaleness | null>> {
+	const { data, error } = await client.rpc('draw_roster_staleness', { p_draw_id: drawId });
+	if (error) return { data: null, error };
+	if (!data) return { data: null, error: null };
+	const row = data as Row;
+	return {
+		data: {
+			rosterId: String(row.roster_id),
+			generatedAt: String(row.generated_at),
+			changedBonds: Number(row.changed_bonds ?? 0),
+			nowEligible: Number(row.now_eligible ?? 0),
+			noLongerEligible: Number(row.no_longer_eligible ?? 0)
+		},
+		error: null
+	};
+}

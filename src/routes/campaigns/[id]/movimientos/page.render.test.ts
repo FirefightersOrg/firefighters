@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
+import { NO_DRAW_ALERTS, type DrawAlerts } from '$lib/domain/movements';
 
 const row = (over: Record<string, unknown> = {}) => ({
 	movement_id: 'm1',
@@ -24,9 +25,16 @@ const row = (over: Record<string, unknown> = {}) => ({
 	...over
 });
 const counts = { pending: 2, unidentified: 1, identified: 1, partially_applied: 0, review: 1 };
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- SSR fixture
-const props = (items: unknown[], filter = 'pending', canCreate = true): any => ({
+const props = (
+	items: unknown[],
+	filter = 'pending',
+	canCreate = true,
+	alerts: DrawAlerts = NO_DRAW_ALERTS
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- SSR fixture
+): any => ({
 	data: {
+		alerts,
+		canConfirmSales: true,
 		campaign: { id: 'a0000000-0000-4000-8000-000000000001', name: 'Campaña' },
 		filter,
 		page: 1,
@@ -84,5 +92,40 @@ describe('movements inbox rendering', () => {
 		expect(render(Page, { props: props([], 'identified') }).body).toContain(
 			'Ver todos los pendientes'
 		);
+	});
+	describe('draw alerts (S1-14)', () => {
+		const alerts: DrawAlerts = {
+			beforeCutoff: [
+				{
+					drawId: 'd0000000-0000-4000-8000-000000000001',
+					name: 'Sorteo de diciembre',
+					drawDate: '2026-12-20',
+					paymentCutoffAt: '2026-12-18T23:59:59-03:00',
+					movements: 3,
+					amount: 175000
+				}
+			],
+			pendingSale: {
+				movements: 1,
+				sales: 1,
+				amount: 25000,
+				oldestRegisteredAt: '2026-12-10T15:00:00Z'
+			}
+		};
+		it('names each open draw with its cutoff, and the movements waiting on a pending sale', () => {
+			const html = render(Page, { props: props([row()], 'pending', true, alerts) }).body;
+			expect(html).toContain('Movimientos con fecha anterior al corte de un sorteo');
+			expect(html).toContain('Sorteo de diciembre');
+			expect(html).toContain('3 movimientos sin confirmar');
+			expect(html).toContain('/draws/d0000000-0000-4000-8000-000000000001');
+			expect(html).toContain('Confirmarlos antes de congelar el padrón');
+			expect(html).toContain('1 movimiento está asignado a 1 venta pendiente de confirmación');
+			expect(html).toContain('No se puede confirmar hasta que se confirme la venta');
+			expect(html).toContain('Ventas por confirmar');
+		});
+		it('says nothing when there is nothing to warn about', () => {
+			const html = render(Page, { props: props([row()]) }).body;
+			expect(html).not.toContain('data-draw-alerts');
+		});
 	});
 });

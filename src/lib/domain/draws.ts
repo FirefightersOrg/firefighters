@@ -99,3 +99,28 @@ export interface DrawRosterEntry {
 	createdAt: string;
 	createdBy: string;
 }
+
+/** SAN-182: what changed since the roster was generated, from `draw_roster_staleness`. */
+export interface StaleRosterCounts {
+	changedBonds: number;
+	nowEligible: number;
+	noLongerEligible: number;
+}
+const bonds = (n: number) => (n === 1 ? '1 bono' : `${n} bonos`);
+/**
+ * One sentence for the stale-roster warning, in neutral Spanish (docs/copy.md). The detail names who would
+ * enter and who would leave; any other change (buyer, numbers, reason) is covered by the total.
+ */
+export function staleRosterDetail(s: StaleRosterCounts): string {
+	const parts: string[] = [];
+	if (s.nowEligible > 0)
+		parts.push(
+			`${bonds(s.nowEligible)} ${s.nowEligible === 1 ? 'quedaría' : 'quedarían'} habilitado${s.nowEligible === 1 ? '' : 's'}`
+		);
+	if (s.noLongerEligible > 0)
+		parts.push(
+			`${bonds(s.noLongerEligible)} ${s.noLongerEligible === 1 ? 'dejaría' : 'dejarían'} de estar habilitado${s.noLongerEligible === 1 ? '' : 's'}`
+		);
+	const head = `Hubo cambios después de generarlo que afectan a ${bonds(s.changedBonds)}`;
+	return parts.length ? `${head}: ${parts.join(' y ')}.` : `${head}.`;
+}

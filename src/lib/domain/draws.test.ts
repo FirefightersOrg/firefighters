@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	DRAW_NAME_MAX,
+	staleRosterDetail,
 	DRAW_REASON_MAX,
 	DRAW_TYPES,
 	DRAW_TYPE_LABELS,
@@ -53,5 +54,23 @@ describe('draw storage domain', () => {
 			);
 			expect(canTransitionDraw('roster_frozen', 'annulled', type)).toBe(false);
 		}
+	});
+});
+
+describe('staleRosterDetail (SAN-182)', () => {
+	it('names who would enter and who would leave', () => {
+		expect(staleRosterDetail({ changedBonds: 3, nowEligible: 2, noLongerEligible: 1 })).toBe(
+			'Hubo cambios después de generarlo que afectan a 3 bonos: 2 bonos quedarían habilitados y 1 bono dejaría de estar habilitado.'
+		);
+	});
+	it('uses the singular for one bond', () => {
+		expect(staleRosterDetail({ changedBonds: 1, nowEligible: 1, noLongerEligible: 0 })).toBe(
+			'Hubo cambios después de generarlo que afectan a 1 bono: 1 bono quedaría habilitado.'
+		);
+	});
+	it('keeps only the total when eligibility does not change', () => {
+		expect(staleRosterDetail({ changedBonds: 2, nowEligible: 0, noLongerEligible: 0 })).toBe(
+			'Hubo cambios después de generarlo que afectan a 2 bonos.'
+		);
 	});
 });

@@ -238,6 +238,89 @@
 			</dl>
 		</section>
 
+		{#if data.eligibility}
+			{@const reportHref = resolve('/campaigns/[id]/movimientos/fechas-de-elegibilidad', {
+				id: data.campaign.id
+			})}
+			<section aria-labelledby="sorteos" class="flex flex-col gap-3" data-eligibility>
+				<h2 id="sorteos" class="m-0 border-b border-border-strong pb-2 text-heading-3 text-text">
+					Fecha para los sorteos
+				</h2>
+				{#each data.eligibility.payments ?? [] as p (p.paymentId)}
+					{@const counts = p.countsFromDate ?? p.paymentDate}
+					{@const closed = p.settlementStatus === 'closed' || p.settlementStatus === 'corrected'}
+					<dl class="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+						<div>
+							<dt class="text-body-sm text-muted">Cuenta desde</dt>
+							<dd class="flex flex-wrap items-center gap-2">
+								{formatDate(counts)}
+								{#if p.overridden}<Badge tone="info">Fecha cambiada</Badge>{/if}
+							</dd>
+						</div>
+						<div>
+							<dt class="text-body-sm text-muted">Día declarado</dt>
+							<dd>{formatDate(p.paymentDate)}</dd>
+						</div>
+						<div>
+							<dt class="text-body-sm text-muted">Día en que se registró</dt>
+							<dd>{formatDate(data.eligibility.registeredDay)}</dd>
+						</div>
+					</dl>
+					{#if counts > p.paymentDate}
+						<p class="m-0 max-w-[60ch] text-body-sm text-muted">
+							El efectivo cuenta para los sorteos desde el día en que el cobrador lo registró, no
+							desde el día que declaró.
+						</p>
+						{#if data.can.overrideEligibility && (!closed || data.can.overrideClosed)}
+							<Disclosure
+								summary="Cambiar la fecha para los sorteos"
+								defaultOpen={!!failed('eligibility')}
+							>
+								<form method="POST" action="?/eligibility" class="flex flex-col gap-3">
+									<input type="hidden" name="_action" value="eligibility" />
+									<input type="hidden" name="paymentId" value={p.paymentId} />
+									<p class="m-0 max-w-[60ch] text-body-sm">
+										Solo para un cobro que el cobrador recibió antes y registró tarde. Si un sorteo
+										afectado ya tiene el padrón congelado, la fecha no se puede cambiar.
+									</p>
+									<Field
+										label="Nueva fecha"
+										required
+										hint="Entre el {formatDate(p.paymentDate)} y el {formatDate(
+											data.eligibility.registeredDay
+										)}."
+									>
+										<TextInput
+											name="newDate"
+											type="date"
+											required
+											min={p.paymentDate}
+											max={data.eligibility.registeredDay}
+										/>
+									</Field>
+									<Field
+										label="Motivo"
+										required
+										hint="Queda en el informe de cambios de fecha y en la auditoría."
+									>
+										<Textarea name="reason" rows={2} required maxlength={1000} />
+									</Field>
+									<div><Button type="submit">Cambiar la fecha</Button></div>
+								</form>
+							</Disclosure>
+						{:else if data.can.overrideEligibility && closed}
+							<p class="m-0 max-w-[60ch] text-body-sm text-muted">
+								Con la rendición cerrada, solo un administrador puede cambiar esta fecha.
+							</p>
+						{/if}
+					{/if}
+				{/each}
+				<p class="m-0 text-body-sm">
+					<a class="underline" href={reportHref}>Informe de cambios de fecha</a>
+				</p>
+			</section>
+		{/if}
+
 		{#if data.detail.payer_visible && m.source !== 'collector_cash'}
 			<section aria-labelledby="paga" class="flex flex-col gap-3">
 				<h2 id="paga" class="m-0 border-b border-border-strong pb-2 text-heading-3 text-text">

@@ -10,6 +10,7 @@ import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	getCurrentDrawRoster,
+	getDrawRosterStaleness,
 	getDraw,
 	rosterHasLegacyExtras
 } from '$lib/server/repositories/draws';
@@ -89,6 +90,17 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	// winners, or complete it). Read with the caller's client; a failure only leaves it unknown.
 	const prizes = await listDrawPrizes(locals.supabase, draw.data.id);
 	const pending = await pendingSaleCount(locals.supabase, params.id);
+	// SAN-182: advisory only. A failure leaves it unknown instead of taking the draw page down.
+	const stale =
+		roster.data?.status === 'generated'
+			? await getDrawRosterStaleness(locals.supabase, draw.data.id)
+			: null;
+	if (stale?.error)
+		console.error('[draws] stale roster check failed', {
+			requestId: locals.requestId,
+			drawId: draw.data.id,
+			error: stale.error
+		});
 	if (pending.error) error(500, { message: 'No se pudieron cargar las ventas pendientes.' });
 	const scheduled = draw.data.status === 'scheduled';
 	const generated = draw.data.status === 'roster_generated';
@@ -98,6 +110,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		campaign: campaign.data,
 		draw: draw.data,
 		roster: roster.data,
+		staleRoster: stale?.data && stale.data.changedBonds > 0 ? stale.data : null,
 		hasLegacyExtras: legacy?.data ?? false,
 		prizes: prizes.error || !prizes.data ? null : countDrawPrizes(prizes.data),
 		reasonMax: DRAW_REASON_MAX,

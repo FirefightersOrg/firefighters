@@ -149,6 +149,8 @@ SAN-206 grants `movement_allocate`, `movement_allocation_release`, `movement_dis
 
 ### SAN-213 movement readers
 
+S1-14: `draw_roster_staleness` requires `draw_can_read()` and returns counts only; `movement_draw_alerts` requires `movement.view` or `report.view_operational` and returns counts and amounts, no payer data. Both are empty-search-path definer RPCs, authenticated-only and read-only. `draw_roster_evaluate` has no API execute.
+
 `movement_inbox`, `movement_inbox_counts` and `movement_detail` require `movement.view`; `movement_sale_lookup` requires `movement.identify`. All are empty-search-path definer RPCs, authenticated-only and read-only. `movement_detail` returns the payer account only with `payer.view` and buyer names only with `buyer.view`; collectors (no `movement.view`) cannot call any of them. The detail page also refuses a movement of another campaign (404).
 
 ### SAN-214 portal transfer notices

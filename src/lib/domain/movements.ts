@@ -258,3 +258,38 @@ export function releaseReasonText(reason: string | null, canViewPayer: boolean):
 	if (!system) return reason;
 	return system.payer && !canViewPayer ? GENERIC_RELEASE_REASON : system.text;
 }
+
+/** S1-14: pending movements dated on or before the cutoff of a draw whose roster is not frozen yet (design 5.11). */
+export interface DrawCutoffAlert {
+	drawId: string;
+	name: string;
+	drawDate: string;
+	paymentCutoffAt: string;
+	movements: number;
+	amount: number;
+}
+/** SAN-179: pending movements proposed to a pending sale; they cannot be confirmed until the sale is. */
+export interface PendingSaleAlert {
+	movements: number;
+	sales: number;
+	amount: number;
+	oldestRegisteredAt: string | null;
+}
+export interface DrawAlerts {
+	beforeCutoff: DrawCutoffAlert[];
+	pendingSale: PendingSaleAlert;
+}
+export const NO_DRAW_ALERTS: DrawAlerts = {
+	beforeCutoff: [],
+	pendingSale: { movements: 0, sales: 0, amount: 0, oldestRegisteredAt: null }
+};
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** «3 movimientos sin confirmar» / «1 movimiento sin confirmar». */
+export const unconfirmedMovements = (n: number) =>
+	count(n, 'movimiento sin confirmar', 'movimientos sin confirmar');
+/** SAN-179 sentence, neutral Spanish (docs/copy.md). */
+export function pendingSaleAlertText(a: PendingSaleAlert): string {
+	const moves = count(a.movements, 'movimiento está asignado', 'movimientos están asignados');
+	const sales = count(a.sales, 'venta pendiente', 'ventas pendientes');
+	return `${moves} a ${sales} de confirmación. No se ${a.movements === 1 ? 'puede' : 'pueden'} confirmar hasta que se confirme la venta, y mientras tanto no ${a.movements === 1 ? 'cuenta' : 'cuentan'} para los sorteos.`;
+}

@@ -115,6 +115,8 @@ Import sessions and their items (Phase 4) are readable with `bond.import` or `bo
 | `payer.view`   | See third-party payer data and payer-buyer links. |
 | `payer.manage` | Link, unlink and purge payer accounts.            |
 
+SAN-215 (S1-14): `draw_roster_staleness` follows the draw screen (`draw_can_read()`); `movement_draw_alerts` requires `movement.view` or `report.view_operational` (counts and amounts only); `draw_roster_evaluate` has no API execute.
+
 SAN-213 (administración screens): `movement.view` allows `movement_inbox`, `movement_inbox_counts` and `movement_detail` (payer data only with `payer.view`, buyer names only with `buyer.view`); `movement.identify` allows `movement_sale_lookup`. The pages check the same permissions before calling.
 
 SAN-214 (portal): «Cobrar» with «Transferencia» calls `portal_transfer_claim_submit`, which needs `payment.create_own` and `movement.claim_own`; «A rendir» needs `movement.view_own` (`portal_my_cash_in_custody`, `portal_my_transfer_claims`). In the open settlement, «Incluir todo lo pendiente» needs `settlement.view`, `settlement.update_open` and `payment.create`; taking an included confirmed payment out needs `settlement.update_open`.
