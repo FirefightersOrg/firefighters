@@ -209,3 +209,154 @@ describe('GET /campaigns/[id]/reports/export/[report]', () => {
 		spy.mockRestore();
 	});
 });
+
+describe('movement report exports (SAN-216)', () => {
+	const MOVEMENTS = ['campaign.view', 'report.export', 'report.view_financial', 'movement.view'];
+	const AMOUNTS = {
+		gross_amount: '100.00',
+		applied_installments: '60.00',
+		proposed_installments: '0.00',
+		returned_amount: '0.00',
+		not_applicable_amount: '0.00',
+		remainder: '40.00',
+		live_payments: '50.00',
+		allocation_difference: '40.00',
+		payment_difference: '-10.00'
+	};
+	const ROWS: Record<string, unknown[]> = {
+		report_movement_inbox_aging: [
+			{
+				age_bucket: '2_7',
+				status: 'identified',
+				movement_count: 2,
+				remainder_total: '30.00',
+				without_campaign_count: 1
+			}
+		],
+		report_cash_in_custody: [
+			{
+				collector_id: COLLECTOR_ID,
+				collector_name: '=evil',
+				movement_count: 2,
+				total_amount: '70.10',
+				oldest_days_held: 45,
+				overdue_count: 1
+			}
+		],
+		report_settlement_delay: [
+			{
+				collector_id: COLLECTOR_ID,
+				collector_name: 'Ana',
+				payment_count: 3,
+				total_amount: '90.00',
+				average_days: 1.5,
+				max_days: 4
+			}
+		],
+		report_confirmed_unsettled: [
+			{
+				collector_id: COLLECTOR_ID,
+				collector_name: 'Ana',
+				payment_count: 1,
+				total_amount: '50.00',
+				oldest_age_days: 2,
+				estimated_commission: '5.00'
+			}
+		],
+		report_movement_reconciliation: [
+			{
+				row_kind: 'movement',
+				movement_id: 'm1',
+				status: 'confirmed',
+				method: 'cash',
+				paid_at: '2027-03-01T13:05:00+00:00',
+				collector_name: 'Ana',
+				bond_numbers: [12],
+				...AMOUNTS
+			},
+			{ row_kind: 'total', movement_count: 9, ...AMOUNTS }
+		]
+	};
+	const CASES = [
+		['movement-inbox-aging', 'report_movement_inbox_aging', 'Antigüedad,Estado'],
+		['movement-cash-in-custody', 'report_cash_in_custody', 'Cobrador,Movimientos'],
+		['movement-settlement-delay', 'report_settlement_delay', 'Cobrador,Pagos rendidos'],
+		['movement-confirmed-unsettled', 'report_confirmed_unsettled', 'Cobrador,Pagos,Monto'],
+		['movement-reconciliation', 'report_movement_reconciliation', 'Bonos,Estado,Medio']
+	] as const;
+
+	function movementSetup(permissions: string[] | null) {
+		const mock = mockSupabase({ tables: { campaigns: { data: campaignRow(), error: null } } });
+		mock.rpc.mockImplementation(async (name: string) => ({ data: ROWS[name] ?? [], error: null }));
+		return { ...mock, locals: makeLocals({ supabase: mock.supabase, permissions }) };
+	}
+
+	it.each(CASES)('%s calls %s and writes Spanish headers', async (key, rpcName, headerStart) => {
+		const { locals, rpc } = movementSetup(MOVEMENTS);
+		const response = await GET(event(locals, key));
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-disposition')).toContain(`report-${key}-`);
+		expect(await response.text()).toContain(headerStart);
+		expect(rpc.mock.calls[0]![0]).toBe(rpcName);
+		expect(rpc.mock.calls[0]![1]).toMatchObject({ p_campaign_id: CAMPAIGN_ID });
+	});
+
+	it('reconciliation asks for the maximum limit and ends with the total row', async () => {
+		const { locals, rpc } = movementSetup(MOVEMENTS);
+		const text = await (await GET(event(locals, 'movement-reconciliation'))).text();
+		expect(rpc.mock.calls[0]![1]).toMatchObject({ p_limit: 1000 });
+		const lines = text.trim().split('\r\n');
+		expect(lines).toHaveLength(3);
+		expect(lines[1]).toBe(
+			'N.º 12,Confirmado,Efectivo,2027-03-01 10:05,Ana,40.00,-10.00,100.00,60.00,0.00,0.00,0.00,40.00,50.00'
+		);
+		expect(lines[2]).toContain('Total de la campaña (9 movimientos)');
+	});
+
+	it('exports Excel with amounts as numbers and neutralized collector names', async () => {
+		const { locals } = movementSetup(MOVEMENTS);
+		const response = await GET(event(locals, 'movement-cash-in-custody', '?format=xlsx'));
+		const workbook = new ExcelJS.Workbook();
+		await workbook.xlsx.load((await response.arrayBuffer()) as ArrayBuffer);
+		const sheet = workbook.worksheets[0]!;
+		const header = (sheet.getRow(1).values as unknown[]).slice(1);
+		const row = (sheet.getRow(2).values as unknown[]).slice(1);
+		expect(row[header.indexOf('Cobrador')]).toBe("'=evil");
+		expect(row[header.indexOf('Efectivo en poder')]).toBe(70.1);
+		expect(row[header.indexOf('Vencidos')]).toBe(1);
+	});
+
+	it('is 403 unless the caller has report.export, movement.view AND report.view_financial', async () => {
+		const denied = [
+			['campaign.view', 'report.view_financial', 'movement.view'],
+			['campaign.view', 'report.export', 'report.view_financial'],
+			['campaign.view', 'report.export', 'movement.view'],
+			['campaign.view', 'report.export', 'report.view_operational']
+		].map(movementSetup);
+		for (const m of denied) {
+			await expect(GET(event(m.locals, 'movement-reconciliation'))).rejects.toMatchObject({
+				status: 403
+			});
+			expect(m.rpc).not.toHaveBeenCalled();
+		}
+		// And the financial permission alone still opens the existing financial exports.
+		expect((await GET(event(setup(FINANCIAL).locals, 'payments-by-date'))).status).toBe(200);
+	});
+
+	it('is 400 for a bad format and 404 for an unknown movement key', async () => {
+		const { locals, rpc } = movementSetup(MOVEMENTS);
+		await expect(
+			GET(event(locals, 'movement-cash-in-custody', '?format=pdf'))
+		).rejects.toMatchObject({ status: 400 });
+		await expect(GET(event(locals, 'movement-payers'))).rejects.toMatchObject({ status: 404 });
+		expect(rpc).not.toHaveBeenCalled();
+	});
+
+	it('is 403 when the database denies the report', async () => {
+		const m = movementSetup(MOVEMENTS);
+		m.rpc.mockImplementation(async () => ({ data: null, error: { message: 'no', code: '42501' } }));
+		await expect(GET(event(m.locals, 'movement-inbox-aging'))).rejects.toMatchObject({
+			status: 403
+		});
+	});
+});

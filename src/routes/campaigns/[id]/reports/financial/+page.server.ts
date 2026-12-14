@@ -108,6 +108,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		filters,
 		collectors: collectors.data ?? [],
 		canExport: hasPermissionIn(locals.permissions, 'report.export'),
+		/** SAN-216: the received-money reports need both permissions (this page already needs the financial one). */
+		canViewMovementReports: hasPermissionIn(locals.permissions, 'movement.view'),
 		payments: pivotPaymentsByDate(payments.data!),
 		settlements: { rows: settlements.data!, totals: totalSettlements(settlements.data!) },
 		accounts: { rows: accounts.data!, totals: totalCollectorAccounts(accounts.data!) },

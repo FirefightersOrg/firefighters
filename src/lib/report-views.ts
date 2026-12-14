@@ -58,3 +58,12 @@ export interface ReportField {
 	label: string;
 	numeric?: boolean;
 }
+
+/** Reports of received money (SAN-216), `/campaigns/[id]/reports/movimientos`. */
+export const MOVEMENT_REPORT_VIEWS = [
+	{ id: 'aging', label: 'Antigüedad de la bandeja' },
+	{ id: 'cash', label: 'Efectivo en poder de cobradores' },
+	{ id: 'delay', label: 'Demora de rendición' },
+	{ id: 'unsettled', label: 'Confirmados sin rendir' },
+	{ id: 'reconciliation', label: 'Conciliación' }
+] as const;

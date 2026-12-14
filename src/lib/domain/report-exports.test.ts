@@ -11,7 +11,7 @@ import {
 
 describe('report export definitions', () => {
 	it('defines every key, with unique non-empty headers', () => {
-		expect(REPORT_EXPORT_KEYS).toHaveLength(11);
+		expect(REPORT_EXPORT_KEYS).toHaveLength(16);
 		for (const key of REPORT_EXPORT_KEYS) {
 			const def = REPORT_EXPORTS[key];
 			const headers = def.columns.map((c) => c.header);
@@ -36,6 +36,13 @@ describe('report export definitions', () => {
 			(k) => !(operational as readonly string[]).includes(k)
 		)) {
 			expect(REPORT_EXPORTS[key].permission).toBe('report.view_financial');
+		}
+	});
+
+	it('only the movement reports need a second view permission (movement.view)', () => {
+		for (const key of REPORT_EXPORT_KEYS) {
+			const def = REPORT_EXPORTS[key] as { alsoRequires?: readonly string[] };
+			expect(def.alsoRequires ?? []).toEqual(key.startsWith('movement-') ? ['movement.view'] : []);
 		}
 	});
 

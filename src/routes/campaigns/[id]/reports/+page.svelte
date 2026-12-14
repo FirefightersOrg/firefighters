@@ -94,6 +94,9 @@
 	{#snippet actions()}{#if data.canViewFinancial}<Button
 				href={resolve('/campaigns/[id]/reports/financial', { id: campaign.id })}
 				>Reportes financieros</Button
+			>{/if}{#if data.canViewMovementReports}<Button
+				href={resolve('/campaigns/[id]/reports/movimientos', { id: campaign.id })}
+				>Reportes de movimientos</Button
 			>{/if}{/snippet}
 </PageHeader>
 <div class="min-w-0 space-y-4">

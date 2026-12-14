@@ -13,7 +13,13 @@ export const BACKUP_EXPORT_KINDS = [
 	'collector-ledger',
 	'settlement-corrections',
 	'frozen-rosters',
-	'winners-prizes'
+	'winners-prizes',
+	'received-movements',
+	'received-movements-unassigned',
+	'movement-allocations',
+	'movement-allocations-unassigned',
+	'movement-claims',
+	'movement-settings'
 ] as const;
 export type BackupExportKind = (typeof BACKUP_EXPORT_KINDS)[number];
 
@@ -34,13 +40,25 @@ export interface BackupExportDefinition {
 	order: readonly string[];
 	/** Permissions required besides `report.export` (all of them). */
 	permissions: readonly (
-		'bond.view' | 'payment.view' | 'settlement.view' | 'collector.ledger.view' | 'draw.view'
+		| 'bond.view'
+		| 'payment.view'
+		| 'settlement.view'
+		| 'collector.ledger.view'
+		| 'draw.view'
+		| 'movement.view'
+		| 'sale.view'
 	)[];
 	/**
 	 * Campaign filter column when the table has no `campaign_id` of its own (a dotted PostgREST
 	 * path through `!inner` embeds in `select`). Defaults to `campaign_id`.
 	 */
 	campaignColumn?: string;
+	/**
+	 * Which rows the export takes: those of the campaign (default), those whose `campaignColumn` is
+	 * null (movements still unidentified, SAN-216) or all rows regardless of the campaign (the single
+	 * `movement_settings` row).
+	 */
+	scope?: 'campaign' | 'unassigned' | 'global';
 	/** Extra equality filters (column path -> value), e.g. only frozen rosters. */
 	filters?: Readonly<Record<string, string>>;
 	/** Column filtered by the optional `from`/`to` period (date or timestamp). */
@@ -105,6 +123,68 @@ const nested = (header: string, a: string, b: string, text = true): CsvColumn<Ex
 	value: (r) => r[a]?.[b]
 });
 
+const MOVEMENT_COLUMNS: readonly CsvColumn<ExportRow>[] = [
+	col('movement_id', 'id'),
+	col('campaign_id', 'campaign_id'),
+	col('source', 'source'),
+	col('source_ref', 'source_ref', true),
+	col('direction', 'direction'),
+	col('method', 'method'),
+	col('gross_amount', 'gross_amount'),
+	col('provider_fee', 'provider_fee'),
+	col('net_amount', 'net_amount'),
+	col('currency', 'currency'),
+	col('paid_at', 'paid_at'),
+	col('paid_at_precision', 'paid_at_precision'),
+	col('operation_number', 'operation_number', true),
+	col('receiving_account', 'receiving_account', true),
+	col('collector_id', 'collector_id'),
+	col('registered_at', 'registered_at'),
+	col('custody', 'custody'),
+	col('verification', 'verification'),
+	col('verified_at', 'verified_at'),
+	col('status', 'status'),
+	col('needs_review', 'needs_review'),
+	col('review_reason', 'review_reason', true),
+	col('review_discrepancy', 'review_discrepancy'),
+	col('reversed_at', 'reversed_at'),
+	col('reversed_by', 'reversed_by'),
+	col('reversal_reason', 'reversal_reason', true),
+	col('created_by', 'created_by'),
+	col('created_at', 'created_at'),
+	col('updated_at', 'updated_at')
+];
+// Payer privacy (SAN-216, docs/received-money-design.md 8.5): never `payer_account_id`, `concept`
+// (free text that often holds the payer's name) nor the collector's free note.
+const MOVEMENT_SELECT =
+	'id, campaign_id, source, source_ref, direction, method, gross_amount::text, provider_fee::text, net_amount::text, currency, paid_at, paid_at_precision, operation_number, receiving_account, collector_id, registered_at, custody, verification, verified_at, status, needs_review, review_reason, review_discrepancy, reversed_at, reversed_by, reversal_reason, created_by, created_at, updated_at';
+
+const ALLOCATION_COLUMNS: readonly CsvColumn<ExportRow>[] = [
+	col('allocation_id', 'id'),
+	col('movement_id', 'movement_id'),
+	{ header: 'movement_campaign_id', value: (r) => r.received_movements?.campaign_id },
+	col('kind', 'kind'),
+	col('status', 'status'),
+	col('method', 'method'),
+	col('amount', 'amount'),
+	col('sale_id', 'sale_id'),
+	col('installment_id', 'installment_id'),
+	col('payment_plan_id', 'payment_plan_id'),
+	col('payment_id', 'payment_id'),
+	col('identified_by', 'identified_by'),
+	col('identified_at', 'identified_at'),
+	col('reason', 'reason', true),
+	col('refund_reference', 'refund_reference', true),
+	col('returned_at', 'returned_at'),
+	col('released_by', 'released_by'),
+	col('released_at', 'released_at'),
+	col('release_reason', 'release_reason', true),
+	col('created_at', 'created_at'),
+	col('updated_at', 'updated_at')
+];
+const ALLOCATION_SELECT =
+	'id, movement_id, kind, sale_id, installment_id, payment_plan_id, amount::text, status, method, identified_by, identified_at, reason, refund_reference, returned_at, payment_id, released_by, released_at, release_reason, created_at, updated_at, received_movements!inner(campaign_id)';
+
 export const BACKUP_EXPORTS: Record<BackupExportKind, BackupExportDefinition> = {
 	bonds: {
 		kind: 'bonds',
@@ -144,7 +224,7 @@ export const BACKUP_EXPORTS: Record<BackupExportKind, BackupExportDefinition> = 
 		label: 'Pagos por período',
 		table: 'payments',
 		select:
-			'id, sale_id, collector_id, buyer_id, settlement_id, replaces_payment_id, amount::text, payment_method, payment_date, status, created_at, annulled_at, annulment_reason',
+			'id, sale_id, collector_id, buyer_id, settlement_id, replaces_payment_id, amount::text, payment_method, payment_date, status, created_at, annulled_at, annulment_reason, received_movement_id, paid_at, confirmed_at, confirmed_by, rendered_at, counts_from_date, counts_from_date_overridden',
 		order: ['payment_date', 'created_at', 'id'],
 		permissions: ['payment.view'],
 		periodColumn: 'payment_date',
@@ -161,7 +241,14 @@ export const BACKUP_EXPORTS: Record<BackupExportKind, BackupExportDefinition> = 
 			col('replaces_payment_id', 'replaces_payment_id'),
 			col('created_at', 'created_at'),
 			col('annulled_at', 'annulled_at'),
-			col('annulment_reason', 'annulment_reason', true)
+			col('annulment_reason', 'annulment_reason', true),
+			col('received_movement_id', 'received_movement_id'),
+			col('paid_at', 'paid_at'),
+			col('confirmed_at', 'confirmed_at'),
+			col('confirmed_by', 'confirmed_by'),
+			col('rendered_at', 'rendered_at'),
+			col('counts_from_date', 'counts_from_date'),
+			col('counts_from_date_overridden', 'counts_from_date_overridden')
 		]
 	},
 	settlements: {
@@ -339,6 +426,104 @@ export const BACKUP_EXPORTS: Record<BackupExportKind, BackupExportDefinition> = 
 			col('reason', 'reason', true),
 			col('created_by', 'created_by'),
 			col('created_at', 'created_at')
+		]
+	},
+	'received-movements': {
+		kind: 'received-movements',
+		label: 'Movimientos recibidos',
+		table: 'received_movements',
+		select: MOVEMENT_SELECT,
+		order: ['created_at', 'id'],
+		permissions: ['movement.view'],
+		columns: MOVEMENT_COLUMNS
+	},
+	'received-movements-unassigned': {
+		kind: 'received-movements-unassigned',
+		label: 'Movimientos recibidos sin campaña (sin identificar)',
+		table: 'received_movements',
+		select: MOVEMENT_SELECT,
+		order: ['created_at', 'id'],
+		permissions: ['movement.view'],
+		scope: 'unassigned',
+		columns: MOVEMENT_COLUMNS
+	},
+	'movement-allocations': {
+		kind: 'movement-allocations',
+		label: 'Asignaciones de movimientos',
+		table: 'movement_allocations',
+		select: ALLOCATION_SELECT,
+		order: ['created_at', 'id'],
+		permissions: ['movement.view'],
+		campaignColumn: 'received_movements.campaign_id',
+		columns: ALLOCATION_COLUMNS
+	},
+	'movement-allocations-unassigned': {
+		kind: 'movement-allocations-unassigned',
+		label: 'Asignaciones de movimientos sin campaña',
+		table: 'movement_allocations',
+		select: ALLOCATION_SELECT,
+		order: ['created_at', 'id'],
+		permissions: ['movement.view'],
+		campaignColumn: 'received_movements.campaign_id',
+		scope: 'unassigned',
+		columns: ALLOCATION_COLUMNS
+	},
+	'movement-claims': {
+		kind: 'movement-claims',
+		label: 'Avisos de transferencia',
+		table: 'movement_claims',
+		// The table has no campaign_id: it hangs off the claimed sale (read through its RLS, hence sale.view).
+		select:
+			'id, claimed_by, collector_id, operation_number, claimed_amount::text, claimed_paid_at, sale_id, installments, status, match_kind, movement_id, ambiguous, match_note, matched_at, request_id, status_reason, closed_by, closed_at, created_at, updated_at, sales!inner(campaign_id)',
+		order: ['created_at', 'id'],
+		permissions: ['movement.view', 'sale.view'],
+		campaignColumn: 'sales.campaign_id',
+		columns: [
+			col('claim_id', 'id'),
+			nested('campaign_id', 'sales', 'campaign_id', false),
+			col('sale_id', 'sale_id'),
+			col('collector_id', 'collector_id'),
+			col('claimed_by', 'claimed_by'),
+			col('operation_number', 'operation_number', true),
+			col('claimed_amount', 'claimed_amount'),
+			col('claimed_paid_at', 'claimed_paid_at'),
+			{ header: 'installments', text: true, value: (r) => JSON.stringify(r.installments ?? []) },
+			col('status', 'status'),
+			col('match_kind', 'match_kind'),
+			col('movement_id', 'movement_id'),
+			col('ambiguous', 'ambiguous'),
+			col('match_note', 'match_note'),
+			col('matched_at', 'matched_at'),
+			col('request_id', 'request_id', true),
+			col('status_reason', 'status_reason', true),
+			col('closed_by', 'closed_by'),
+			col('closed_at', 'closed_at'),
+			col('created_at', 'created_at'),
+			col('updated_at', 'updated_at')
+		]
+	},
+	'movement-settings': {
+		kind: 'movement-settings',
+		label: 'Configuración de movimientos',
+		table: 'movement_settings',
+		// One global row (not per campaign): every campaign's backup carries the same row.
+		select:
+			'id, claim_expiry_days, cash_max_days_without_settlement, match_window_hours, amount_tolerance::text, legacy_payments_enabled, legacy_cutover_at, legacy_cutover_by, updated_by, created_at, updated_at',
+		order: ['id'],
+		permissions: ['movement.view'],
+		scope: 'global',
+		columns: [
+			col('id', 'id'),
+			col('claim_expiry_days', 'claim_expiry_days'),
+			col('cash_max_days_without_settlement', 'cash_max_days_without_settlement'),
+			col('match_window_hours', 'match_window_hours'),
+			col('amount_tolerance', 'amount_tolerance'),
+			col('legacy_payments_enabled', 'legacy_payments_enabled'),
+			col('legacy_cutover_at', 'legacy_cutover_at'),
+			col('legacy_cutover_by', 'legacy_cutover_by'),
+			col('updated_by', 'updated_by'),
+			col('created_at', 'created_at'),
+			col('updated_at', 'updated_at')
 		]
 	}
 };

@@ -21,7 +21,7 @@ const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
  *
  * Exports one report with the same filters as the screen. Requires an active user with
  * `report.export`, `campaign.view` and the view permission of the report (`report.view_operational`
- * or `report.view_financial`); the SQL function checks them again. 403 when denied, 500 when the
+ * or `report.view_financial`; the movement reports also need `movement.view`); the SQL function checks them again. 403 when denied, 500 when the
  * permissions could not be loaded (`locals.permissions === null`), 404 for an unknown report,
  * campaign or draw, 400 for a bad filter or format. `format` defaults to csv.
  */
@@ -35,6 +35,8 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	}
 	const definition = REPORT_EXPORTS[report];
 	requirePermissionIn(locals.permissions, definition.permission);
+	// Reports that need more than one view permission (the movement reports: movement.view too).
+	for (const extra of definition.alsoRequires ?? []) requirePermissionIn(locals.permissions, extra);
 
 	const format = url.searchParams.get('format')?.trim() || 'csv';
 	if (!isExportFormat(format)) error(400, { message: 'Invalid format: use csv or xlsx.' });

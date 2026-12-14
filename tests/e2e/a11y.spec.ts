@@ -187,6 +187,11 @@ const ROUTES: Route[] = [
 		'reports (financial, collector account and draw roster)',
 		(i) => `${campaign(i)}/reports/financial?collector=${i.collector}&draw=${i.draw}`
 	),
+	r('reports (movements)', (i) => `${campaign(i)}/reports/movimientos`),
+	r(
+		'reports (movements, reconciliation)',
+		(i) => `${campaign(i)}/reports/movimientos?view=reconciliation`
+	),
 	r('payment print', (i) => `${campaign(i)}/payments/${i.payment}/print`),
 	r('sales list', (i) => `${campaign(i)}/sales`),
 	r('sale new', (i) => `${campaign(i)}/sales/new`),

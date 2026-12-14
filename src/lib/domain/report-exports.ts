@@ -24,6 +24,7 @@ import {
 } from './financial-reports';
 import { LEDGER_DIRECTION_LABELS, LEDGER_ENTRY_TYPE_LABELS, LEDGER_STATUS_LABELS } from './ledger';
 import type { LedgerDirection, LedgerEntryType, LedgerStatus } from './ledger';
+import { MOVEMENT_REPORT_EXPORTS } from './movement-report-exports';
 import { PRIZE_STATUS_LABELS, WINNING_NUMBER_STATUS_LABELS } from './prizes';
 import type { PrizeStatus, WinningNumberStatus } from './prizes';
 import {
@@ -51,7 +52,12 @@ export const REPORT_EXPORT_KEYS = [
 	'collector-accounts',
 	'collector-ledger',
 	'draw-roster',
-	'prizes'
+	'prizes',
+	'movement-inbox-aging',
+	'movement-cash-in-custody',
+	'movement-settlement-delay',
+	'movement-confirmed-unsettled',
+	'movement-reconciliation'
 ] as const;
 export type ReportExportKey = (typeof REPORT_EXPORT_KEYS)[number];
 
@@ -65,9 +71,15 @@ export const isExportFormat = (value: string): value is ExportFormat =>
 
 export type ReportExportPermission = 'report.view_operational' | 'report.view_financial';
 
+/** Permissions a report needs besides `report.export`, `campaign.view` and its view permission. */
+export type ReportExportExtraPermission = 'movement.view';
+
 export interface ReportExportDefinition<Row> {
 	title: string;
+	/** The view permission of the report. */
 	permission: ReportExportPermission;
+	/** More permissions the caller must hold (ALL of them, with `permission`): the movement reports. */
+	alsoRequires?: readonly ReportExportExtraPermission[];
 	columns: readonly ExportColumn<Row>[];
 }
 
@@ -268,7 +280,8 @@ export const REPORT_EXPORTS = {
 	'collector-accounts': collectorAccounts,
 	'collector-ledger': collectorLedger,
 	'draw-roster': drawRoster,
-	prizes
+	prizes,
+	...MOVEMENT_REPORT_EXPORTS
 } as const satisfies Record<ReportExportKey, ReportExportDefinition<never>>;
 
 /** `reports-<key>-<campaign id prefix>-<YYYY-MM-DD>.<ext>` (date = Buenos Aires today). */

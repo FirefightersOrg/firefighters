@@ -5,6 +5,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { parseCsv } from '$lib/domain/csv';
 import { GET } from '../../src/routes/campaigns/[id]/backups/export/[kind]/+server';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
+import { createBuyer, createCollector } from '$lib/server/services/parties';
 import { loadPermissions } from './permissions';
 
 const { supabaseUrl, anonKey, seedEnv } = inject('integrationEnv');
@@ -242,5 +243,246 @@ describe('backup export route (local Supabase)', () => {
 		expect(
 			(await call(admin, 'payments', { query: '?from=2027-02-01&to=2027-01-01' })).thrown?.status
 		).toBe(400);
+	});
+});
+
+const SECRET = `PAGADOR-SECRETO-${run}`;
+const FORBIDDEN_HEADERS = /payer|payload|concept|collector_note|verification_result/i;
+
+describe('received money backups (SAN-216, local Supabase)', () => {
+	let campaign2: string;
+	let identifiedMovement: string;
+	let unassignedMovement: string;
+	let allocationId: string;
+
+	const table = async (kind: string, id?: string) => {
+		const { response } = await call(admin, kind, { id });
+		expect(response?.status, kind).toBe(200);
+		const rows = parseCsv(await response!.text()).map((r) => r.cells);
+		const header = rows[0]!;
+		return {
+			header,
+			rows: rows.slice(1),
+			get: (r: string[], h: string) => r[header.indexOf(h)]
+		};
+	};
+
+	beforeAll(async () => {
+		const created = await admin.client.rpc('campaign_create', {
+			p_name: `it backups movements ${run}`,
+			p_simple_bond_value: '300.00',
+			p_installment_count: 3,
+			p_number_digits: 4,
+			p_max_number: 9999,
+			p_associated_number_offset: 1,
+			p_overflow_policy: 'reject',
+			p_barcode_mode: 'base_number',
+			p_starts_at: '2026-01-01T03:00:00Z',
+			p_ends_at: '2099-12-31T03:00:00Z'
+		});
+		if (created.error) throw new Error(created.error.message);
+		campaign2 = created.data as string;
+		const active = await admin.client.rpc('campaign_transition', {
+			p_id: campaign2,
+			p_to_status: 'active',
+			p_request_id: `it-bk-activate-${run}`
+		});
+		if (active.error) throw new Error(active.error.message);
+		const ctx = { requestId: `it-bk-party-${run}`, permissions: admin.permissions };
+		const collectorId = await createCollector(
+			admin.client,
+			{
+				displayName: `it backups ${run}`,
+				phone: null,
+				email: null,
+				address: null,
+				userProfileId: null,
+				status: 'active'
+			},
+			ctx
+		);
+		const buyerId = await createBuyer(
+			admin.client,
+			{
+				type: 'individual',
+				firstName: 'Backup',
+				lastName: run,
+				businessName: null,
+				documentNumber: `8${Math.floor(Math.random() * 1e7)}`,
+				taxId: null,
+				phone: '1111',
+				address: 'Calle 1',
+				usualCollectorId: null,
+				notes: null
+			},
+			ctx
+		);
+		const bond = await admin.client.rpc('bond_create', {
+			p_campaign_id: campaign2,
+			p_base_numbers: [100 + Math.floor(Math.random() * 1000) * 8],
+			p_request_id: `it-bk-bond-${run}`
+		});
+		if (bond.error) throw new Error(bond.error.message);
+		const delivered = await admin.client.rpc('bond_deliver', {
+			p_campaign_id: campaign2,
+			p_collector_id: collectorId,
+			p_bond_ids: [bond.data],
+			p_notes: null,
+			p_request_id: `it-bk-deliver-${run}`
+		});
+		if (delivered.error) throw new Error(delivered.error.message);
+		const day = new Date(Date.now() - 10 * 86400e3).toISOString().slice(0, 10);
+		const sale = await admin.client.rpc('sale_register', {
+			p_campaign_id: campaign2,
+			p_bond_id: bond.data,
+			p_buyer_id: buyerId,
+			p_payment_mode: 'installments',
+			p_first_due_date: day,
+			p_sale_date: day,
+			p_request_id: `it-bk-sale-${run}`
+		});
+		if (sale.error) throw new Error(sale.error.message);
+		const plan = await admin.client
+			.from('payment_plans')
+			.select('id')
+			.eq('sale_id', sale.data)
+			.single();
+		const inst = await admin.client
+			.from('installments')
+			.select('id')
+			.eq('payment_plan_id', plan.data!.id)
+			.order('installment_number')
+			.limit(1)
+			.single();
+
+		const paidAt = new Date(Date.now() - 3600e3).toISOString();
+		const mk = async (amount: number, op: string | null, label: string) => {
+			const r = await admin.client.rpc('movement_create_manual', {
+				p_gross_amount: amount,
+				p_paid_at: paidAt,
+				p_paid_at_precision: 'instant',
+				p_method: 'transfer',
+				p_operation_number: op,
+				p_receiving_account: op ? `CUENTA${run.toUpperCase()}` : null,
+				p_concept: `${SECRET} ${label}`,
+				p_request_id: `it-bk-mov-${label}-${run}`
+			});
+			if (r.error) throw new Error(r.error.message);
+			const id =
+				(r.data as { movement_id?: string; id?: string }).movement_id ??
+				(r.data as { id?: string }).id;
+			if (!id) throw new Error(`no movement id in ${JSON.stringify(r.data)}`);
+			return id as string;
+		};
+		identifiedMovement = await mk(100, `OPA${run.toUpperCase().replace(/-/g, '')}`, 'a');
+		unassignedMovement = await mk(250, `OPB${run.toUpperCase().replace(/-/g, '')}`, 'b');
+		const alloc = await admin.client.rpc('movement_allocate', {
+			p_movement_id: identifiedMovement,
+			p_sale_id: sale.data,
+			p_items: [{ installment_id: inst.data!.id, amount: 100 }],
+			p_request_id: `it-bk-alloc-${run}`
+		});
+		if (alloc.error) throw new Error(alloc.error.message);
+		const row = await admin.client
+			.from('movement_allocations')
+			.select('id')
+			.eq('movement_id', identifiedMovement)
+			.single();
+		allocationId = row.data!.id as string;
+	});
+
+	it('exports a movement with its campaign, keeping the operation number and account', async () => {
+		const t = await table('received-movements', campaign2);
+		const row = t.rows.find((r) => t.get(r, 'movement_id') === identifiedMovement)!;
+		expect(row).toBeDefined();
+		expect(t.get(row, 'campaign_id')).toBe(campaign2);
+		expect(t.get(row, 'gross_amount')).toBe('100.00');
+		expect(t.get(row, 'operation_number')).toMatch(/^OPA/);
+		expect(t.get(row, 'receiving_account')).toMatch(/^CUENTA/);
+		expect(t.rows.map((r) => t.get(r, 'movement_id'))).not.toContain(unassignedMovement);
+		// The other campaign never sees them.
+		const other = await table('received-movements');
+		expect(other.rows.map((r) => other.get(r, 'movement_id'))).not.toContain(identifiedMovement);
+	});
+
+	it('exports unidentified movements (null campaign) as a separate kind', async () => {
+		const t = await table('received-movements-unassigned');
+		const ids = t.rows.map((r) => t.get(r, 'movement_id'));
+		expect(ids).toContain(unassignedMovement);
+		expect(ids).not.toContain(identifiedMovement);
+		for (const r of t.rows) expect(t.get(r, 'campaign_id')).toBe('');
+	});
+
+	it('scopes allocations through their movement, with an unassigned counterpart', async () => {
+		const t = await table('movement-allocations', campaign2);
+		expect(t.rows.map((r) => t.get(r, 'allocation_id'))).toEqual([allocationId]);
+		const row = t.rows[0]!;
+		expect(t.get(row, 'amount')).toBe('100.00');
+		expect(t.get(row, 'movement_campaign_id')).toBe(campaign2);
+		expect(t.get(row, 'status')).toBe('proposed');
+		const unassigned = await table('movement-allocations-unassigned');
+		expect(unassigned.rows.map((r) => unassigned.get(r, 'allocation_id'))).not.toContain(
+			allocationId
+		);
+	});
+
+	it('exports claims (header only without claims) and the single settings row', async () => {
+		const claims = await table('movement-claims', campaign2);
+		expect(claims.header).toContain('installments');
+		expect(claims.rows).toHaveLength(0);
+		const settings = await table('movement-settings');
+		expect(settings.rows).toHaveLength(1);
+		expect(settings.get(settings.rows[0]!, 'match_window_hours')).toMatch(/^\d+$/);
+		expect(settings.header).toContain('legacy_payments_enabled');
+		expect(settings.get(settings.rows[0]!, 'legacy_payments_enabled')).toMatch(/^(true|false)$/);
+	});
+
+	it('payments export carries the movement columns', async () => {
+		const t = await table('payments', campaign2);
+		for (const h of [
+			'received_movement_id',
+			'paid_at',
+			'confirmed_at',
+			'counts_from_date_overridden'
+		]) {
+			expect(t.header).toContain(h);
+		}
+	});
+
+	it('never returns payer data: no forbidden column and no concept text in any new kind', async () => {
+		for (const kind of [
+			'received-movements',
+			'received-movements-unassigned',
+			'movement-allocations',
+			'movement-allocations-unassigned',
+			'movement-claims',
+			'movement-settings',
+			'payments'
+		]) {
+			for (const id of [campaign2, undefined]) {
+				const { response } = await call(admin, kind, { id });
+				const body = await response!.text();
+				const header = parseCsv(body)[0]!.cells;
+				for (const h of header) expect(h, `${kind} header`).not.toMatch(FORBIDDEN_HEADERS);
+				expect(body, kind).not.toContain(SECRET);
+			}
+		}
+	});
+
+	it('requires movement.view (and sale.view for claims)', async () => {
+		for (const kind of ['received-movements', 'movement-allocations', 'movement-settings']) {
+			expect(
+				(await call(admin, kind, { permissions: ['report.export'] })).thrown?.status,
+				kind
+			).toBe(403);
+		}
+		expect(
+			(await call(admin, 'movement-claims', { permissions: ['report.export', 'movement.view'] }))
+				.thrown?.status
+		).toBe(403);
+		expect(
+			(await call(operator, 'received-movements', { permissions: ['report.export'] })).thrown
+				?.status
+		).toBe(403);
 	});
 });
