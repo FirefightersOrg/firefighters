@@ -33,6 +33,8 @@ begin
   if (select coalesce(sum(amount_applied),0) from public.payment_installments where payment_id = p.id) <> p.amount then
     raise exception 'SAN-218: payment % applications do not add up to its amount', p.id using errcode = '23514';
   end if;
+  -- Declares this write for the guards (SAN-221 recognises the backfill by this flag, like app.movement_confirm).
+  perform set_config('app.legacy_backfill',p.id::text,true);
   insert into public.received_movements(campaign_id,source,source_ref,method,gross_amount,paid_at,paid_at_precision,
     verification,custody,created_by)
   values(p.campaign_id,'legacy','legacy:'||p.id,p.payment_method,p.amount,
@@ -46,6 +48,7 @@ begin
   update public.payments set received_movement_id = v_movement,
       paid_at = coalesce(paid_at, payment_date::timestamp at time zone 'America/Argentina/Buenos_Aires')
     where id = p.id;
+  perform set_config('app.legacy_backfill','',true);
   return v_movement;
 end $$;
 revoke all on function public.movement_backfill_payment(uuid,uuid) from public,anon,authenticated,service_role;
