@@ -1,5 +1,5 @@
 begin;
-select plan(37);
+select plan(43);
 insert into auth.users(id,email) select ('a2070000-0000-0000-0000-00000000000'||n)::uuid,'san207-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2070000-0000-0000-0000-00000000000'||n)::uuid,('a2070000-0000-0000-0000-00000000000'||n)::uuid,'SAN207','san207-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2070000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -116,5 +116,41 @@ select throws_ok($$select public.movement_confirm(pg_temp.id('m6'),'balance-deni
 reset role;
 select is((select count(*) from public.payments where received_movement_id=pg_temp.id('m6')),0::bigint,'balance denial creates no payment');
 select is((select count(*) from public.audit_log where request_id='balance-denied'),0::bigint,'balance denial creates no audit');
+
+-- SAN-221: suggestions of the review of #231.
+reset role;
+insert into ids select k,gen_random_uuid() from unnest(array['b9','s9','p9','i9','b10','s10','p10','i10','b11','s11','p11','i11','m9','m10','m11']) k;
+create function pg_temp.sale221(b text,s text,pl text,i text,num int,st text default 'active') returns void language plpgsql as $$
+begin
+  insert into public.bonds(id,campaign_id,kind,origin,commercial_unit_count,total_value,commercial_status) values(pg_temp.id(b),pg_temp.id('c'),'simple','printed',1,100,'available');
+  insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) values(pg_temp.id('c'),pg_temp.id(b),num,'base');
+  insert into public.sales(id,campaign_id,bond_id,buyer_id,collector_id,payment_mode,total_amount,sold_at,created_by,status) values(pg_temp.id(s),pg_temp.id('c'),pg_temp.id(b),pg_temp.id('buyer'),pg_temp.id('collector'),'installments',100,'2026-01-01','b2070000-0000-0000-0000-000000000001',st);
+  insert into public.payment_plans(id,sale_id,installment_count,total_amount) values(pg_temp.id(pl),pg_temp.id(s),1,100);
+  insert into public.installments(id,payment_plan_id,installment_number,due_date,amount) values(pg_temp.id(i),pg_temp.id(pl),1,'2026-02-01',100);
+end $$;
+select pg_temp.sale221('b9','s9','p9','i9',901);
+select pg_temp.sale221('b10','s10','p10','i10',902,'pending');
+select pg_temp.sale221('b11','s11','p11','i11',903);
+insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values
+ (pg_temp.id('m9'),'manual','san221-m9','transfer',100,'2026-11-10 12:00-03','instant'),
+ (pg_temp.id('m10'),'manual','san221-m10','transfer',100,'2026-11-10 12:00-03','instant'),
+ (pg_temp.id('m11'),'manual','san221-m11','transfer',100,'2026-11-10 21:30-03','instant');
+insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values
+ (pg_temp.id('m9'),'installment',pg_temp.id('s9'),pg_temp.id('i9'),pg_temp.id('p9'),100,'proposed','manual'),
+ (pg_temp.id('m10'),'installment',pg_temp.id('s10'),pg_temp.id('i10'),pg_temp.id('p10'),100,'proposed','manual'),
+ (pg_temp.id('m11'),'installment',pg_temp.id('s11'),pg_temp.id('i11'),pg_temp.id('p11'),100,'proposed','manual');
+update public.sales set status='annulled' where id=pg_temp.id('s9');
+select set_config('app.sale_review',pg_temp.id('s10')::text,true);
+update public.sales set status='rejected',reviewed_by='b2070000-0000-0000-0000-000000000001',reviewed_at=now(),rejection_reason='SAN221' where id=pg_temp.id('s10');
+select set_config('app.sale_review','',true);
+select pg_temp.act(1); set local role authenticated;
+select throws_ok($$select public.movement_confirm(pg_temp.id('m9'),'221-annulled')$$,'22023',null,'a movement proposed to an annulled sale is not confirmed');
+select throws_ok($$select public.movement_confirm(pg_temp.id('m10'),'221-rejected')$$,'22023',null,'nor one proposed to a rejected sale');
+select lives_ok($$select public.movement_confirm(pg_temp.id('m11'),'221-late-evening')$$,'a transfer paid at 21:30 in Buenos Aires is confirmed');
+reset role;
+select is((select payment_date from public.payments where received_movement_id=pg_temp.id('m11')),date '2026-11-10','its payment date is the Buenos Aires day (00:30 UTC is already the 11th)');
+select is((select count(*) from public.payments where received_movement_id in (pg_temp.id('m9'),pg_temp.id('m10'))),0::bigint,'the refused confirmations created no payment');
+select throws_ok($$insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,registered_at,paid_at_precision,collector_id,custody) values('collector_cash','san221-cash-late','cash',100,now(),now()-interval '1 hour','instant',pg_temp.id('collector'),'collector')$$,'23514',null,'cash cannot be declared after it was registered');
+
 select * from finish();
 rollback;

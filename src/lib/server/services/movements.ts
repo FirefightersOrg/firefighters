@@ -60,6 +60,19 @@ const MESSAGES: [RegExp, string][] = [
 	[/sale must be active/, 'La venta tiene que estar activa.'],
 	[/allocation campaign mismatch/, 'El movimiento ya está asignado a otra campaña.'],
 	[/invalid sale/, 'La venta no está activa ni pendiente: no admite asignaciones.'],
+	// SAN-221
+	[
+		/invalid operation number/,
+		'El número de operación tiene que tener letras o números, hasta 60 caracteres.'
+	],
+	[
+		/source reference reused with different content/,
+		'Esta carga ya se hizo con otros datos. Volver a cargar la página y revisar la bandeja.'
+	],
+	[
+		/disposition exceeds the remainder/,
+		'El importe supera lo que queda sin asignar del movimiento.'
+	],
 	[
 		/a returned movement requires a refund reference/,
 		'La devolución necesita la referencia de la transferencia.'
