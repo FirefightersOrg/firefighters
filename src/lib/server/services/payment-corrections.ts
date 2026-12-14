@@ -21,11 +21,6 @@ export function mapPaymentCorrectionRpcError(error: { code?: string; message?: s
 			'validation',
 			'Un pago con movimiento tiene el medio de pago del movimiento. Hay que anularlo o revertirlo y cargar el movimiento correcto.'
 		);
-	if (error.code === '22023' && /already has a live payment for that sale/.test(message))
-		return new SettlementServiceError(
-			'validation',
-			'El movimiento ya tiene un pago vigente para esa venta.'
-		);
 	if (error.code === '22023' && /already reverted/.test(message))
 		return new SettlementServiceError('conflict', 'El movimiento ya está revertido.');
 	if (error.code === '55000' && /from the open settlement/.test(message))

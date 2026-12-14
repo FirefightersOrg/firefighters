@@ -333,6 +333,8 @@ describe('mapMovementError', () => {
 			/ya se hizo con otros datos/
 		],
 		['22023', 'disposition exceeds the remainder', 'validation', /queda sin asignar/],
+		['55000', 'movement campaign is in use', 'conflict', /no se puede quitar/],
+		['55000', 'movement has open claims', 'conflict', /reclamos de cobradores/],
 		[
 			'55000',
 			'confirmed cash requires an audited correction',
