@@ -524,6 +524,8 @@ describe('Phase 2 end-to-end acceptance (local Supabase)', () => {
 				viewDeliveries: true,
 				viewSales: true,
 				// SAN-64: admins can navigate to the settlement workspace.
+				viewMovements: true,
+				confirmSales: true,
 				viewSettlements: true,
 				// SAN-78: any draw.* permission exposes the draws link.
 				viewDraws: true,
@@ -1198,6 +1200,9 @@ describe('Phase 2 end-to-end acceptance (local Supabase)', () => {
 					// SAN-55: every one of these roles has bond.view.
 					viewDeliveries: true,
 					viewSales: true,
+					// S1-14: operator and treasurer hold movement.view; only the operator holds sale.create.
+					viewMovements: role !== 'read-only',
+					confirmSales: role === 'operator',
 					// SAN-64: settlement action/view permissions expose the workspace link.
 					viewSettlements: role !== 'read-only',
 					// SAN-78: operator and treasurer hold draw.* permissions; read-only does not.

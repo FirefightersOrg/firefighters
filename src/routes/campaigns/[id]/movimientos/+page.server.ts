@@ -4,8 +4,13 @@ import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { pageParam, requireUuid } from '$lib/server/portal/route';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
-import { INBOX_PAGE_SIZE, MovementServiceError, readInbox } from '$lib/server/services/movements';
-import { parseInboxFilter } from '$lib/domain/movements';
+import {
+	INBOX_PAGE_SIZE,
+	MovementServiceError,
+	readDrawAlerts,
+	readInbox
+} from '$lib/server/services/movements';
+import { NO_DRAW_ALERTS, parseInboxFilter, type DrawAlerts } from '$lib/domain/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 
 /** Inbox of received movements (SAN-213): what still needs a person, oldest first. */
@@ -18,12 +23,22 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!campaign.data) error(404, { message: 'Campaña no encontrada.' });
 	const filter = parseInboxFilter(url.searchParams.get('estado'));
 	const page = pageParam(url);
+	const ctx = {
+		permissions: locals.permissions,
+		requestId: locals.requestId ?? crypto.randomUUID()
+	};
+	// S1-14: the draw alerts are advisory. A failure leaves them out instead of taking the inbox down.
+	const alerts = readDrawAlerts(locals.supabase, id, ctx).catch((cause): DrawAlerts => {
+		console.error('[movements] draw alerts failed', {
+			requestId: locals.requestId,
+			campaignId: id,
+			error: cause
+		});
+		return NO_DRAW_ALERTS;
+	});
 	let inbox: Awaited<ReturnType<typeof readInbox>>;
 	try {
-		inbox = await readInbox(locals.supabase, id, filter, page, {
-			permissions: locals.permissions,
-			requestId: locals.requestId ?? crypto.randomUUID()
-		});
+		inbox = await readInbox(locals.supabase, id, filter, page, ctx);
 	} catch (cause) {
 		const e = cause instanceof MovementServiceError ? cause : null;
 		error(e?.status ?? 500, { message: e?.message ?? GENERIC_ERROR_MESSAGE });
@@ -41,6 +56,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		filter,
 		page,
 		...inbox,
+		alerts: await alerts,
+		canConfirmSales: locals.permissions?.includes('sale.create') ?? false,
 		canCreate: locals.permissions?.includes('movement.create') ?? false
 	};
 };

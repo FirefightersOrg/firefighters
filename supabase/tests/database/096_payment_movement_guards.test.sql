@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(39);
 insert into auth.users(id,email) select ('a2040000-0000-0000-0000-00000000000'||n)::uuid,'san204-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2040000-0000-0000-0000-00000000000'||n)::uuid,('a2040000-0000-0000-0000-00000000000'||n)::uuid,'SAN204','san204-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2040000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -68,10 +68,35 @@ select set_config('app.movement_confirm','off',true);
 select throws_ok($$insert into public.payment_installments values(pg_temp.id('pay3'),pg_temp.id('i1'),1)$$,'23514',null,'confirmed applications require movement flag');
 select throws_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,status,created_by) values(pg_temp.id('c'),pg_temp.id('s1'),pg_temp.id('collector'),pg_temp.id('buyer'),10,'cash','confirmed','b2040000-0000-0000-0000-000000000001')$$,'23514',null,'confirmed without movement or settlement refused');
 select throws_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,settlement_id,amount,payment_method,status,created_by) values(pg_temp.id('c'),pg_temp.id('s1'),pg_temp.id('collector'),pg_temp.id('buyer'),pg_temp.id('settle2'),10,'cash','draft','b2040000-0000-0000-0000-000000000001')$$,'23514',null,'draft with settlement refused');
-select lives_ok($$select pg_temp.payment('b1','m4','draft',false)$$,'draft without settlement allowed');
+-- SAN-221: outside movement_confirm a payment is born without movement facts.
+select throws_ok($$select pg_temp.payment('b1','m4','draft',false)$$,'23514','movement facts are set only by movement_confirm','a draft cannot be born with movement facts');
+select lives_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,status,created_by) values(pg_temp.id('c'),pg_temp.id('s1'),pg_temp.id('collector'),pg_temp.id('buyer'),10,'cash','draft','b2040000-0000-0000-0000-000000000001')$$,'a plain draft without settlement is allowed');
 select set_config('app.payment_correction',pg_temp.id('pay2')::text,true);
 update public.payments set status='adjusted' where id=pg_temp.id('pay2');
 select throws_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,payment_date,status,created_by,replaces_payment_id) select campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,payment_date,'confirmed',created_by,id from public.payments where id=pg_temp.id('pay2')$$,'23514',null,'replacement must preserve movement facts');
 select lives_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,payment_date,status,created_by,replaces_payment_id,received_movement_id,paid_at,confirmed_at,confirmed_by) select campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,payment_date,'confirmed',created_by,id,received_movement_id,paid_at,confirmed_at,confirmed_by from public.payments where id=pg_temp.id('pay2')$$,'replacement preserves movement facts');
+
+-- SAN-221: the facts go from null to a value only in the legacy backfill, which names the payment.
+insert into ids select k,gen_random_uuid() from unnest(array['legacy','settle4']) k;
+insert into public.settlements(id,campaign_id,settlement_number,collector_id,created_by)
+values(pg_temp.id('settle4'),pg_temp.id('c'),4,pg_temp.id('collector'),'b2040000-0000-0000-0000-000000000001');
+insert into public.payments(id,campaign_id,sale_id,collector_id,buyer_id,settlement_id,amount,payment_method,payment_date,status,created_by)
+values(pg_temp.id('legacy'),pg_temp.id('c'),pg_temp.id('s2'),pg_temp.id('collector'),pg_temp.id('buyer'),pg_temp.id('settle4'),10,'cash',(now() at time zone 'America/Argentina/Buenos_Aires')::date,'pending_in_settlement','b2040000-0000-0000-0000-000000000001');
+update public.payments set status='confirmed' where id=pg_temp.id('legacy');
+select throws_ok($$update public.payments set settlement_id=null where id=pg_temp.id('legacy')$$,'23001',null,'relaxed constraint: a legacy confirmed payment (no movement) cannot leave its settlement');
+select throws_ok($$update public.payments set received_movement_id=pg_temp.id('m5') where id=pg_temp.id('legacy')$$,'23001','payment movement facts are set only by movement_confirm','a legacy payment cannot get a movement outside the backfill');
+select throws_ok($$update public.payments set paid_at=now() where id=pg_temp.id('legacy')$$,'23001',null,'nor a paid instant');
+select throws_ok($$update public.payments set confirmed_at=now(),confirmed_by='b2040000-0000-0000-0000-000000000001' where id=pg_temp.id('legacy')$$,'23001',null,'nor confirmation facts');
+select set_config('app.legacy_backfill',pg_temp.id('pay3')::text,true);
+select throws_ok($$update public.payments set received_movement_id=pg_temp.id('m5') where id=pg_temp.id('legacy')$$,'23001',null,'the backfill flag names one payment only');
+select set_config('app.legacy_backfill',pg_temp.id('legacy')::text,true);
+select lives_ok($$update public.payments set received_movement_id=pg_temp.id('m5'),paid_at=date_trunc('day',now() at time zone 'America/Argentina/Buenos_Aires') at time zone 'America/Argentina/Buenos_Aires' where id=pg_temp.id('legacy')$$,'the backfill of that payment sets them');
+select set_config('app.legacy_backfill','',true);
+-- relaxed constraint: confirmed without movement is refused even with the movement flag on
+select set_config('app.movement_confirm','on',true);
+select throws_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,status,created_by,confirmed_at,confirmed_by) values(pg_temp.id('c'),pg_temp.id('s2'),pg_temp.id('collector'),pg_temp.id('buyer'),10,'cash','confirmed','b2040000-0000-0000-0000-000000000001',now(),'b2040000-0000-0000-0000-000000000001')$$,'23514',null,'relaxed constraint: confirmed without movement refused with the flag on');
+select throws_ok($$insert into public.payments(campaign_id,sale_id,collector_id,buyer_id,amount,payment_method,payment_date,status,created_by,received_movement_id,paid_at,confirmed_at,confirmed_by,counts_from_date,counts_from_date_overridden) values(pg_temp.id('c'),pg_temp.id('s2'),pg_temp.id('collector'),pg_temp.id('buyer'),10,'cash',(now() at time zone 'America/Argentina/Buenos_Aires')::date,'confirmed','b2040000-0000-0000-0000-000000000001',pg_temp.id('m6'),now(),now(),'b2040000-0000-0000-0000-000000000001',(now() at time zone 'America/Argentina/Buenos_Aires')::date,true)$$,'23514','the eligibility date override is not set on insert','no payment is born overridden');
+select set_config('app.movement_confirm','off',true);
+
 select * from finish();
 rollback;

@@ -5,6 +5,7 @@ import { MONEY_INPUT_FORMAT_MESSAGE, parseMoneyInput } from '$lib/domain/money';
 import { hasPermissionIn } from '$lib/server/auth/permissions';
 import type { PermissionCode } from '$lib/server/auth/permission-codes';
 import type {
+	DrawAlerts,
 	InboxCounts,
 	InboxFilter,
 	InboxRow,
@@ -188,6 +189,60 @@ export async function readInbox(
 		remainder: Number(row.remainder)
 	}));
 	return { items, total: Number(rows?.[0]?.total_count ?? 0), counts };
+}
+
+type DrawAlertsRow = {
+	before_cutoff: {
+		draw_id: string;
+		name: string;
+		draw_date: string;
+		payment_cutoff_at: string;
+		movements: number;
+		amount: number | string;
+	}[];
+	pending_sale: {
+		movements: number;
+		sales: number;
+		amount: number | string;
+		oldest_registered_at: string | null;
+	} | null;
+};
+/**
+ * S1-14: the draw alerts of a campaign, for the inbox (`movement.view`) and the dashboard
+ * (`report.view_operational`). Counts and amounts only, no payer data.
+ */
+export async function readDrawAlerts(
+	client: SupabaseClient,
+	campaignId: string,
+	ctx: Pick<MovementRequestContext, 'permissions'>
+): Promise<DrawAlerts> {
+	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
+	if (
+		!hasPermissionIn(ctx.permissions, 'movement.view') &&
+		!hasPermissionIn(ctx.permissions, 'report.view_operational')
+	)
+		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
+	parse(uuid, campaignId, 'Campaña inválida.');
+	const row = await call<DrawAlertsRow | null>(client, 'movement_draw_alerts', {
+		p_campaign_id: campaignId
+	});
+	const pending = row?.pending_sale;
+	return {
+		beforeCutoff: (row?.before_cutoff ?? []).map((d) => ({
+			drawId: d.draw_id,
+			name: d.name,
+			drawDate: d.draw_date,
+			paymentCutoffAt: d.payment_cutoff_at,
+			movements: Number(d.movements),
+			amount: Number(d.amount)
+		})),
+		pendingSale: {
+			movements: Number(pending?.movements ?? 0),
+			sales: Number(pending?.sales ?? 0),
+			amount: Number(pending?.amount ?? 0),
+			oldestRegisteredAt: pending?.oldest_registered_at ?? null
+		}
+	};
 }
 
 export async function readMovement(

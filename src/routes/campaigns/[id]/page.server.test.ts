@@ -118,6 +118,8 @@ describe('/campaigns/[id]', () => {
 				viewDeliveries: false,
 				viewDraws: false,
 				viewSales: false,
+				viewMovements: false,
+				confirmSales: false,
 				viewSettlements: false,
 				exportBackups: false,
 				viewReports: false
@@ -146,6 +148,8 @@ describe('/campaigns/[id]', () => {
 				viewDeliveries: false,
 				viewDraws: false,
 				viewSales: false,
+				viewMovements: false,
+				confirmSales: false,
 				viewSettlements: false,
 				exportBackups: false,
 				viewReports: false
@@ -174,6 +178,8 @@ describe('/campaigns/[id]', () => {
 				viewDeliveries: false,
 				viewDraws: false,
 				viewSales: false,
+				viewMovements: false,
+				confirmSales: false,
 				viewSettlements: false,
 				exportBackups: false,
 				viewReports: false
@@ -242,6 +248,8 @@ describe('/campaigns/[id]', () => {
 				viewDeliveries: false,
 				viewDraws: false,
 				viewSales: false,
+				viewMovements: false,
+				confirmSales: false,
 				viewSettlements: false,
 				exportBackups: false,
 				viewReports: false

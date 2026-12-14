@@ -141,7 +141,14 @@ describe('settlement services', () => {
 		['22023', 'cash movement collector does not match settlement', 'validation', /otro cobrador/],
 		// The database raises it as 22023 (20270153).
 		['22023', 'payment is not attached', 'validation', /ya no está en esta rendición/],
-		['55000', 'settlement must be open', 'conflict', /ya no está abierta/]
+		['55000', 'settlement must be open', 'conflict', /ya no está abierta/],
+		// SAN-218: after the cutover.
+		[
+			'55000',
+			'legacy payments are disabled: register the money as a received movement',
+			'conflict',
+			/ya no se registran dentro de la rendición/
+		]
 	])(
 		'«Incluir todo lo pendiente» never shows the English RPC text: %s %s',
 		(code, message, kind, text) =>

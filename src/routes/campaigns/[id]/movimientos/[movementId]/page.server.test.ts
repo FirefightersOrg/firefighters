@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() }));
+vi.mock('$lib/server/repositories/cash-movements', () => ({ getCashEligibility: vi.fn() }));
+vi.mock('$lib/server/services/cash-movements', () => ({
+	overridePaymentEligibilityDate: vi.fn()
+}));
 vi.mock('$lib/server/services/movements', async (original) => {
 	const real = await original<typeof import('$lib/server/services/movements')>();
 	return {
@@ -25,6 +29,8 @@ import {
 	readMovement
 } from '$lib/server/services/movements';
 import { actions, load } from './+page.server';
+import { getCashEligibility } from '$lib/server/repositories/cash-movements';
+import { overridePaymentEligibilityDate } from '$lib/server/services/cash-movements';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
 const movement = 'a0000000-0000-4000-8000-000000000002';
@@ -210,5 +216,84 @@ describe('movement detail route', () => {
 			{ allocationId: own, reason: 'x' },
 			expect.anything()
 		);
+	});
+
+	describe('cash eligibility date (S1-14)', () => {
+		const payment = 'a0000000-0000-4000-8000-0000000000b1';
+		const cash = () => ({
+			...detail(),
+			movement: {
+				id: movement,
+				campaign_id: campaign,
+				status: 'confirmed',
+				source: 'collector_cash',
+				registered_at: '2026-12-03T02:30:00Z'
+			},
+			allocations: [{ id: 'x', status: 'applied', payment_id: payment }]
+		});
+		const row = {
+			paymentId: payment,
+			paymentDate: '2026-12-01',
+			countsFromDate: '2026-12-02',
+			overridden: false,
+			settlementStatus: 'open'
+		};
+		it('loads the confirmed cash payment with the registration day in Buenos Aires', async () => {
+			vi.mocked(readMovement).mockResolvedValue(cash() as never);
+			vi.mocked(getCashEligibility).mockResolvedValue({ data: [row], error: null });
+			const data = await load(
+				event(['campaign.view', 'movement.view', 'movement.override_eligibility_date'])
+			);
+			expect(data).toMatchObject({
+				eligibility: { payments: [row], registeredDay: '2026-12-02' },
+				can: { overrideEligibility: true, overrideClosed: false }
+			});
+		});
+		it('skips transfers, and a failed read leaves the section out', async () => {
+			expect(await load(event())).toMatchObject({ eligibility: null });
+			expect(getCashEligibility).not.toHaveBeenCalled();
+			vi.mocked(readMovement).mockResolvedValue(cash() as never);
+			const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			vi.mocked(getCashEligibility).mockResolvedValue({ data: null, error: new Error('rls') });
+			expect(await load(event())).toMatchObject({ eligibility: null });
+			spy.mockRestore();
+		});
+		it('overrides only a payment of this movement, and says when a roster went stale', async () => {
+			vi.mocked(readMovement).mockResolvedValue(cash() as never);
+			const foreign = await actions.eligibility!(
+				event(undefined, '', {
+					_action: 'eligibility',
+					paymentId: sale,
+					newDate: '2026-12-01',
+					reason: 'x'
+				})
+			);
+			expect(foreign).toMatchObject({ status: 404 });
+			expect(overridePaymentEligibilityDate).not.toHaveBeenCalled();
+			vi.mocked(overridePaymentEligibilityDate).mockResolvedValue({
+				payment_id: payment,
+				campaign_id: campaign,
+				counts_from_date: '2026-12-01',
+				counts_from_date_overridden: true,
+				stale_draw_ids: ['d']
+			});
+			const done = await actions.eligibility!(
+				event(undefined, '', {
+					_action: 'eligibility',
+					paymentId: payment,
+					newDate: '2026-12-01',
+					reason: 'Registró tarde'
+				})
+			);
+			expect(overridePaymentEligibilityDate).toHaveBeenCalledWith(
+				expect.anything(),
+				{ paymentId: payment, newDate: '2026-12-01', reason: 'Registró tarde' },
+				expect.anything()
+			);
+			expect(done).toMatchObject({
+				success: true,
+				message: expect.stringContaining('regenerarlo antes de congelarlo')
+			});
+		});
 	});
 });

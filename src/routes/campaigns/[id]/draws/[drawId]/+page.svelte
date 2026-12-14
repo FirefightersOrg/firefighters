@@ -12,7 +12,7 @@
 		Textarea,
 		TextInput
 	} from '$lib/components/ui';
-	import { DRAW_TYPE_LABELS } from '$lib/domain/draws';
+	import { DRAW_TYPE_LABELS, staleRosterDetail } from '$lib/domain/draws';
 	import { drawProgress, type DrawStep } from '$lib/domain/draw-steps';
 	import { buenosAiresDateTimeLocal } from '$lib/domain/draws-datetime';
 	import { formatDate, formatDateTime } from '$lib/format';
@@ -103,6 +103,15 @@
 				{draw.annulReason ? `Motivo: ${draw.annulReason}` : ''}
 			</Alert>
 		{/if}
+		{#if data.staleRoster}
+			<Alert tone="warning" title="El padrón está desactualizado">
+				<span data-stale-roster
+					>Se generó el {formatDateTime(data.staleRoster.generatedAt)}. {staleRosterDetail(
+						data.staleRoster
+					)} Regenerar el padrón antes de congelarlo.</span
+				>
+			</Alert>
+		{/if}
 		<dl class="m-0 grid grid-cols-1 gap-x-8 gap-y-3 text-body sm:grid-cols-2" data-draw-facts>
 			<div>
 				<dt class="text-body-sm text-muted">Corte de pagos</dt>
@@ -175,6 +184,16 @@
 							{:else if step.key === 'freeze'}
 								{#if step.state === 'current' && data.can.freeze}
 									<form method="POST" action="?/freeze" class="flex flex-col gap-3">
+										{#if data.staleRoster}
+											<Alert tone="warning" title="Este padrón no refleja los últimos cambios">
+												<span data-stale-freeze
+													>{staleRosterDetail(data.staleRoster)} Si se congela así, esos cambios no se
+													aplican a este sorteo.{data.can.regenerate
+														? ' Conviene regenerarlo primero.'
+														: ''}</span
+												>
+											</Alert>
+										{/if}
 										<Alert tone="warning" title="Congelar es definitivo">
 											Un padrón congelado no se vuelve a calcular nunca, aunque después se registren
 											pagos.

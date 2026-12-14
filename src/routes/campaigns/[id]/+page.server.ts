@@ -34,6 +34,7 @@ import {
 	getSettlementsByCollector
 } from '$lib/server/repositories/financial-reports';
 import { getBondsByStatus, getInstallmentsReport } from '$lib/server/repositories/reports';
+import { readDrawAlerts } from '$lib/server/services/movements';
 import type { PermissionCode } from '$lib/server/auth/permission-codes';
 import {
 	campaignFormFailure,
@@ -182,6 +183,8 @@ export async function _loadCampaignPage(
 				hasPermissionIn(permissions, 'sale.view') ||
 				hasPermissionIn(permissions, 'sale.create') ||
 				hasPermissionIn(permissions, 'bond.view'),
+			viewMovements: hasPermissionIn(permissions, 'movement.view'),
+			confirmSales: hasPermissionIn(permissions, 'sale.create'),
 			viewSettlements: (
 				[
 					'settlement.view',
@@ -264,12 +267,24 @@ async function loadDashboard(locals: App.Locals, campaignId: string) {
 				? await getAtRiskBonds(supabase, campaignId, draw.id, AT_RISK_LIMIT)
 				: null;
 			if (atRisk?.error) fail('at-risk bonds', atRisk.error);
+			// S1-14: advisory. A failure leaves the alerts out instead of failing the whole group.
+			const drawAlerts = await readDrawAlerts(supabase, campaignId, { permissions }).catch(
+				(cause) => {
+					console.error('[campaigns] draw alerts failed', {
+						requestId: locals.requestId,
+						campaignId,
+						error: cause
+					});
+					return null;
+				}
+			);
 			return {
 				bonds: summarizeBonds(bonds.data ?? []),
 				revenue: summarizeRevenue(installments.data ?? []),
 				nextDraw: draw,
 				submitted: summarizeSubmitted(submitted.data ?? []),
-				atRisk: atRisk?.data ?? []
+				atRisk: atRisk?.data ?? [],
+				drawAlerts
 			};
 		}),
 		group(hasPermissionIn(permissions, 'report.view_financial'), async () => {

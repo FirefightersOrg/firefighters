@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import {
+		Alert,
 		Badge,
 		Button,
 		EmptyState,
@@ -17,6 +18,8 @@
 		INBOX_FILTER_LABELS,
 		MOVEMENT_METHOD_LABELS,
 		MOVEMENT_SOURCE_LABELS,
+		pendingSaleAlertText,
+		unconfirmedMovements,
 		type InboxFilter,
 		type InboxRow
 	} from '$lib/domain/movements';
@@ -66,6 +69,10 @@
 	]}
 >
 	{#snippet actions()}
+		<Button
+			href={resolve('/campaigns/[id]/movimientos/fechas-de-elegibilidad', { id: data.campaign.id })}
+			>Cambios de fecha</Button
+		>
 		{#if data.canCreate}
 			<Button
 				variant="primary"
@@ -75,6 +82,48 @@
 		{/if}
 	{/snippet}
 </PageHeader>
+
+{#if data.alerts.beforeCutoff.length || data.alerts.pendingSale.movements}
+	<div class="mb-5 flex max-w-[72ch] flex-col gap-3" data-draw-alerts>
+		{#if data.alerts.beforeCutoff.length}
+			<Alert tone="warning" title="Movimientos con fecha anterior al corte de un sorteo">
+				<ul class="m-0 flex list-none flex-col gap-1 p-0">
+					{#each data.alerts.beforeCutoff as draw (draw.drawId)}
+						<li data-cutoff-alert>
+							<a
+								class="underline"
+								href={resolve('/campaigns/[id]/draws/[drawId]', {
+									id: data.campaign.id,
+									drawId: draw.drawId
+								})}>{draw.name}</a
+							>
+							(corte {formatDateTime(draw.paymentCutoffAt)}): {unconfirmedMovements(draw.movements)}
+							por <Money value={draw.amount} />.
+						</li>
+					{/each}
+				</ul>
+				<p class="m-0 mt-2">
+					Confirmarlos antes de congelar el padrón para que cuenten en ese sorteo.
+				</p>
+			</Alert>
+		{/if}
+		{#if data.alerts.pendingSale.movements}
+			<Alert tone="info" title="Movimientos que esperan una venta pendiente">
+				<span data-pending-sale-alert>{pendingSaleAlertText(data.alerts.pendingSale)}</span>
+				{#if data.alerts.pendingSale.oldestRegisteredAt}
+					El más antiguo se registró el {formatDate(data.alerts.pendingSale.oldestRegisteredAt)}.
+				{/if}
+				{#if data.canConfirmSales}
+					<a
+						class="underline"
+						href={resolve('/campaigns/[id]/sales/pending', { id: data.campaign.id })}
+						>Ventas por confirmar</a
+					>
+				{/if}
+			</Alert>
+		{/if}
+	</div>
+{/if}
 
 <nav aria-label="Filtrar movimientos" class="mb-5 flex flex-wrap gap-2">
 	{#each INBOX_FILTERS as filter (filter)}

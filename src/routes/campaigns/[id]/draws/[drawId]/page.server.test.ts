@@ -4,6 +4,7 @@ vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() 
 vi.mock('$lib/server/repositories/draws', () => ({
 	getDraw: vi.fn(),
 	getCurrentDrawRoster: vi.fn(),
+	getDrawRosterStaleness: vi.fn(),
 	rosterHasLegacyExtras: vi.fn()
 }));
 vi.mock('$lib/server/repositories/prizes', () => ({ listDrawPrizes: vi.fn() }));
@@ -23,6 +24,7 @@ import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	getCurrentDrawRoster,
 	getDraw,
+	getDrawRosterStaleness,
 	rosterHasLegacyExtras
 } from '$lib/server/repositories/draws';
 import { listDrawPrizes } from '$lib/server/repositories/prizes';
@@ -92,6 +94,53 @@ describe('draw detail', () => {
 		const unknown = (await load(event)) as any;
 		expect(unknown.prizes).toBeNull();
 		expect(unknown.draw.id).toBe(DRAW_ID);
+	});
+	it('SAN-182: checks a generated roster only, and a failure leaves the warning off', async () => {
+		const event = {
+			locals: makeLocals({ permissions: ['campaign.view', 'draw.view'] }),
+			params: { id: CAMPAIGN_ID, drawId: DRAW_ID },
+			url: new URL(url)
+		} as never;
+		vi.mocked(getDraw).mockResolvedValue({
+			data: { ...draw, status: 'roster_generated' },
+			error: null
+		} as never);
+		vi.mocked(getCurrentDrawRoster).mockResolvedValue({
+			data: { id: 'r', status: 'generated' },
+			error: null
+		} as never);
+		const stale = {
+			rosterId: 'r',
+			generatedAt: '2026-12-01T10:00:00-03:00',
+			changedBonds: 2,
+			nowEligible: 1,
+			noLongerEligible: 1
+		};
+		vi.mocked(getDrawRosterStaleness).mockResolvedValue({ data: stale, error: null });
+		expect(((await load(event)) as any).staleRoster).toEqual(stale);
+		expect(getDrawRosterStaleness).toHaveBeenCalledWith(expect.anything(), DRAW_ID);
+
+		vi.mocked(getDrawRosterStaleness).mockResolvedValue({
+			data: { ...stale, changedBonds: 0, nowEligible: 0, noLongerEligible: 0 },
+			error: null
+		});
+		expect(((await load(event)) as any).staleRoster).toBeNull();
+
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.mocked(getDrawRosterStaleness).mockResolvedValue({
+			data: null,
+			error: new Error('x')
+		} as never);
+		expect(((await load(event)) as any).staleRoster).toBeNull();
+		spy.mockRestore();
+
+		vi.mocked(getDrawRosterStaleness).mockClear();
+		vi.mocked(getCurrentDrawRoster).mockResolvedValue({
+			data: { id: 'r', status: 'frozen' },
+			error: null
+		} as never);
+		expect(((await load(event)) as any).staleRoster).toBeNull();
+		expect(getDrawRosterStaleness).not.toHaveBeenCalled();
 	});
 	it('draw.update permits editing but not annulment or completion', async () => {
 		const loaded = (await load({
