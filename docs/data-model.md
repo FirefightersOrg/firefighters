@@ -1276,3 +1276,12 @@ From the reviews of #226 to #233; none closes a bug reachable today.
 - Before this change, `sale_apply_correction` (behind `sale_correct_buyer` and `sale_correct_collector`) locked sale, installments and only then the bond, and `sale_mark_uncollectible` / `sale_revert_uncollectible` locked sale and then bond. Each could deadlock (40P01) with a confirmation on the same sale.
 - All three now lock the sale's bond first. A sale's bond never changes, so reading `bond_id` without a lock is safe.
 - `117b` covers the four entry points: while a confirmation holds the bond, each waits on it without having locked the sale, and completes once the bond is free.
+
+### Campaign home: unprocessed collector cash listed once
+
+`20270174000000_draw_alerts_collector_cash.sql` (Santi's Playwright run on #50: the home measured 2.76 screens at 375 px).
+
+- Each `before_cutoff` entry of `movement_draw_alerts` also returns `cash_movements` and `cash_amount`: the part that is a collector cash declaration still unprocessed, with the same rule as `dashboard_submitted_payments` (the campaign's `collector_cash` movements that are `unidentified`, `identified`, or `partially_applied` with a proposed installment allocation).
+- The campaign home leaves that part out of the cutoff item, because «cobro enviado sin procesar» already lists it. That item now says that, if the money is not processed before the roster of the nearest such draw is frozen, it does not count in that draw. Decided by Juan on #50. The inbox keeps showing every movement.
+- The cutoff item is a single one, for the draw with the nearest cutoff. It counts the other draws instead of repeating one item per open draw.
+- pgTAP `119`.
