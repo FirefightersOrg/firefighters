@@ -174,4 +174,32 @@ describe('draw detail render', () => {
 		expect(render(Page, { props: { data: data('closed'), form: null } as any }).body).not.toContain(
 			'Generar padrón'
 		));
+	describe('stale roster (SAN-182)', () => {
+		const stale = {
+			rosterId: 'r',
+			generatedAt: '2026-11-30T23:58:46-03:00',
+			changedBonds: 1,
+			nowEligible: 1,
+			noLongerEligible: 0
+		};
+		it('warns on the record and, more visibly, in the freeze confirmation', () => {
+			const value: any = data('roster_generated');
+			value.staleRoster = stale;
+			const body = render(Page, { props: { data: value, form: null } as any }).body;
+			expect(body).toContain('El padrón está desactualizado');
+			expect(body).toContain('1 bono quedaría habilitado');
+			expect(body).toContain('Regenerar el padrón antes de congelarlo.');
+			expect(body).toContain('Este padrón no refleja los últimos cambios');
+			expect(body).toContain('Conviene regenerarlo primero.');
+			// advisory only: freezing stays available
+			expect(body).toContain('action="?/freeze"');
+		});
+		it('says nothing when the roster matches', () => {
+			const body = render(Page, {
+				props: { data: data('roster_generated'), form: null } as any
+			}).body;
+			expect(body).not.toContain('desactualizado');
+			expect(body).not.toContain('data-stale-freeze');
+		});
+	});
 });

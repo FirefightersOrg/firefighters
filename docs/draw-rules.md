@@ -106,6 +106,12 @@ Roster entries are append-only (SAN-192). An entry is never updated or deleted, 
 `superseded`; only a frozen roster is used to load winners, and it never changes. Each entry stores
 `buyer_snapshot` and `collector_snapshot` with a fixed set of keys (see `docs/data-model.md`).
 
+**Stale roster (SAN-182, S1-14).** A generated roster is a photo. While it is generated and not frozen,
+the draw screen compares it with the eligibility rule now (`draw_roster_staleness`, the same rule as
+generation through `draw_roster_evaluate`) and warns when bonds would change: «El padrón está
+desactualizado», with how many would become eligible and how many would drop out. The freeze
+confirmation repeats it. It is a warning: freezing is still allowed. Regenerating turns it off.
+
 ## Winner loading
 
 ```txt

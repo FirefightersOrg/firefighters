@@ -18,6 +18,9 @@ import {
 } from '$lib/server/services/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 import { parseMoneyInput } from '$lib/domain/money';
+import { buenosAiresDateTimeLocal } from '$lib/domain/draws-datetime';
+import { getCashEligibility } from '$lib/server/repositories/cash-movements';
+import { overridePaymentEligibilityDate } from '$lib/server/services/cash-movements';
 
 const ctx = (locals: App.Locals): MovementRequestContext => ({
 	permissions: locals.permissions,
@@ -70,14 +73,36 @@ export const load: PageServerLoad = async (event) => {
 			lookup = { bond, sale: null, error: cause.message };
 		}
 	}
+	// S1-14 (Decision 6): the day confirmed collector cash counts for draws, and the bounds of its override.
+	let eligibility: {
+		payments: Awaited<ReturnType<typeof getCashEligibility>>['data'];
+		registeredDay: string;
+	} | null = null;
+	if (detail.movement.source === 'collector_cash' && detail.movement.status === 'confirmed') {
+		const read = await getCashEligibility(locals.supabase, detail.movement.id);
+		if (read.error)
+			console.error('[movements] cash eligibility failed', {
+				requestId: locals.requestId,
+				movementId: detail.movement.id,
+				error: read.error
+			});
+		else if (read.data?.length)
+			eligibility = {
+				payments: read.data,
+				registeredDay: buenosAiresDateTimeLocal(detail.movement.registered_at).slice(0, 10)
+			};
+	}
 	return {
 		campaign: campaign.data,
 		detail,
 		lookup,
+		eligibility,
 		can: {
 			identify: can('movement.identify'),
 			confirm: can('movement.confirm'),
-			reject: can('movement.reject')
+			reject: can('movement.reject'),
+			overrideEligibility: can('movement.override_eligibility_date'),
+			overrideClosed: can('movement.override_eligibility_date_closed')
 		}
 	};
 };
@@ -181,6 +206,24 @@ export const actions: Actions = {
 				ctx(event.locals)
 			);
 			return 'Revisión quitada. El movimiento ya se puede confirmar.';
+		}),
+	eligibility: (event) =>
+		act(event, async (form, { detail }) => {
+			const paymentId = text(form, 'paymentId');
+			// Only a confirmed cash payment of this movement: an id from another movement is refused before the RPC.
+			if (
+				detail.movement.source !== 'collector_cash' ||
+				!detail.allocations.some((a) => a.payment_id === paymentId && a.status === 'applied')
+			)
+				throw new MovementServiceError('not_found', 'Ese pago no es de este movimiento.');
+			const result = await overridePaymentEligibilityDate(
+				event.locals.supabase,
+				{ paymentId, newDate: text(form, 'newDate'), reason: text(form, 'reason') },
+				ctx(event.locals)
+			);
+			return result.stale_draw_ids.length
+				? 'Fecha cambiada. Hay un padrón generado que quedó desactualizado: regenerarlo antes de congelarlo.'
+				: 'Fecha cambiada. Queda en el informe de cambios de fecha.';
 		}),
 	resolve: (event) =>
 		act(event, async (form, { movementId }) => {

@@ -96,15 +96,42 @@ export async function overridePaymentEligibilityDate(
 			'validation',
 			'Revisar la fecha y el motivo de hasta 1000 caracteres.'
 		);
-	return execute<EligibilityOverrideResult>(() =>
-		client.rpc('payment_override_eligibility_date', {
+	return execute<EligibilityOverrideResult>(async () => {
+		const result = await client.rpc('payment_override_eligibility_date', {
 			p_payment_id: parsed.data.paymentId,
 			p_new_date: parsed.data.newDate,
 			p_reason: parsed.data.reason,
 			p_request_id: ctx.requestId
-		})
-	);
+		});
+		const known =
+			result.error && OVERRIDE_MESSAGES.find(([re]) => re.test(result.error?.message ?? ''));
+		if (known) throw new SettlementServiceError(known[1], known[2]);
+		return result;
+	});
 }
+/** S1-14: the override's own refusals, said precisely (the database messages are English). */
+const OVERRIDE_MESSAGES: [RegExp, 'validation' | 'conflict' | 'permission', string][] = [
+	[
+		/eligibility date must be between declaration and registration/,
+		'validation',
+		'La fecha tiene que estar entre el día declarado y el día en que se registró el cobro.'
+	],
+	[
+		/an affected draw has a frozen roster/,
+		'conflict',
+		'Un sorteo afectado ya tiene el padrón congelado: la fecha no se puede cambiar. Si hace falta, corregir el pago.'
+	],
+	[
+		/only an admin can override cash in a closed settlement/,
+		'permission',
+		'Con la rendición cerrada, solo un administrador puede cambiar esta fecha.'
+	],
+	[
+		/only confirmed collector cash has an eligibility override/,
+		'conflict',
+		'Solo se puede cambiar la fecha del efectivo de un cobrador ya confirmado.'
+	]
+];
 export async function myCashInCustody(
 	client: SupabaseClient,
 	page: number,

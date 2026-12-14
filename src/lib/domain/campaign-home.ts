@@ -1,6 +1,7 @@
 import { formatDateTime, formatMoney, formatNumber } from '$lib/format';
 import { cutoffCountdown, type NextDraw, type SubmittedSummary } from './dashboard';
 import { centsToDecimalString, parseMoneyToCents } from './money';
+import { pendingSaleAlertText, unconfirmedMovements, type DrawAlerts } from './movements';
 
 /**
  * «Para resolver» on the campaign home (UX plan PR 13): what is waiting for someone, each item with
@@ -17,7 +18,11 @@ export type HomeTaskTarget =
 	/** The settlements list, open ones only. */
 	| { kind: 'open-settlements' }
 	/** The bonds themselves, listed under the item: no screen lists them. */
-	| { kind: 'at-risk-bonds' };
+	| { kind: 'at-risk-bonds' }
+	/** The received-movements inbox (S1-14). */
+	| { kind: 'movements' }
+	/** «Ventas por confirmar» (SAN-179). */
+	| { kind: 'pending-sales' };
 
 export interface HomeTask {
 	key: string;
@@ -35,7 +40,14 @@ export interface HomeTasksInput {
 	nextDraw: NextDraw | null;
 	/** Open settlements of the campaign (null when the role does not see settlements). */
 	openSettlements: number | null;
-	can: { viewSettlements: boolean; openSettlement: boolean };
+	/** S1-14 draw alerts of received money (null when not loaded). */
+	drawAlerts?: DrawAlerts | null;
+	can: {
+		viewSettlements: boolean;
+		openSettlement: boolean;
+		viewMovements?: boolean;
+		confirmSales?: boolean;
+	};
 	now?: Date;
 }
 
@@ -108,6 +120,38 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 			detail: `${requires} ${when}`,
 			target: { kind: 'at-risk-bonds' },
 			action: one ? 'Ver el bono' : 'Ver los bonos'
+		});
+	}
+
+	// S1-14 (design 5.11): money dated before a cutoff that is not confirmed yet does not count in that draw.
+	for (const alert of input.drawAlerts?.beforeCutoff ?? []) {
+		tasks.push({
+			key: `cutoff-${alert.drawId}`,
+			title: `${unconfirmedMovements(alert.movements)} con fecha anterior al corte de «${alert.name}»`,
+			detail: `${formatMoney(wholePesos(alert.amount.toFixed(2)))}. ${
+				alert.movements === 1 ? 'Confirmarlo' : 'Confirmarlos'
+			} antes de congelar el padrón para que ${alert.movements === 1 ? 'cuente' : 'cuenten'} en el sorteo.`,
+			target: input.can.viewMovements ? { kind: 'movements' } : null,
+			action: input.can.viewMovements ? 'Ver movimientos' : ''
+		});
+	}
+	// SAN-179: money proposed to a pending sale waits until the sale is confirmed.
+	const waiting = input.drawAlerts?.pendingSale;
+	if (waiting && waiting.movements > 0) {
+		tasks.push({
+			key: 'pending-sale-movements',
+			title: `${plural(waiting.movements, 'movimiento espera', 'movimientos esperan')} una venta pendiente`,
+			detail: pendingSaleAlertText(waiting),
+			target: input.can.confirmSales
+				? { kind: 'pending-sales' }
+				: input.can.viewMovements
+					? { kind: 'movements' }
+					: null,
+			action: input.can.confirmSales
+				? 'Ver ventas por confirmar'
+				: input.can.viewMovements
+					? 'Ver movimientos'
+					: ''
 		});
 	}
 

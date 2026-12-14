@@ -88,3 +88,43 @@ export const readEligibilityDateChanges = (
 		page,
 		['changed_at', false, 'change_id']
 	);
+
+/** S1-14: the confirmed cash payments of a collector-cash movement, with the date they count for draws. */
+export interface CashEligibility {
+	paymentId: string;
+	paymentDate: string;
+	countsFromDate: string | null;
+	overridden: boolean;
+	settlementStatus: string | null;
+}
+export async function getCashEligibility(
+	client: SupabaseClient,
+	movementId: string
+): Promise<{ data: CashEligibility[] | null; error: unknown }> {
+	const { data, error } = await client
+		.from('payments')
+		.select(
+			'id,payment_date,counts_from_date,counts_from_date_overridden,settlement:settlements(status)'
+		)
+		.eq('received_movement_id', movementId)
+		.eq('status', 'confirmed')
+		.eq('payment_method', 'cash')
+		.order('payment_date')
+		.order('id');
+	if (error) return { data: null, error };
+	return {
+		data: (data ?? []).map((row) => {
+			const r = row as Record<string, unknown>;
+			const settlement = r.settlement as { status?: string } | { status?: string }[] | null;
+			const one = Array.isArray(settlement) ? settlement[0] : settlement;
+			return {
+				paymentId: String(r.id),
+				paymentDate: String(r.payment_date),
+				countsFromDate: (r.counts_from_date as string | null) ?? null,
+				overridden: Boolean(r.counts_from_date_overridden),
+				settlementStatus: one?.status ?? null
+			};
+		}),
+		error: null
+	};
+}

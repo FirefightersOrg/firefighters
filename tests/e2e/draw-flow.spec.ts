@@ -62,3 +62,43 @@ test('generate and freeze a roster, then load and validate the winning number', 
 	await expect(page.getByText('Premio resuelto.')).toBeVisible();
 	await expect(page.getByText('Pendiente de entrega').first()).toBeVisible();
 });
+
+/** SAN-182 (S1-14): a sale paid after generating the roster makes it stale until it is regenerated. */
+test('warns that the roster is stale after a new paid sale, and regenerating clears it', async ({
+	page
+}) => {
+	const run = runId();
+	const campaignId = await apiActiveCampaign(`E2E padrón ${run}`);
+	const collector = await apiCollector(`Cobrador ${run}`);
+	const first = await apiBond(campaignId, 300);
+	const late = await apiBond(campaignId, 400);
+	await apiDeliverSellAndSettle(campaignId, collector, first);
+
+	await open(page, `/campaigns/${campaignId}/draws/new`);
+	await page.locator('#drawType').selectOption('final');
+	await page.locator('#name').fill(`Final ${run}`);
+	await page.locator('#drawDate').fill(baDay(1));
+	await page.locator('#paymentCutoffLocal').fill(`${baDay(0)}T23:59`);
+	await page.locator('#requiredInstallmentNumber').fill('1');
+	await page.getByRole('button', { name: 'Crear sorteo' }).click();
+	await expect(page).toHaveURL(/\/draws\/[0-9a-f-]{36}$/);
+	const drawUrl = page.url();
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Generar padrón' }).click();
+	await expect(page.getByText('Padrón generado.')).toBeVisible();
+	await expect(page.getByText('El padrón está desactualizado')).toHaveCount(0);
+
+	// After generating: the second bond is sold and paid before the cutoff.
+	await apiDeliverSellAndSettle(campaignId, collector, late);
+	await open(page, drawUrl);
+	await expect(page.getByText('El padrón está desactualizado')).toBeVisible();
+	await expect(page.getByText('1 bono quedaría habilitado').first()).toBeVisible();
+	await expect(page.getByText('Este padrón no refleja los últimos cambios')).toBeVisible();
+
+	await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Regenerar padrón' }).click();
+	await expect(page.getByText('Padrón generado.')).toBeVisible();
+	await expect(page.getByText('El padrón está desactualizado')).toHaveCount(0);
+	await page.getByRole('link', { name: 'Ver padrón' }).click();
+	await expect(page.getByRole('row', { name: /0400.*Habilitado/ })).toBeVisible();
+});

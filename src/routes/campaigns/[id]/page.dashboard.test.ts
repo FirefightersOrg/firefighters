@@ -179,6 +179,44 @@ describe('/campaigns/[id] dashboard load', () => {
 		expect(called).not.toContain('report_payments_by_date');
 	});
 
+	it('S1-14: adds the draw alerts, and a failure leaves them out without failing the group', async () => {
+		const { supabase, rpc } = supabaseWithReports();
+		rpc.mockImplementation((fn: string) =>
+			Promise.resolve({
+				data:
+					fn === 'movement_draw_alerts'
+						? {
+								before_cutoff: [],
+								pending_sale: {
+									movements: 2,
+									sales: 1,
+									amount: '50.00',
+									oldest_registered_at: null
+								}
+							}
+						: (RPC_ROWS[fn] ?? []),
+				error: null
+			})
+		);
+		const data = (await load(loadEvent(makeLocals({ supabase, permissions: OPERATIONAL }))))!;
+		expect(data.dashboard.operational).toMatchObject({
+			drawAlerts: {
+				beforeCutoff: [],
+				pendingSale: { movements: 2, sales: 1, amount: 50, oldestRegisteredAt: null }
+			}
+		});
+		expect(rpc).toHaveBeenCalledWith('movement_draw_alerts', { p_campaign_id: CAMPAIGN_ID });
+
+		const failing = supabaseWithReports('movement_draw_alerts');
+		const partial = (await load(
+			loadEvent(makeLocals({ supabase: failing.supabase, permissions: OPERATIONAL }))
+		))!;
+		expect(partial.dashboard.operational).toMatchObject({
+			drawAlerts: null,
+			nextDraw: { id: 'd1' }
+		});
+	});
+
 	it('adds the collector-submitted payments waiting for the operator (SAN-156)', async () => {
 		const { supabase, rpc } = supabaseWithReports();
 		const data = (await load(loadEvent(makeLocals({ supabase, permissions: OPERATIONAL }))))!;

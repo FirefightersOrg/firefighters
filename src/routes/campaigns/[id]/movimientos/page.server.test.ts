@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() }));
 vi.mock('$lib/server/services/movements', async (original) => {
 	const real = await original<typeof import('$lib/server/services/movements')>();
-	return { ...real, readInbox: vi.fn() };
+	return { ...real, readInbox: vi.fn(), readDrawAlerts: vi.fn() };
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
-import { readInbox } from '$lib/server/services/movements';
+import { readDrawAlerts, readInbox } from '$lib/server/services/movements';
+import { NO_DRAW_ALERTS } from '$lib/domain/movements';
 import { load } from './+page.server';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
@@ -29,6 +30,7 @@ beforeEach(() => {
 		data: { id: campaign, name: 'C' },
 		error: null
 	} as never);
+	vi.mocked(readDrawAlerts).mockResolvedValue(NO_DRAW_ALERTS);
 });
 
 describe('inbox page load', () => {
@@ -47,5 +49,21 @@ describe('inbox page load', () => {
 			counts: { ...counts, pending: 0, unidentified: 0 }
 		});
 		expect(await load(event('?page=3'))).toMatchObject({ items: [], page: 3 });
+	});
+
+	it('S1-14: loads the draw alerts, and a failure leaves them out instead of failing the inbox', async () => {
+		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
+		const alerts = {
+			...NO_DRAW_ALERTS,
+			pendingSale: { movements: 2, sales: 1, amount: 50, oldestRegisteredAt: null }
+		};
+		vi.mocked(readDrawAlerts).mockResolvedValue(alerts);
+		expect(await load(event(''))).toMatchObject({ alerts });
+		expect(readDrawAlerts).toHaveBeenCalledWith(expect.anything(), campaign, expect.anything());
+
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.mocked(readDrawAlerts).mockRejectedValue(new Error('rpc'));
+		expect(await load(event(''))).toMatchObject({ alerts: NO_DRAW_ALERTS });
+		spy.mockRestore();
 	});
 });

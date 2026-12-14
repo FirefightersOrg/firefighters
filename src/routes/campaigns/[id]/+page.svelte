@@ -88,20 +88,30 @@
 			nextDraw,
 			// The count the shell already shows beside «Rendiciones» (the layout's load).
 			openSettlements: data.shell?.openSettlements ?? null,
-			can: { viewSettlements: data.can.viewSettlements, openSettlement: data.can.openSettlement }
+			drawAlerts: operational?.drawAlerts ?? null,
+			can: {
+				viewSettlements: data.can.viewSettlements,
+				openSettlement: data.can.openSettlement,
+				viewMovements: data.can.viewMovements,
+				confirmSales: data.can.confirmSales
+			}
 		})
 	);
 	const hrefOf = (target: HomeTaskTarget | null) =>
 		!target || target.kind === 'at-risk-bonds'
 			? null
-			: target.kind === 'settlement'
-				? resolve('/campaigns/[id]/settlements/[settlementId]', {
-						id,
-						settlementId: target.settlementId
-					})
-				: target.kind === 'new-settlement'
-					? `${resolve('/campaigns/[id]/settlements/new', { id })}?intent=payment&collector=${target.collectorId}`
-					: `${resolve('/campaigns/[id]/settlements', { id })}?status=open`;
+			: target.kind === 'movements'
+				? resolve('/campaigns/[id]/movimientos', { id })
+				: target.kind === 'pending-sales'
+					? resolve('/campaigns/[id]/sales/pending', { id })
+					: target.kind === 'settlement'
+						? resolve('/campaigns/[id]/settlements/[settlementId]', {
+								id,
+								settlementId: target.settlementId
+							})
+						: target.kind === 'new-settlement'
+							? `${resolve('/campaigns/[id]/settlements/new', { id })}?intent=payment&collector=${target.collectorId}`
+							: `${resolve('/campaigns/[id]/settlements', { id })}?status=open`;
 	const atRisk = $derived(operational?.atRisk ?? []);
 	const atRiskTotal = $derived(atRisk[0]?.totalCount ?? atRisk.length);
 

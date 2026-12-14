@@ -169,4 +169,61 @@ describe('movement detail rendering', () => {
 		expect(html).not.toContain('Número de bono');
 		expect(html).not.toContain('no corresponde»');
 	});
+
+	describe('cash eligibility date (S1-14)', () => {
+		const cashMovement = movement({
+			status: 'confirmed',
+			source: 'collector_cash',
+			method: 'cash',
+			registered_at: '2026-12-02T15:00:00Z'
+		});
+		const eligibility = (over: Record<string, unknown> = {}) => ({
+			registeredDay: '2026-12-02',
+			payments: [
+				{
+					paymentId: 'p1',
+					paymentDate: '2026-12-01',
+					countsFromDate: '2026-12-02',
+					overridden: false,
+					settlementStatus: 'open',
+					...over
+				}
+			]
+		});
+		const overrideCan = { ...can, overrideEligibility: true, overrideClosed: false };
+		it('says from when the cash counts and offers the override within its bounds', () => {
+			const html = render(Page, {
+				props: props({ movement: cashMovement }, { eligibility: eligibility(), can: overrideCan })
+			}).body;
+			expect(html).toContain('Fecha para los sorteos');
+			expect(html).toContain('desde el día en que el cobrador lo registró');
+			expect(html).toContain('Cambiar la fecha para los sorteos');
+			expect(html).toContain('min="2026-12-01"');
+			expect(html).toContain('max="2026-12-02"');
+			expect(html).toContain('Informe de cambios de fecha');
+		});
+		it('in a closed settlement only an admin may change it', () => {
+			const html = render(Page, {
+				props: props(
+					{ movement: cashMovement },
+					{ eligibility: eligibility({ settlementStatus: 'closed' }), can: overrideCan }
+				)
+			}).body;
+			expect(html).not.toContain('action="?/eligibility"');
+			expect(html).toContain('solo un administrador puede cambiar esta fecha');
+		});
+		it('nothing to change when it already counts from the declared day', () => {
+			const html = render(Page, {
+				props: props(
+					{ movement: cashMovement },
+					{
+						eligibility: eligibility({ countsFromDate: '2026-12-01', overridden: true }),
+						can: overrideCan
+					}
+				)
+			}).body;
+			expect(html).toContain('Fecha cambiada');
+			expect(html).not.toContain('action="?/eligibility"');
+		});
+	});
 });

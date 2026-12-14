@@ -196,3 +196,61 @@ describe('wholePesos', () => {
 		expect(wholePesos('—')).toBe('—');
 	});
 });
+
+describe('homeTasks: draw alerts of received money (S1-14, SAN-179)', () => {
+	const alerts = {
+		beforeCutoff: [
+			{
+				drawId: 'd1',
+				name: 'Sorteo de noviembre',
+				drawDate: '2026-12-07',
+				paymentCutoffAt: '2026-12-05T23:59:00-03:00',
+				movements: 3,
+				amount: 175000.4
+			}
+		],
+		pendingSale: { movements: 1, sales: 1, amount: 25000, oldestRegisteredAt: null }
+	};
+	it('lists the movements before a cutoff and the ones waiting on a pending sale, with where to go', () => {
+		const tasks = homeTasks(
+			input({
+				drawAlerts: alerts,
+				can: {
+					viewSettlements: true,
+					openSettlement: true,
+					viewMovements: true,
+					confirmSales: true
+				}
+			})
+		);
+		expect(tasks.map((t) => t.key)).toEqual(['cutoff-d1', 'pending-sale-movements']);
+		expect(plain(tasks[0].title)).toBe(
+			'3 movimientos sin confirmar con fecha anterior al corte de «Sorteo de noviembre»'
+		);
+		expect(plain(tasks[0].detail)).toBe(
+			'$ 175.000. Confirmarlos antes de congelar el padrón para que cuenten en el sorteo.'
+		);
+		expect(tasks[0]).toMatchObject({ target: { kind: 'movements' }, action: 'Ver movimientos' });
+		expect(plain(tasks[1].title)).toBe('1 movimiento espera una venta pendiente');
+		expect(tasks[1]).toMatchObject({
+			target: { kind: 'pending-sales' },
+			action: 'Ver ventas por confirmar'
+		});
+	});
+	it('says it without a link when the role cannot go there', () => {
+		const tasks = homeTasks(input({ drawAlerts: alerts }));
+		expect(tasks.every((t) => t.target === null && t.action === '')).toBe(true);
+	});
+	it('adds nothing when there is nothing to warn about', () => {
+		expect(
+			homeTasks(
+				input({
+					drawAlerts: {
+						beforeCutoff: [],
+						pendingSale: { movements: 0, sales: 0, amount: 0, oldestRegisteredAt: null }
+					}
+				})
+			)
+		).toEqual([]);
+	});
+});
