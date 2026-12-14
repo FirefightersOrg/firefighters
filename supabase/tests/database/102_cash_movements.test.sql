@@ -1,5 +1,5 @@
 begin;
-select plan(134);
+select plan(135);
 set local time zone 'America/Argentina/Buenos_Aires';
 insert into auth.users(id,email) select ('a2090000-0000-0000-0000-00000000000'||n)::uuid,'san209-'||n||'@example.com' from generate_series(1,6)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
@@ -85,10 +85,11 @@ select is((select count(*)::int from public.audit_log where request_id like '209
 select is((select count(*)::int from public.received_movements where campaign_id=pg_temp.id('c')),2,'denials create no cash');
 
 select pg_temp.act(4); set local role authenticated;
-insert into ids values('claim',public.portal_payment_submit(pg_temp.id('s2'),60,'transfer',pg_temp.apps('i2',60),pg_temp.day(),'209-transfer','Transferencia informada'));
-select is(public.portal_payment_submit(pg_temp.id('s2'),60,'transfer',pg_temp.apps('i2',60),pg_temp.day(),'209-transfer'),pg_temp.id('claim'),'transfer delegates to idempotent claim path');
+insert into ids values('claim',(public.portal_transfer_claim_submit(pg_temp.id('s2'),60,pg_temp.apps('i2',60),'209-OP1',null,'209-transfer')->>'claim_id')::uuid);
+select is(((public.portal_transfer_claim_submit(pg_temp.id('s2'),60,pg_temp.apps('i2',60),'209-OP1',null,'209-transfer'))->>'claim_id')::uuid,pg_temp.id('claim'),'transfer notice is idempotent by request id');
+select throws_ok($$select public.portal_payment_submit(pg_temp.id('s2'),60,'transfer',pg_temp.apps('i2',60),pg_temp.day(),'209-deny-legacy-transfer')$$,'22023','transfer payments must be notified with portal_transfer_claim_submit','legacy transfer through the cash RPC is rejected');
 set local role authenticated;
-select is((select note from public.portal_my_sale_submissions(pg_temp.id('s2'))),'Transferencia informada','transfer claim retains the collector note without payer data');
+select is((select note from public.portal_my_sale_submissions(pg_temp.id('s2'))),null,'transfer notice carries no collector note and no payer data');
 select is((select pending_amount from public.portal_my_sale_installments(pg_temp.id('s2'))),60::numeric,'open claim pending');
 select is((select submitted_amount from public.portal_my_sale_reserved(pg_temp.id('s2'))),60::numeric,'form reserves open claim');
 select throws_ok($$select public.portal_payment_submit(pg_temp.id('s2'),41,'cash',pg_temp.apps('i2',41),pg_temp.day(),'209-deny-claim-over')$$,'23514',null,'open claims reduce cash open balance');
