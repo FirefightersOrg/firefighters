@@ -128,19 +128,9 @@
 		<Checkbox
 			name="collectInitial"
 			checked={form?.collectInitial ?? false}
-			label="Enviar también el cobro de la primera cuota o del pago total"
-			description="El cobro queda enviado como borrador. Incluirlo en una rendición confirma la venta; el cobro se confirma al cerrar la rendición."
+			label="Enviar también el cobro en efectivo de la primera cuota o del pago total"
+			description="Solo para cobros en efectivo. El cobro queda enviado como borrador. Incluirlo en una rendición confirma la venta; el cobro se confirma al cerrar la rendición. Si el comprador pagó por transferencia, se avisa con «Avisar transferencia» una vez aprobada la venta."
 		/>
-		<Field label="Medio del cobro inicial"
-			><Select
-				name="paymentMethod"
-				value={v?.paymentMethod ?? 'cash'}
-				options={[
-					{ value: 'cash', label: 'Efectivo' },
-					{ value: 'transfer', label: 'Transferencia' }
-				]}
-			/></Field
-		>
 		{#if form?.duplicate}<input type="hidden" name="continueDuplicate" value="1" />{/if}
 		<div class="flex flex-wrap gap-3">
 			<Button type="submit" variant="primary"

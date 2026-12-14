@@ -88,8 +88,7 @@ async function submit(f: { campaign: string; bond: string }, initial = false) {
 			paymentMode: 'installments',
 			saleDate: buenosAiresToday(),
 			firstDueDate: buenosAiresToday(),
-			collectInitial: initial,
-			paymentMethod: 'cash'
+			collectInitial: initial
 		},
 		{ permissions: ['sale.view_own', 'sale.create_own'], requestId: req('submit') }
 	);
@@ -254,7 +253,27 @@ describe('SAN-177 real RPC flows', () => {
 		expect(deniedBuyer.error?.code).toBe('P0002');
 		expect((await row(admin, 'bonds', bondB)).commercial_status).toBe('delivered_to_collector');
 	});
-	it('duplicates warn without blocking and request retries create exactly one buyer and transfer claim', async () => {
+	it('an initial collection by transfer is rejected and leaves nothing behind', async () => {
+		const f = await fixture();
+		const rid = req('transfer-initial');
+		const res = await a.rpc('portal_sale_submit', {
+			p_campaign_id: f.campaign,
+			p_bond_id: f.bond,
+			p_buyer_id: null,
+			p_payment_mode: 'full_payment',
+			p_request_id: rid,
+			p_new_buyer: { name: 'Transferencia', phone: '3511230000' },
+			p_collect_initial: true,
+			p_payment_method: 'transfer'
+		});
+		expect(res.error?.code).toBe('22023');
+		const audit = await admin.from('audit_log').select('id').eq('request_id', rid);
+		expect(audit.data).toHaveLength(0);
+		const sales = await admin.from('sales').select('id').eq('bond_id', f.bond);
+		expect(sales.data).toHaveLength(0);
+		expect((await row(admin, 'bonds', f.bond)).commercial_status).toBe('delivered_to_collector');
+	});
+	it('duplicates warn without blocking and request retries create exactly one buyer and cash movement', async () => {
 		const f = await fixture();
 		const rid = req('retry');
 		const input = {
@@ -263,8 +282,7 @@ describe('SAN-177 real RPC flows', () => {
 			buyerId: null,
 			newBuyer: { name: 'Duplicado', phone: '3511234567', document: '', address: '' },
 			paymentMode: 'full_payment' as const,
-			collectInitial: true,
-			paymentMethod: 'transfer' as const
+			collectInitial: true
 		};
 		await submitPortalSale(a, input, {
 			permissions: ['sale.view_own', 'sale.create_own'],
@@ -281,7 +299,7 @@ describe('SAN-177 real RPC flows', () => {
 			permissions: ['sale.view_own', 'sale.create_own'],
 			requestId: rid
 		});
-		const payments = await admin.from('movement_claims').select('id').eq('sale_id', again);
+		const payments = await admin.from('movement_allocations').select('id').eq('sale_id', again);
 		expect(payments.data).toHaveLength(1);
 		const audit = await admin
 			.from('audit_log')

@@ -165,6 +165,9 @@ test.describe.serial('SAN-177 portal sales', () => {
 		await open(p, `/portal/${campaign}/bonos/${flowBond}`);
 		await p.getByRole('link', { name: 'Registrar venta', exact: true }).click();
 		await p.waitForLoadState('networkidle');
+		// SAN-224: the initial collection is cash only; a transfer is notified once the sale is approved.
+		await expect(p.getByLabel('Medio del cobro inicial')).toHaveCount(0);
+		await expect(p.getByText(/Avisar transferencia/)).toBeVisible();
 		await p.getByLabel('Comprador', { exact: true }).selectOption('new');
 		await p.getByLabel('Nombre', { exact: true }).fill('Comprador desde portal');
 		await p.getByLabel('Teléfono', { exact: true }).fill('1'.repeat(50));

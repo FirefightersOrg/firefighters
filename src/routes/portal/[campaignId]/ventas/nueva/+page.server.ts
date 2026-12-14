@@ -68,7 +68,6 @@ export const actions: Actions = {
 				'paymentMode',
 				'saleDate',
 				'firstDueDate',
-				'paymentMethod',
 				'requestKey'
 			].map((k) => [k, field(f, k)])
 		);
@@ -88,8 +87,7 @@ export const actions: Actions = {
 			paymentMode: values.paymentMode,
 			saleDate: values.saleDate || null,
 			firstDueDate: values.firstDueDate || null,
-			collectInitial: f.get('collectInitial') === 'on',
-			paymentMethod: values.paymentMethod
+			collectInitial: f.get('collectInitial') === 'on'
 		};
 		const state = { values, collectInitial: input.collectInitial };
 		const parsed = portalSaleSchema.safeParse(input);
