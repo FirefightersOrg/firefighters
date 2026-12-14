@@ -1,5 +1,5 @@
 begin;
-select plan(48);
+select plan(49);
 insert into auth.users(id,email) select ('a2060000-0000-0000-0000-00000000000'||n)::uuid,'san206-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2060000-0000-0000-0000-00000000000'||n)::uuid,('a2060000-0000-0000-0000-00000000000'||n)::uuid,'SAN206','san206-'||n||'@example.com','active' from generate_series(1,4)n;
 insert into public.user_roles(user_id,role_id) select ('b2060000-0000-0000-0000-00000000000'||v.n)::uuid,r.id from (values(1,'operator'),(2,'treasurer'),(3,'collector'),(4,'read-only'))v(n,name) join public.roles r on r.name=v.name;
@@ -125,6 +125,7 @@ select is((select count(*)::int from public.movement_allocations where movement_
 select public.movement_ingest('email','221-bare',40,'ARS',now(),'instant','in',null,null,null,' 0321 ','{}','{}','unverified','transfer',null,null,'221-bare');
 select is((select count(*)::int from public.movement_allocations where movement_id=(select id from public.received_movements where source_ref='221-bare') and method='rule_concept_bond'),1,'a concept that is only the number is a bond number');
 select is(array(select public.movement_concept_bond_numbers('Pago bonos 12 y 015, N° 7, cuota 2 de 2026') x order by x),array[7,12,15],'the parser takes numbers after a bond word, lists included');
+select is(array(select public.movement_concept_bond_numbers('bono 12 - 2024, bono 13 10/05') x order by x),array[12,13],'«-» and «/» do not join a list: dates and ranges are not bond numbers');
 
 select * from finish();
 rollback;

@@ -1246,10 +1246,11 @@ From the reviews of #226 to #233; none closes a bug reachable today.
 - **`20270167000000_movement_intake_hardening.sql`:**
   - `movement_ingest` refuses an operation number that normalizes to nothing or has more than 60 characters.
   - A failed check of an automated source (`bank_statement`, `email`, `mercadopago`) keeps the event as `failed` with its error (design 7.4). Manual entry and collector cash still raise, so the person sees the error.
+  - The event never stores the third-party payer keys (`payer`, `payer_cuil`, `payer_cuit`, `payer_tax_id`), whatever its outcome: they are removed at insert. Before, a failed or ignored event kept them, out of reach of `payer_purge` because it has no movement. The hash is still computed from the original payload.
   - The same `(source, source_ref)` with another payload hash is refused (`source reference reused with different content`) instead of being answered as a replay.
   - `movement_create_manual` normalizes the receiving account: trimmed, single spaces, upper case.
   - The concept rule reads bond numbers through `movement_concept_bond_numbers(concept)`:
-    - a number counts only after `bono(s)`, `nro(s)`, `n°`, `num`, `número(s)` or `#`, and a list after the word counts too («bonos 12 y 15»);
+    - a number counts only after `bono(s)`, `nro(s)`, `n°`, `num`, `número(s)` or `#`, and a list joined by «,», «y» or «e» after the word counts too («bonos 12 y 15»); «-» and «/» do not join (dates and ranges);
     - a concept that is the number alone also counts;
     - a year, an amount or «cuota 2» proposes nothing.
   - `movement_dispose` refuses a disposition larger than the remainder with its own message.

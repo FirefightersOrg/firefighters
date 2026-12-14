@@ -5,7 +5,7 @@
 --     refused instead of answered as a replay.
 --  2. movement_create_manual: the receiving account is normalized (trimmed, single spaces, upper case) until Q11.
 --  3. Concept rule: a number counts as a bond number only after a word like `bono`, `nro`, `n°`, `número` or `#`
---     (a list after it counts too: «bonos 12 y 15»), or when the concept is the number alone. A year, an amount or
+--     (a list joined by «,», «y» or «e» counts too: «bonos 12 y 15»; «-» and «/» do not, they are dates and ranges), or when the concept is the number alone. A year, an amount or
 --     «cuota 2» no longer proposes anything.
 --  4. movement_dispose: a disposition larger than the remainder has its own message.
 
@@ -14,7 +14,7 @@ create function public.movement_concept_bond_numbers(p_concept text) returns set
 language sql immutable set search_path = '' as $$
   select distinct coalesce(nullif(ltrim(n[1],'0'),''),'0')::integer
   from regexp_matches(coalesce(p_concept,''),
-      '(?:^|[^[:alnum:]])(?:bonos?|nros?|n[°º]|num|numeros?|números?|#)[.:#-]?[[:space:]]*([0-9]+(?:[[:space:]]*(?:,|/|-|y|e)[[:space:]]*[0-9]+)*)','gi') l
+      '(?:^|[^[:alnum:]])(?:bonos?|nros?|n[°º]|num|numeros?|números?|#)[.:#-]?[[:space:]]*([0-9]+(?:[[:space:]]*(?:,|y|e)[[:space:]]*[0-9]+)*)','gi') l
   cross join lateral regexp_matches(l[1],'([0-9]+)','g') n
   where char_length(n[1]) <= 9
   union
@@ -39,7 +39,10 @@ declare
   v_error text;
 begin
   insert into public.ingestion_events(source, source_ref, payload, payload_hash, verification_result)
-  values (p_source, p_source_ref, p_payload, v_hash, p_verification_result)
+  -- SAN-221: the third-party payer keys are never stored on the event, whatever the outcome (failed, ignored or
+  -- processed): a failed event has no movement, so payer_purge could not reach it. The hash is computed from the
+  -- original payload, so replays stay idempotent; payer_account_upsert below reads p_payload, not the event.
+  values (p_source, p_source_ref, p_payload - 'payer' - 'payer_cuil' - 'payer_cuit' - 'payer_tax_id', v_hash, p_verification_result)
   on conflict (source, source_ref) do nothing returning * into e;
   if e.id is null then
     select * into strict e from public.ingestion_events where source = p_source and source_ref = p_source_ref;
