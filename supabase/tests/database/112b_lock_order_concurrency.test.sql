@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(15);
 -- SAN-221: one lock order for bonds and installments (bond -> installments), and the S1-7 races the review of #233
 -- asked for. Rows are committed through dblink, so the file cleans everything of its campaign before and after.
 reset role;
@@ -10,7 +10,7 @@ insert into r221 values
  ('campaign','c2219999-0000-0000-0000-000000000001'),('collector','d2219999-0000-0000-0000-000000000001'),
  ('buyer','e2219999-0000-0000-0000-000000000001'),('t1','f2219999-0000-0000-0000-000000000001'),('t2','f2219999-0000-0000-0000-000000000002'),
  ('p1','12219999-0000-0000-0000-000000000001'),
- ('m1','42219999-0000-0000-0000-000000000001'),('m2','42219999-0000-0000-0000-000000000002'),('m3','42219999-0000-0000-0000-000000000003');
+ ('m1','42219999-0000-0000-0000-000000000001'),('m2','42219999-0000-0000-0000-000000000002'),('m3','42219999-0000-0000-0000-000000000003'),('m4','42219999-0000-0000-0000-000000000004');
 insert into r221 select 'b'||n,'b3219999-0000-0000-0000-00000000000'||n from generate_series(1,4)n;
 insert into r221 select 's'||n,'53219999-0000-0000-0000-00000000000'||n from generate_series(1,4)n;
 insert into r221 select 'pp'||n,'63219999-0000-0000-0000-00000000000'||n from generate_series(1,4)n;
@@ -79,16 +79,19 @@ select pg_temp.rx('c221_setup',format($q$
  insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values
   (%9$L,'manual','race221-m1','transfer',50,now()-interval '1 day','instant'),
   (%10$L,'manual','race221-m2','transfer',100,now()-interval '1 day','instant'),
-  (%11$L,'manual','race221-m3','transfer',200,now()-interval '1 day','instant');
+  (%11$L,'manual','race221-m3','transfer',200,now()-interval '1 day','instant'),
+  (%19$L,'manual','race221-m4','transfer',30,now()-interval '1 day','instant');
  insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values
-  (%9$L,'installment',%3$L,%8$L,%12$L,50,'proposed','manual'),
+  (%9$L,'installment',%3$L,%8$L,%12$L,20,'proposed','manual'),
   (%10$L,'installment',%13$L,%14$L,%15$L,100,'proposed','manual'),
-  (%11$L,'installment',%16$L,%17$L,%18$L,100,'proposed','manual');
+  (%11$L,'installment',%16$L,%17$L,%18$L,100,'proposed','manual'),
+  (%19$L,'installment',%3$L,%8$L,%12$L,30,'proposed','manual');
 $q$,pg_temp.rv('p1'),pg_temp.rv('campaign'),pg_temp.rv('s1'),pg_temp.rv('collector'),pg_temp.rv('buyer'),pg_temp.rv('t1'),pg_temp.rv('profile'),pg_temp.rv('i1'),
-  pg_temp.rv('m1'),pg_temp.rv('m2'),pg_temp.rv('m3'),pg_temp.rv('pp1'),pg_temp.rv('s2'),pg_temp.rv('i2'),pg_temp.rv('pp2'),pg_temp.rv('s3'),pg_temp.rv('i3'),pg_temp.rv('pp3')));
+  pg_temp.rv('m1'),pg_temp.rv('m2'),pg_temp.rv('m3'),pg_temp.rv('pp1'),pg_temp.rv('s2'),pg_temp.rv('i2'),pg_temp.rv('pp2'),pg_temp.rv('s3'),pg_temp.rv('i3'),pg_temp.rv('pp3'),pg_temp.rv('m4')));
 select pg_temp.rx(c,format('set role authenticated; set request.jwt.claims=%L',jsonb_build_object('sub',pg_temp.rv('auth'),'role','authenticated')::text)) from unnest(array['c221_a','c221_setup'])c;
 select pg_temp.rf('c221_setup',format($q$select public.movement_confirm(%L,'race221-confirm-m2')::text$q$,pg_temp.rv('m2')));
 select pg_temp.rf('c221_setup',format($q$select public.movement_confirm(%L,'race221-confirm-m3')::text$q$,pg_temp.rv('m3')));
+select pg_temp.rf('c221_setup',format($q$select public.movement_confirm(%L,'race221-confirm-m4')::text$q$,pg_temp.rv('m4')));
 select pg_temp.rx('c221_setup','reset role');
 select pg_temp.rx('c221_setup',format($q$insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method) values(%L,'installment',%L,%L,%L,100,'proposed','manual')$q$,
   pg_temp.rv('m3'),pg_temp.rv('s4'),pg_temp.rv('i4'),pg_temp.rv('pp4')));
@@ -140,6 +143,17 @@ begin
  perform pg_temp.rx('c221_c','commit');
  return next is(pg_temp.rf('c221_setup',format('select settlement_id::text from public.payments where id=%L',pg_temp.rv('p3'))),pg_temp.rv('t2'),'attach vs confirm: and the attach commits too');
  return next is(pg_temp.rf('c221_setup',format('select count(*)::text from public.payments where received_movement_id=%L and status=%L',pg_temp.rv('m3'),'confirmed')),'2','attach vs confirm: the movement has both payments');
+ -- 5. Revert vs confirm (review of #247): movement_revert locks its payments' installments before the correction,
+ -- so it must take the bond first too. M4 has a confirmed payment of 30 on I1, outside any settlement.
+ perform pg_temp.rx('c221_c','reset role');
+ perform pg_temp.rx('c221_c','begin');
+ perform pg_temp.rf('c221_c',format($q$select '1' from public.bonds where id=%L for update$q$,pg_temp.rv('b1')));
+ perform extensions.dblink_send_query('c221_a',format($q$select public.movement_revert(%L,'Race','race221-revert')::text$q$,pg_temp.rv('m4')));
+ return next ok(pg_temp.rwait(pg_temp.rv('pid_a')::int),'revert: waits on the bond a confirmation holds');
+ return next ok(pg_temp.free('i1'),'revert: it has not locked the installment yet');
+ perform pg_temp.rx('c221_c','rollback');
+ s:=pg_temp.rr('c221_a');
+ return next is(pg_temp.rf('c221_setup',format('select status from public.received_movements where id=%L',pg_temp.rv('m4'))),'reverted','revert: completes once the bond is free');
 end$$;
 select * from pg_temp.run();
 

@@ -2,9 +2,10 @@
 -- movement_confirm locks bond -> sale -> installments and updates the bond snapshot last. settlement_close and
 -- payment_apply_correction locked installments first and the bond only in the final snapshot update, so a
 -- confirmation of one movement and the close (or correction) of a payment on the same installment could deadlock
--- (40P01). Both now lock the affected bonds, ordered by id, before any installment. Nothing else changes.
+-- (40P01). Both now lock the affected bonds, ordered by id, before any installment, and so does movement_revert,
+-- which locks its payments' installments before calling the correction. Nothing else changes.
 
--- (latest: 20270153000000)
+-- (latest: 20270156000000)
 create or replace function public.settlement_close(p_settlement_id uuid, p_request_id text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql
@@ -325,5 +326,75 @@ begin
         'new_value',jsonb_build_object('original_status',case when p_type='annul' then 'annulled' else 'adjusted' end,
           'payment',to_jsonb(v_new),'applications',v_apps,'released_allocations',v_allocs),'generated_compensatory_movements',v_movements),
       v_reason,p_request_id);
+  return v_result;
+end $function$;
+
+-- (latest: 20270158000000)
+create or replace function public.movement_revert(p_movement_id uuid, p_reason text, p_request_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_actor uuid := public.current_profile_id(); v_reason text := nullif(btrim(p_reason),''); m public.received_movements;
+  v_result jsonb; v_impact jsonb; v_payments uuid[]; v_id uuid; v_stale uuid[];
+begin
+  if not coalesce(public.has_permission('movement.revert'),false) then
+    raise exception 'permission denied: movement.revert is required' using errcode='42501';
+  end if;
+  if v_reason is null or char_length(v_reason)>1000 or nullif(btrim(p_request_id),'') is null
+    or p_request_id<>btrim(p_request_id) or char_length(p_request_id)>1000 then
+    raise exception 'invalid reason or request id' using errcode='22023';
+  end if;
+  if not exists (select 1 from public.received_movements where id=p_movement_id) then
+    raise exception 'movement not found' using errcode='P0002';
+  end if;
+  -- Each live payment is annulled through payment_apply_correction, which requires payment.annul: say so up front.
+  if not coalesce(public.has_permission('payment.annul'),false) and exists (select 1 from public.payments
+    where received_movement_id=p_movement_id and status not in ('annulled','adjusted')) then
+    raise exception 'permission denied: reverting a movement with payments also requires payment.annul' using errcode='42501';
+  end if;
+  -- Settlement -> movement -> payment (S1-7 attach order); payment_apply_correction relocks the same rows.
+  perform 1 from public.settlements where id in (select settlement_id from public.payments
+    where received_movement_id=p_movement_id and status not in ('annulled','adjusted')) order by id for update;
+  select * into m from public.received_movements where id=p_movement_id for update;
+  select new_value into v_result from public.audit_log where action='movement.revert' and entity_type='received_movement'
+    and entity_id=p_movement_id::text and request_id=p_request_id order by created_at,id limit 1;
+  if found then return v_result; end if;
+  if m.reversed_at is not null then raise exception 'movement is already reverted' using errcode='22023'; end if;
+  if exists (select 1 from public.payments p join public.settlements s on s.id=p.settlement_id
+    where p.received_movement_id=m.id and p.status not in ('annulled','adjusted') and s.status='open') then
+    raise exception 'detach the movement payments from the open settlement before reverting it' using errcode='55000';
+  end if;
+  select coalesce(array_agg(id order by id),'{}') into v_payments from public.payments
+    where received_movement_id=m.id and status not in ('annulled','adjusted');
+  -- Lock every payment, their bonds and the union of their installments up front, in the correction order
+  -- (payment -> bonds -> installments, SAN-221), so the advisory lock taken by the first annulment is never held
+  -- while a later one still waits for installments, and a confirmation (bond -> installments) never cycles with it.
+  perform 1 from public.payments where id=any(v_payments) order by id for update;
+  perform 1 from public.bonds where id in (select s.bond_id from public.sales s join public.payments p on p.sale_id=s.id
+    where p.id=any(v_payments)) order by id for no key update;
+  perform 1 from public.installments where id in (select installment_id from public.payment_installments
+    where payment_id=any(v_payments)) order by id for update;
+  -- Computed before the annulments: it names what depended on the payments being reverted.
+  v_impact := public.payment_draw_impact(v_payments);
+  foreach v_id in array v_payments loop
+    perform public.payment_apply_correction('annul',v_id,null,null,null,v_reason,p_request_id);
+  end loop;
+  -- Any status may be reverted (Santi, #237): returned, not applicable or without payments. Applied return and
+  -- not-applicable dispositions are released too, so nothing stays applied on a reverted movement.
+  update public.movement_allocations set status='released',released_by=v_actor,released_at=now(),release_reason=v_reason
+    where movement_id=m.id and (status in ('suggested','proposed') or (status='applied' and kind in ('return','not_applicable')));
+  update public.received_movements set reversed_at=now(),reversed_by=v_actor,reversal_reason=v_reason where id=m.id;
+  select coalesce(array_agg(distinct (x->>'draw_id')::uuid),'{}') into v_stale
+    from jsonb_array_elements(v_impact) x where x->>'roster_status'='generated';
+  v_result := jsonb_build_object('movement_id',m.id,'status',public.movement_recompute_status(m.id),
+    'annulled_payment_ids',to_jsonb(v_payments),'impact',v_impact,'stale_draw_ids',to_jsonb(v_stale));
+  insert into public.audit_log(actor_user_id,action,entity_type,entity_id,old_value,new_value,reason,request_id)
+    values(v_actor,'movement.revert','received_movement',m.id::text,to_jsonb(m),v_result,v_reason,p_request_id);
+  if cardinality(v_stale)>0 then
+    raise warning 'SAN-182: regenerate affected draw rosters' using detail=v_stale::text;
+  end if;
   return v_result;
 end $function$;
