@@ -1267,3 +1267,12 @@ From the reviews of #226 to #233; none closes a bug reachable today.
     - `received_movements_guard` allows that change only under its flag, which names the movement.
     - The movement detail offers «Quitar de esta campaña».
   - Reports reviewed (the review of #233 asked): none reads a `confirmed` payment with `settlement_id` as already settled. The portal uses `rendered_at`, the settlement print lists pending and confirmed while the settlement is open, and `report_settlements_by_collector` groups by settlement status.
+
+### Lock order of bond and sale (SAN-226)
+
+`20270172000000_sale_bond_lock_order.sql` (follow-up of the review of #247).
+
+- `movement_confirm` locks bond, then sale, then installments.
+- Before this change, `sale_apply_correction` (behind `sale_correct_buyer` and `sale_correct_collector`) locked sale, installments and only then the bond, and `sale_mark_uncollectible` / `sale_revert_uncollectible` locked sale and then bond. Each could deadlock (40P01) with a confirmation on the same sale.
+- All three now lock the sale's bond first. A sale's bond never changes, so reading `bond_id` without a lock is safe.
+- `117b` covers the four entry points: while a confirmation holds the bond, each waits on it without having locked the sale, and completes once the bond is free.
