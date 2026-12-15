@@ -45,7 +45,20 @@
 		installmentNumber: installment.number,
 		bond,
 		buyerName: sale.buyerName,
-		available: availableFor(installment)
+		available: availableFor(installment),
+		// SAN-222: a transfer may cover other installments of this sale that still have a balance.
+		others: data.installments
+			.filter(
+				(other) =>
+					other.id !== installment.id &&
+					isDisplayStatusCollectable(other.status) &&
+					Number(availableFor(other)) > 0
+			)
+			.map((other) => ({
+				installmentId: other.id,
+				installmentNumber: other.number,
+				available: availableFor(other)
+			}))
 	});
 	const failed = $derived(form?.form === 'registrar' && form.message ? form : null);
 	// A submission the server sent back is a fresh page: the sheet starts open on its installment.

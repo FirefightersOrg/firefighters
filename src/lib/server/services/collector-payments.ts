@@ -143,6 +143,16 @@ export const submitTransferClaimSchema = z
 		saleId: uuid,
 		installmentId: uuid,
 		amount: money,
+		/**
+		 * SAN-222: one transfer that covers several installments of the same sale: the split of `amount`.
+		 * Without it the whole amount goes to `installmentId`. Distinct installments, each amount above zero,
+		 * and the parts add up to `amount` (the database checks all of it again, under the locks).
+		 */
+		applications: z
+			.array(z.object({ installmentId: uuid, amount: money }))
+			.min(1)
+			.max(100)
+			.optional(),
 		operationNumber: z
 			.string()
 			.trim()
@@ -157,14 +167,26 @@ export const submitTransferClaimSchema = z
 			.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 			.optional()
 	})
-	.refine((v) => Boolean(v.operationNumber) || Boolean(v.paidTime));
+	.refine((v) => Boolean(v.operationNumber) || Boolean(v.paidTime))
+	.refine(
+		(v) =>
+			!v.applications ||
+			(new Set(v.applications.map((a) => a.installmentId.toLowerCase())).size ===
+				v.applications.length &&
+				v.applications.some(
+					(a) => a.installmentId.toLowerCase() === v.installmentId.toLowerCase()
+				) &&
+				v.applications.reduce((sum, a) => sum + Math.round(a.amount * 100), 0) ===
+					Math.round(v.amount * 100))
+	);
 export type SubmitTransferClaimInput = z.input<typeof submitTransferClaimSchema>;
 export type TransferClaimStatus = 'open' | 'matched' | 'in_review' | 'withdrawn' | 'expired';
 
 /**
  * Collector: notify a transfer with the receipt data (S1-13). It is a claim, not a payment: the system
  * looks for the transfer that arrived and administración confirms it. The operation number is
- * preferred; without it, the amount and the time of the transfer have to match.
+ * preferred; without it, the amount and the time of the transfer have to match. One transfer may cover
+ * several installments of the same sale (SAN-222): `applications` splits the amount among them.
  */
 export async function submitTransferClaim(
 	client: SupabaseClient,
@@ -183,7 +205,9 @@ export async function submitTransferClaim(
 		{
 			p_sale_id: p.data.saleId,
 			p_amount: p.data.amount,
-			p_applications: [{ installment_id: p.data.installmentId, amount_applied: p.data.amount }],
+			p_applications: (
+				p.data.applications ?? [{ installmentId: p.data.installmentId, amount: p.data.amount }]
+			).map((a) => ({ installment_id: a.installmentId, amount_applied: a.amount })),
 			p_operation_number: p.data.operationNumber || null,
 			p_paid_at: buenosAiresInstant(p.data.paidDate, p.data.paidTime),
 			p_request_id: ctx.requestId
