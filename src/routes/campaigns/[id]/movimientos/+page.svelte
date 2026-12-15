@@ -16,6 +16,7 @@
 	import {
 		INBOX_FILTERS,
 		INBOX_FILTER_LABELS,
+		ingestionErrorText,
 		MOVEMENT_METHOD_LABELS,
 		MOVEMENT_SOURCE_LABELS,
 		pendingSaleAlertText,
@@ -123,6 +124,43 @@
 			</Alert>
 		{/if}
 	</div>
+{/if}
+
+{#if data.failedEvents.length}
+	<section class="mb-6" aria-labelledby="failed-events-title" data-failed-events>
+		<h2 id="failed-events-title" class="m-0 mb-1 text-heading-3">
+			Ingresos automáticos que fallaron
+		</h2>
+		<p class="m-0 mb-3 max-w-[72ch] text-body-sm text-muted">
+			Si la fuente vuelve a enviar el ingreso corregido, se procesa solo. Si hace falta, se puede
+			cargar a mano con
+			{#if data.canCreate}<a
+					class="underline"
+					href={resolve('/campaigns/[id]/movimientos/nuevo', { id: data.campaign.id })}
+					>«Cargar transferencia»</a
+				>{:else}«Cargar transferencia»{/if}.
+		</p>
+		<RowList label="Ingresos automáticos que fallaron">
+			{#each data.failedEvents as event (event.eventId)}
+				<Row
+					title={`${MOVEMENT_SOURCE_LABELS[event.source]}, recibido el ${formatDateTime(event.receivedAt)}`}
+				>
+					{#snippet lead()}
+						<span class="inline-block w-[6.5rem] font-figure text-heading-2 tabular-nums sm:w-32">
+							{#if event.grossAmount !== null}<Money value={event.grossAmount} />{:else}-{/if}
+						</span>
+					{/snippet}
+					{#snippet meta()}
+						<span class="text-body-sm text-muted"
+							>{ingestionErrorText(event.error)}{event.operationNumber
+								? ` Operación ${event.operationNumber}.`
+								: ''}</span
+						>
+					{/snippet}
+				</Row>
+			{/each}
+		</RowList>
+	</section>
 {/if}
 
 <nav aria-label="Filtrar movimientos" class="mb-5 flex flex-wrap gap-2">

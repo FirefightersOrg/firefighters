@@ -2,22 +2,31 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() }));
 vi.mock('$lib/server/services/movements', async (original) => {
 	const real = await original<typeof import('$lib/server/services/movements')>();
-	return { ...real, readInbox: vi.fn(), readDrawAlerts: vi.fn() };
+	return {
+		...real,
+		readInbox: vi.fn(),
+		readDrawAlerts: vi.fn(),
+		readFailedIngestionEvents: vi.fn()
+	};
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
-import { readDrawAlerts, readInbox } from '$lib/server/services/movements';
+import {
+	readDrawAlerts,
+	readFailedIngestionEvents,
+	readInbox
+} from '$lib/server/services/movements';
 import { NO_DRAW_ALERTS } from '$lib/domain/movements';
 import { load } from './+page.server';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
 const counts = { pending: 30, unidentified: 30, identified: 0, partially_applied: 0, review: 0 };
-const event = (query: string) =>
+const event = (query: string, permissions = ['campaign.view', 'movement.view']) =>
 	({
 		locals: {
 			supabase: {},
 			user: { id: 'u' },
 			profile: { id: 'p', status: 'active' },
-			permissions: ['campaign.view', 'movement.view'],
+			permissions,
 			requestId: 'req'
 		},
 		params: { id: campaign },
@@ -64,6 +73,43 @@ describe('inbox page load', () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.mocked(readDrawAlerts).mockRejectedValue(new Error('rpc'));
 		expect(await load(event(''))).toMatchObject({ alerts: NO_DRAW_ALERTS });
+		spy.mockRestore();
+	});
+});
+
+const REPROCESS = ['campaign.view', 'movement.view', 'ingestion.view', 'movement.identify'];
+const failedEvent = {
+	eventId: 'e1',
+	source: 'email',
+	receivedAt: '2026-12-10T15:00:00Z',
+	error: 'unsupported currency',
+	grossAmount: 100,
+	operationNumber: null
+};
+
+describe('SAN-228: failed ingestion events in the inbox', () => {
+	beforeEach(() => {
+		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
+		vi.mocked(readFailedIngestionEvents).mockResolvedValue([failedEvent] as never);
+	});
+
+	it('loads them for who has ingestion.view and movement.identify', async () => {
+		expect(await load(event('', REPROCESS))).toMatchObject({ failedEvents: [failedEvent] });
+	});
+
+	it.each([
+		['movement.view only', ['campaign.view', 'movement.view']],
+		['no ingestion.view', ['campaign.view', 'movement.view', 'movement.identify']],
+		['no movement.identify', ['campaign.view', 'movement.view', 'ingestion.view']]
+	])('does not read them with %s', async (_n, permissions) => {
+		expect(await load(event('', permissions))).toMatchObject({ failedEvents: [] });
+		expect(readFailedIngestionEvents).not.toHaveBeenCalled();
+	});
+
+	it('a failure of the reader leaves the section out', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.mocked(readFailedIngestionEvents).mockRejectedValue(new Error('rpc'));
+		expect(await load(event('', REPROCESS))).toMatchObject({ failedEvents: [] });
 		spy.mockRestore();
 	});
 });

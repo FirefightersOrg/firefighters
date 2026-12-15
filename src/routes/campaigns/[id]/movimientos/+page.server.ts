@@ -7,10 +7,17 @@ import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	INBOX_PAGE_SIZE,
 	MovementServiceError,
+	canViewFailedIngestion,
 	readDrawAlerts,
+	readFailedIngestionEvents,
 	readInbox
 } from '$lib/server/services/movements';
-import { NO_DRAW_ALERTS, parseInboxFilter, type DrawAlerts } from '$lib/domain/movements';
+import {
+	NO_DRAW_ALERTS,
+	parseInboxFilter,
+	type DrawAlerts,
+	type FailedIngestionEvent
+} from '$lib/domain/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 
 /** Inbox of received movements (SAN-213): what still needs a person, oldest first. */
@@ -36,6 +43,19 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		});
 		return NO_DRAW_ALERTS;
 	});
+	// SAN-228: failed automated events, only for who can reprocess them. They carry no campaign (the intake has none),
+	// so every campaign inbox lists them all. Advisory: a failure leaves the section out.
+	const failedEvents = canViewFailedIngestion(locals.permissions)
+		? await readFailedIngestionEvents(locals.supabase, ctx).catch(
+				(cause): FailedIngestionEvent[] => {
+					console.error('[movements] failed ingestion events failed', {
+						requestId: locals.requestId,
+						error: cause
+					});
+					return [];
+				}
+			)
+		: [];
 	let inbox: Awaited<ReturnType<typeof readInbox>>;
 	try {
 		inbox = await readInbox(locals.supabase, id, filter, page, ctx);
@@ -57,6 +77,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		page,
 		...inbox,
 		alerts: await alerts,
+		failedEvents,
 		canConfirmSales: locals.permissions?.includes('sale.create') ?? false,
 		canCreate: locals.permissions?.includes('movement.create') ?? false
 	};

@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext } from '@playwright/test';
-import { apiActiveCampaign, apiBond, apiCollector, apiDeliverAndSell, rpc } from './api';
+import {
+	apiActiveCampaign,
+	apiBond,
+	apiCollector,
+	apiDeliverAndSell,
+	rpc,
+	serviceClient
+} from './api';
 import { login, open, runId } from './helpers';
 
 /**
@@ -10,6 +17,7 @@ import { login, open, runId } from './helpers';
  */
 const baseURL = `http://127.0.0.1:${process.env.E2E_PORT ?? 4317}`;
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+const TREASURER = { email: 'treasurer@firefighters.local', password: 'LocalDev123456!' };
 const OPERATOR = { email: 'operator@firefighters.local', password: 'LocalDev123456!' };
 
 let admin: BrowserContext;
@@ -111,5 +119,93 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		await expect(page.getByLabel('Número de bono')).toBeVisible();
 		await expect(page.getByText('Devolver o marcar «no corresponde»')).toHaveCount(0);
 		await operator.close();
+	});
+
+	test('SAN-228: a failed automated event is listed (no button) until the source resends it corrected; a treasurer does not see it', async ({
+		browser
+	}) => {
+		const run = runId();
+		const failedOp = `FAIL${run}`;
+		const ingest = (account: string | null, requestId: string) =>
+			serviceClient().rpc('movement_ingest', {
+				p_source: 'email',
+				p_source_ref: `e2e-228-${run}`,
+				p_gross_amount: 4321,
+				p_currency: 'ARS',
+				p_paid_at: new Date(Date.now() - 86_400_000).toISOString(),
+				p_paid_at_precision: 'instant',
+				p_direction: 'in',
+				p_operation_number: failedOp,
+				p_receiving_account: account,
+				p_provider_fee: null,
+				p_concept: null,
+				p_payload: { payer: { tax_id: '20123456786' }, id: run },
+				p_verification_result: {},
+				p_verification: 'authenticated',
+				p_method: 'transfer',
+				p_collector_id: null,
+				p_created_by: null,
+				p_request_id: requestId
+			});
+		// Fails: an operation number without a receiving account.
+		expect((await ingest(null, `e2e-228-a-${run}`)).error).toBeNull();
+
+		const page = await admin.newPage();
+		await open(page, `/campaigns/${campaignId}/movimientos`);
+		const section = page.locator('[data-failed-events]');
+		await expect(
+			section.getByRole('heading', { name: 'Ingresos automáticos que fallaron' })
+		).toBeVisible();
+		const row = section.getByRole('listitem').filter({ hasText: failedOp });
+		await expect(row).toContainText('Aviso del banco');
+		await expect(row).toContainText('El número de operación necesita la cuenta receptora.');
+		await expect(section).not.toContainText('20123456786');
+		const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+		expect(axe.violations).toEqual([]);
+
+		// There is no button: the source resends the corrected event, or the person loads it by hand.
+		await expect(section.getByRole('button')).toHaveCount(0);
+		await expect(section.getByText('se procesa solo')).toBeVisible();
+
+		// The cause is fixed (the source resends it with the account): the event goes away and the movement shows up.
+		expect((await ingest('BOMBEROS', `e2e-228-b-${run}`)).error).toBeNull();
+		await open(page, `/campaigns/${campaignId}/movimientos`);
+		await expect(page.locator('[data-failed-events]').getByText(failedOp)).toHaveCount(0);
+		await expect(page.getByText(`operación ${failedOp}`)).toBeVisible();
+		await page.close();
+
+		// A second failed event: the treasurer sees no section.
+		expect(
+			(
+				await serviceClient().rpc('movement_ingest', {
+					p_source: 'email',
+					p_source_ref: `e2e-228-t-${run}`,
+					p_gross_amount: 10,
+					p_currency: 'USD',
+					p_paid_at: new Date().toISOString(),
+					p_paid_at_precision: 'instant',
+					p_direction: 'in',
+					p_operation_number: null,
+					p_receiving_account: null,
+					p_provider_fee: null,
+					p_concept: null,
+					p_payload: {},
+					p_verification_result: {},
+					p_verification: 'authenticated',
+					p_method: 'transfer',
+					p_collector_id: null,
+					p_created_by: null,
+					p_request_id: `e2e-228-t-${run}`
+				})
+			).error
+		).toBeNull();
+		const treasurer = await browser.newContext({ baseURL, locale: 'es-AR' });
+		const tpage = await treasurer.newPage();
+		await login(tpage, TREASURER);
+		await open(tpage, `/campaigns/${campaignId}/movimientos`);
+		await expect(tpage.getByRole('heading', { name: 'Movimientos recibidos' })).toBeVisible();
+		await expect(tpage.locator('[data-failed-events]')).toHaveCount(0);
+		await expect(tpage.getByText('Volver a procesar')).toHaveCount(0);
+		await treasurer.close();
 	});
 });

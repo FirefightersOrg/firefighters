@@ -34,6 +34,7 @@ const props = (
 ): any => ({
 	data: {
 		alerts,
+		failedEvents: [],
 		canConfirmSales: true,
 		campaign: { id: 'a0000000-0000-4000-8000-000000000001', name: 'Campaña' },
 		filter,
@@ -126,6 +127,51 @@ describe('movements inbox rendering', () => {
 		it('says nothing when there is nothing to warn about', () => {
 			const html = render(Page, { props: props([row()]) }).body;
 			expect(html).not.toContain('data-draw-alerts');
+		});
+	});
+
+	describe('SAN-228: failed automated events', () => {
+		const failed = (over: Record<string, unknown> = {}) => ({
+			eventId: 'e1',
+			source: 'email',
+			receivedAt: '2026-12-10T15:00:00Z',
+			error: 'unsupported currency',
+			grossAmount: 12500.5,
+			operationNumber: 'OP77',
+			...over
+		});
+		const withEvents = (failedEvents: unknown[], form?: unknown) => {
+			const p = props([]);
+			p.data.failedEvents = failedEvents;
+			if (form) p.form = form;
+			return render(Page, { props: p }).body;
+		};
+
+		it('renders nothing when there are no failed events', () => {
+			const html = withEvents([]);
+			expect(html).not.toContain('Ingresos automáticos que fallaron');
+			expect(html).not.toContain('Volver a procesar');
+		});
+
+		it('lists each event with the error in Spanish, and no button', () => {
+			const html = withEvents([failed()]);
+			expect(html).toContain('Ingresos automáticos que fallaron');
+			expect(html).toContain('Aviso del banco');
+			expect(html).toContain('La moneda no es pesos argentinos.');
+			expect(html).toContain('12.500,50');
+			expect(html).toContain('OP77');
+			expect(html).not.toContain('Volver a procesar');
+			expect(html).not.toContain('<form');
+			expect(html).toContain('se procesa solo');
+		});
+
+		it('links «Cargar transferencia» only for who can create movements', () => {
+			const p = props([], 'pending', true);
+			p.data.failedEvents = [failed()];
+			expect(render(Page, { props: p }).body).toContain('movimientos/nuevo');
+			const q = props([], 'pending', false);
+			q.data.failedEvents = [failed()];
+			expect(render(Page, { props: q }).body).not.toContain('/nuevo"');
 		});
 	});
 });

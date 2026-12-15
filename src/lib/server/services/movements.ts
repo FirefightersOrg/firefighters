@@ -6,6 +6,7 @@ import { hasPermissionIn } from '$lib/server/auth/permissions';
 import type { PermissionCode } from '$lib/server/auth/permission-codes';
 import type {
 	DrawAlerts,
+	FailedIngestionEvent,
 	InboxCounts,
 	InboxFilter,
 	InboxRow,
@@ -209,6 +210,41 @@ export async function readInbox(
 	return { items, total: Number(rows?.[0]?.total_count ?? 0), counts };
 }
 
+type FailedEventRow = {
+	event_id: string;
+	source: FailedIngestionEvent['source'];
+	received_at: string;
+	error: string | null;
+	gross_amount: number | string | null;
+	operation_number: string | null;
+};
+/** SAN-228: the failed automated events, for who can see them (`ingestion.view` and `movement.identify`). */
+export function canViewFailedIngestion(permissions: readonly string[] | null | undefined) {
+	return (
+		hasPermissionIn(permissions, 'ingestion.view') &&
+		hasPermissionIn(permissions, 'movement.identify')
+	);
+}
+export async function readFailedIngestionEvents(
+	client: SupabaseClient,
+	ctx: Pick<MovementRequestContext, 'permissions'>,
+	limit = 50
+): Promise<FailedIngestionEvent[]> {
+	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
+	if (!canViewFailedIngestion(ctx.permissions))
+		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
+	const rows = await call<FailedEventRow[] | null>(client, 'ingestion_events_failed', {
+		p_limit: limit
+	});
+	return (rows ?? []).map((r) => ({
+		eventId: r.event_id,
+		source: r.source,
+		receivedAt: r.received_at,
+		error: r.error,
+		grossAmount: r.gross_amount == null ? null : Number(r.gross_amount),
+		operationNumber: r.operation_number
+	}));
+}
 type DrawAlertsRow = {
 	before_cutoff: {
 		draw_id: string;

@@ -1247,13 +1247,21 @@ From the reviews of #226 to #233; none closes a bug reachable today.
   - `movement_ingest` refuses an operation number that normalizes to nothing or has more than 60 characters.
   - A failed check of an automated source (`bank_statement`, `email`, `mercadopago`) keeps the event as `failed` with its error (design 7.4). Manual entry and collector cash still raise, so the person sees the error.
   - The event never stores the third-party payer keys (`payer`, `payer_cuil`, `payer_cuit`, `payer_tax_id`), whatever its outcome: they are removed at insert. Before, a failed or ignored event kept them, out of reach of `payer_purge` because it has no movement. The hash is still computed from the original payload.
-  - The same `(source, source_ref)` with another payload hash is refused (`source reference reused with different content`) instead of being answered as a replay.
+  - The same `(source, source_ref)` with another payload hash is refused (`source reference reused with different content`) instead of being answered as a replay. Superseded for a `failed` event by SAN-228 (below): a failed event is reprocessed.
   - `movement_create_manual` normalizes the receiving account: trimmed, single spaces, upper case.
   - The concept rule reads bond numbers through `movement_concept_bond_numbers(concept)`:
     - a number counts only after `bono(s)`, `nro(s)`, `n°`, `num`, `número(s)` or `#`, and a list joined by «,», «y» or «e» after the word counts too («bonos 12 y 15»); «-» and «/» do not join (dates and ranges);
     - a concept that is the number alone also counts;
     - a year, an amount or «cuota 2» proposes nothing.
   - `movement_dispose` refuses a disposition larger than the remainder with its own message.
+- **`20270173000000_ingestion_reprocess_failed.sql` (SAN-228):** a `failed` event is not terminal.
+  - `movement_ingest` receiving a `(source, source_ref)` whose event is `failed` reprocesses it, with the same or other content. If it passes, it creates (or corroborates) the movement like any ingest and the event becomes `processed` and linked; if it fails again it stays `failed` with the new error. `processed` and `ignored` events are unchanged: an identical resend is a replay, other content is refused.
+  - Every reprocess writes an `ingestion.reprocess` audit row with the request id, the previous `payload_hash`, status, error and `processed_at`; the same request id is a replay. Neither the event nor the audit rows ever hold the payer keys.
+  - The event row is locked `FOR UPDATE` before any movement (settlement, movements, payments, installments, advisory, ledger), so two simultaneous resends create one movement.
+  - `ingestion_events.intake` keeps the normalized arguments of the call (amount, currency, dates, operation number, account, concept, verification level, ...), never payer data. The inbox shows the amount and the operation number from it.
+  - There is no manual reprocess: every failure cause of `movement_ingest` depends on the call arguments, so reprocessing the stored intake would fail again. The source resends the corrected event, or a person loads the transfer by hand.
+  - `ingestion_events_failed(limit)` lists the failed events (source, reception time, error, amount and operation number from the intake; no payer data) for the movements inbox, section «Ingresos automáticos que fallaron», for `ingestion.view` + `movement.identify` (admin). An event has no campaign (`movement_ingest` receives none), so every campaign inbox lists them all.
+  - The `ingestion_events` guard keeps `source`, `source_ref` and `received_at` immutable always, and `payload_hash` and `intake` immutable unless the old status is `failed`.
 - **`20270168000000_bond_installment_lock_order.sql`:** one lock order for bonds and installments.
   - `movement_confirm` locks bond, then sale, then installments.
   - `settlement_close` and `payment_apply_correction` used to lock installments first and update the bond snapshot last, so a confirmation and a close or correction on the same installment could deadlock (40P01). Both now lock the affected bonds (`for no key update`, ordered by id) before any installment, and so does `movement_revert`, which locks its payments' installments before calling the correction.

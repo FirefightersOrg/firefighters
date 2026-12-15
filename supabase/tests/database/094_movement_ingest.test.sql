@@ -1,5 +1,5 @@
 begin;
-select plan(58);
+select plan(59);
 insert into auth.users(id,email) select ('a2050000-0000-0000-0000-00000000000' || n)::uuid, 'san205-' || n || '@example.com' from generate_series(1,3) n;
 insert into public.profiles(id,auth_user_id,full_name,email,status) select ('b2050000-0000-0000-0000-00000000000' || n)::uuid, ('a2050000-0000-0000-0000-00000000000' || n)::uuid, 'SAN205', 'san205-' || n || '@example.com', 'active' from generate_series(1,3) n;
 insert into public.user_roles(user_id,role_id) select ('b2050000-0000-0000-0000-00000000000' || v.n)::uuid,r.id from (values (1,'operator'),(2,'collector'),(3,'read-only')) v(n,name) join public.roles r on r.name=v.name;
@@ -40,7 +40,7 @@ select ok((public.movement_ingest('email','san205-usd',100,'USD',now(),'instant'
 select is((select status from public.ingestion_events where source_ref='san205-usd'),'failed','currency failed');
 select ok((public.movement_ingest('email','san205-out',100,'ARS',now(),'instant','out',null,null,null,null,'{}','{}','unverified','transfer',null,null,'san205-out')->>'movement_id') is null,'outbound has no movement');
 select is((select status from public.ingestion_events where source_ref='san205-out'),'ignored','outbound ignored');
-select is((public.movement_ingest('email','san205-usd',1,'ARS',now(),'instant','in',null,null,null,null,'{}','{}','unverified','transfer',null,null,'other')->>'replay')::boolean,true,'failed event replays without processing');
+select is((public.movement_ingest('email','san205-usd',1,'ARS',now(),'instant','in',null,null,null,null,'{}','{}','unverified','transfer',null,null,'other')->>'replay')::boolean,false,'a failed event is reprocessed by a resend (SAN-228)');
 select is((select payload_hash from public.ingestion_events where source_ref='san205-email'),encode(extensions.digest(convert_to('{}','UTF8'),'sha256'),'hex'),'canonical payload hash');
 select is((select count(*)::int from public.received_movements where operation_number='AB12' and receiving_account='BOMBEROS'),1,'corroborations share one movement');
 select is((select movement_id from public.ingestion_events where source_ref='san205-email'),(select id from public.received_movements where source_ref='san205-manual'),'event links original');
@@ -71,14 +71,15 @@ select is((public.movement_ingest('email','san221-auto-noaccount',10,'ARS',now()
 select results_eq($$select status,error,movement_id is null from public.ingestion_events where source_ref='san221-auto-noaccount'$$,$$values ('failed','operation number requires receiving account',true)$$,'the event stays failed with its error and no movement');
 select is((public.movement_ingest('bank_statement','san221-auto-badop',10,'ARS',now(),'instant','in','--','BOMBEROS',null,null,'{}','{}','unverified','transfer',null,null,'san221-auto-2')->>'failed')::boolean,true,'an empty operation number fails the event');
 select is((public.movement_ingest('email','san221-auto-noaccount',10,'ARS',now(),'instant','in','OPAUTO',null,null,null,'{}','{}','unverified','transfer',null,null,'san221-auto')->>'failed')::boolean,true,'its replay says it failed');
-select throws_ok($$select public.movement_ingest('email','san221-auto-noaccount',11,'ARS',now(),'instant','in','OPAUTO',null,null,null,'{"x":1}','{}','unverified','transfer',null,null,'san221-auto')$$,'22023','source reference reused with different content','an automated reference reused with another payload is refused');
+select is((public.movement_ingest('email','san221-auto-noaccount',11,'ARS',now(),'instant','in','OPAUTO',null,null,null,'{"x":1}','{}','unverified','transfer',null,null,'san221-auto-3')->>'failed')::boolean,true,'a failed reference resent with another payload is reprocessed and fails again (SAN-228)');
 
 -- SAN-221 (#246 review): payer data never stays on an event, also when it fails or is ignored.
 select is((public.movement_ingest('email','san221-payer-failed',10,'ARS',now(),'instant','in','--','BOMBEROS',null,null,'{"payer_cuil":"20123456786","payer":{"cbu":"0000003100012345678901","holder_name":"Juan Perez"},"amount":10}','{}','unverified','transfer',null,null,'san221-payer-failed')->>'failed')::boolean,true,'a failed event with payer data');
 select is((select payload from public.ingestion_events where source_ref='san221-payer-failed'),'{"amount":10}'::jsonb,'keeps no payer keys in its payload');
 select is((public.movement_ingest('email','san221-payer-usd',10,'USD',now(),'instant','in',null,null,null,null,'{"payer_tax_id":"20123456786","amount":10}','{}','unverified','transfer',null,null,'san221-payer-usd')->>'movement_id'),null,'an unsupported currency with payer data');
 select is((select payload from public.ingestion_events where source_ref='san221-payer-usd'),'{"amount":10}'::jsonb,'keeps no payer keys either');
-select is((public.movement_ingest('email','san221-payer-failed',10,'ARS',now(),'instant','in','--','BOMBEROS',null,null,'{"payer_cuil":"20123456786","payer":{"cbu":"0000003100012345678901","holder_name":"Juan Perez"},"amount":10}','{}','unverified','transfer',null,null,'san221-payer-failed')->>'replay')::boolean,true,'and the same payload still replays (the hash is of the original)');
+select is((public.movement_ingest('email','san221-payer-failed',10,'ARS',now(),'instant','in','--','BOMBEROS',null,null,'{"payer_cuil":"20123456786","payer":{"cbu":"0000003100012345678901","holder_name":"Juan Perez"},"amount":10}','{}','unverified','transfer',null,null,'san221-payer-failed')->>'failed')::boolean,true,'and the same payload is reprocessed, failing again, with no payer keys stored (SAN-228)');
+select is((select payload from public.ingestion_events where source_ref='san221-payer-failed'),'{"amount":10}'::jsonb,'still no payer keys after the reprocess');
 
 select * from finish();
 rollback;
