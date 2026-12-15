@@ -20,6 +20,8 @@ export function buenosAiresTimestamp(local: string): string | null {
 	return Number.isNaN(Date.parse(value)) ? null : value;
 }
 
+export const CUTOFF_AFTER_DRAW = 'El corte de pago no puede ser posterior a la fecha del sorteo.';
+
 export const drawFieldsSchema = z
 	.object({
 		name: codePoints(DRAW_NAME_MAX),
@@ -35,6 +37,15 @@ export const drawFieldsSchema = z
 				code: 'custom',
 				path: ['paymentCutoffLocal'],
 				message: 'Ingresar una fecha y hora de corte válidas.'
+			});
+			return z.NEVER;
+		}
+		// SAN-183: the cutoff is a Buenos Aires wall clock, so its day is the first 10 characters.
+		if (value.paymentCutoffLocal.slice(0, 10) > value.drawDate) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['paymentCutoffLocal'],
+				message: CUTOFF_AFTER_DRAW
 			});
 			return z.NEVER;
 		}

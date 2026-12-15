@@ -62,6 +62,24 @@ describe('new draw', () => {
 			expect.anything()
 		);
 	});
+	it('refuses a cutoff after the draw day and accepts one at its last minute (SAN-183)', async () => {
+		const perms = ['campaign.view', 'draw.create'];
+		expect(await run(perms, { ...valid, paymentCutoffLocal: '2026-12-11T00:00' })).toMatchObject({
+			status: 400,
+			data: {
+				errors: {
+					paymentCutoffLocal: ['El corte de pago no puede ser posterior a la fecha del sorteo.']
+				}
+			}
+		});
+		expect(createDraw).not.toHaveBeenCalled();
+		await run(perms, { ...valid, paymentCutoffLocal: '2026-12-10T23:59' });
+		expect(createDraw).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ paymentCutoffAt: '2026-12-10T23:59:00-03:00' }),
+			expect.anything()
+		);
+	});
 	it('maps service errors and redirects after the try', async () => {
 		vi.mocked(createDraw).mockRejectedValueOnce(
 			new DrawServiceError('conflict', 'Already exists.')

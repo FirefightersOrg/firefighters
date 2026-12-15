@@ -9,7 +9,15 @@ import {
 } from './draw-rosters';
 
 export { DrawRosterServiceError as DrawServiceError };
-export const mapDrawRpcError = mapDrawRosterRpcError;
+/** SAN-183: the database repeats the form's cutoff rule; its message reaches the person in Spanish. */
+export function mapDrawRpcError(error: { code?: string; message?: string }) {
+	if (error.code === '22023' && error.message === 'payment cutoff is after the draw date')
+		return new DrawRosterServiceError(
+			'validation',
+			'El corte de pago no puede ser posterior a la fecha del sorteo.'
+		);
+	return mapDrawRosterRpcError(error);
+}
 export type DrawRequestContext = DrawRosterRequestContext;
 const text = (max: number) =>
 	z
