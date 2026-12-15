@@ -3,7 +3,8 @@ import {
 	attachCollectorPayment,
 	mapCollectorPaymentError,
 	rejectCollectorPayment,
-	submitCollectorPayment
+	submitCollectorPayment,
+	submitTransferClaim
 } from './collector-payments';
 import { SettlementServiceError } from './settlements';
 
@@ -23,7 +24,74 @@ const submit = {
 	paymentDate: '2026-11-20',
 	note: ' En mano '
 };
+const INSTALLMENT_2 = '55555555-5555-4555-8555-555555555555';
+const transfer = {
+	saleId: SALE,
+	installmentId: INSTALLMENT,
+	amount: '80.00',
+	operationNumber: 'OP-1',
+	paidDate: '2026-11-20'
+};
 const ctx = (permissions: string[] | null) => ({ requestId: 'req', permissions });
+
+describe('transfer notice of several installments (SAN-222)', () => {
+	const perms = ['payment.create_own', 'movement.claim_own'];
+	it('sends one application per installment', async () => {
+		const { rpc, supabase } = client({ data: { claim_id: 'c', status: 'open', replay: false } });
+		await submitTransferClaim(
+			supabase,
+			{
+				...transfer,
+				applications: [
+					{ installmentId: INSTALLMENT, amount: '50.00' },
+					{ installmentId: INSTALLMENT_2, amount: '30.00' }
+				]
+			},
+			ctx(perms)
+		);
+		expect(rpc.mock.calls[0]).toMatchObject([
+			'portal_transfer_claim_submit',
+			{
+				p_amount: 80,
+				p_applications: [
+					{ installment_id: INSTALLMENT, amount_applied: 50 },
+					{ installment_id: INSTALLMENT_2, amount_applied: 30 }
+				]
+			}
+		]);
+	});
+	it('keeps a single application without a split', async () => {
+		const { rpc, supabase } = client({ data: {} });
+		await submitTransferClaim(supabase, transfer, ctx(perms));
+		expect(rpc.mock.calls[0]).toMatchObject([
+			'portal_transfer_claim_submit',
+			{ p_applications: [{ installment_id: INSTALLMENT, amount_applied: 80 }] }
+		]);
+	});
+	it('refuses a split that does not add up, repeats an installment or has a zero part', async () => {
+		const { rpc, supabase } = client({});
+		const bads = [
+			[
+				{ installmentId: INSTALLMENT, amount: '50.00' },
+				{ installmentId: INSTALLMENT_2, amount: '20.00' }
+			],
+			[
+				{ installmentId: INSTALLMENT, amount: '40.00' },
+				{ installmentId: INSTALLMENT, amount: '40.00' }
+			],
+			[
+				{ installmentId: INSTALLMENT, amount: '80.00' },
+				{ installmentId: INSTALLMENT_2, amount: '0' }
+			],
+			[{ installmentId: INSTALLMENT_2, amount: '80.00' }]
+		];
+		for (const applications of bads)
+			await expect(
+				submitTransferClaim(supabase, { ...transfer, applications }, ctx(perms))
+			).rejects.toMatchObject({ kind: 'validation' });
+		expect(rpc).not.toHaveBeenCalled();
+	});
+});
 
 describe('collector payments service', () => {
 	it('submits one application with the amount, never a collector', async () => {
