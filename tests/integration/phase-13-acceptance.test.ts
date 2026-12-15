@@ -623,7 +623,7 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 		it('exports payments with the exact cents, the Spanish-neutral date and the screen filters', async () => {
 			const all = await csvOf(users.treasurer, 'payments-by-date');
 			expect(all.rows.map((r) => r.join('|')).sort()).toEqual(
-				[`${CASH_DATE}|Cash|1|100.00`, `${today}|Transfer|1|100.00`].sort()
+				[`${CASH_DATE}|Efectivo|1|100.00`, `${today}|Transferencia|1|100.00`].sort()
 			);
 			const filtered = await csvOf(users.treasurer, 'payments-by-date', { search: '?method=cash' });
 			expect(filtered.rows).toEqual([[CASH_DATE, 'Efectivo', '1', '100.00']]);
