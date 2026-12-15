@@ -319,7 +319,7 @@ select throws_ok($$select pg_temp.new_draw('monthly','Bad',null,'{}','038-no-ins
 select throws_ok($$select pg_temp.new_draw('monthly','Bad',3,'{}','038-high-installment')$$,'23514',null,'create respects campaign installment count');
 select throws_ok($$select pg_temp.new_draw('final','Bad',null,'[]','038-bad-rule')$$,'22023',null,'create requires object rule');
 select throws_ok($$select public.draw_create(pg_temp.id('c'),'final','Bad',null,now(),null,'{}','038-bad-date')$$,'22023',null,'create requires date');
-select throws_ok($$select public.draw_create(gen_random_uuid(),'final','Missing',date '2026-01-01',now(),null,'{}','038-no-campaign')$$,'P0002',null,'create campaign not found');
+select throws_ok($$select public.draw_create(gen_random_uuid(),'final','Missing',date '2026-01-01',timestamptz '2025-12-31 23:59-03',null,'{}','038-no-campaign')$$,'P0002',null,'create campaign not found');
 select throws_ok($$select pg_temp.edit_draw(pg_temp.id('created'),'Bad',null,'{}','038-bad-update')$$,'22023',null,'update validates monthly installment');
 select throws_ok($$select pg_temp.edit_draw(pg_temp.id('created'),'Bad',3,'{}','038-high-update')$$,'23514',null,'update respects campaign installment count');
 select throws_ok($$select pg_temp.edit_draw(gen_random_uuid(),'Missing',1,'{}','038-no-draw')$$,'P0002',null,'update not found');
@@ -344,7 +344,7 @@ values(pg_temp.id('closing-campaign'),'Closing roster campaign',100,2,50,'base_n
 update public.campaigns set status='active' where id=pg_temp.id('closing-campaign');
 update public.campaigns set status='closing' where id=pg_temp.id('closing-campaign');
 set local role authenticated;
-select throws_ok($$select public.draw_create(pg_temp.id('closing-campaign'),'final','Closed',date '2026-01-01',now(),null,'{}','038-create-closing')$$,'55000',null,'create refused for closing campaign');
+select throws_ok($$select public.draw_create(pg_temp.id('closing-campaign'),'final','Closed',date '2026-01-01',timestamptz '2025-12-31 23:59-03',null,'{}','038-create-closing')$$,'55000',null,'create refused for closing campaign');
 reset role;
 select is((select count(*)::int from public.draws where campaign_id=pg_temp.id('closing-campaign')),0,'closing campaign refusal creates no draw');
 select is((select count(*)::int from public.audit_log where request_id='038-create-closing'),0,'closing campaign refusal creates no audit');

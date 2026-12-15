@@ -253,11 +253,11 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		// The dismissal is audited with the reason, and the audit holds no payer data.
 		const audit = await serviceClient()
 			.from('audit_log')
-			.select('new_value, old_value')
+			.select('new_value, old_value, reason')
 			.eq('action', 'ingestion.dismiss')
 			.eq('new_value->>source_ref', ref);
 		expect(audit.data).toHaveLength(1);
-		expect(audit.data?.[0].new_value.reason).toBe('El banco confirmó que fue un error');
+		expect(audit.data?.[0].reason).toBe('El banco confirmó que fue un error');
 		expect(JSON.stringify(audit.data)).not.toContain('20123456786');
 
 		// The source resends the event, even corrected: it is a replay and creates no movement.
