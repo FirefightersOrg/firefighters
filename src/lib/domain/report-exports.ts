@@ -87,181 +87,181 @@ const label = <K extends string>(labels: Record<K, string>, value: string | null
 	value === null ? '' : (labels[value as K] ?? value);
 
 const bondsByStatus: ReportExportDefinition<BondsByStatusRow> = {
-	title: 'Bonds by status',
+	title: 'Bonos por estado',
 	permission: 'report.view_operational',
 	columns: [
 		{
-			header: 'Commercial status',
+			header: 'Estado comercial',
 			value: (r) => label<BondCommercialStatus>(BOND_COMMERCIAL_STATUS_LABELS, r.commercialStatus)
 		},
 		{
-			header: 'Financial status',
+			header: 'Estado financiero',
 			value: (r) => label<BondFinancialStatus>(BOND_FINANCIAL_STATUS_LABELS, r.financialStatus)
 		},
-		{ header: 'Bonds', numeric: true, value: (r) => r.bondCount },
-		{ header: 'Total value', numeric: true, value: (r) => r.totalValue }
+		{ header: 'Bonos', numeric: true, value: (r) => r.bondCount },
+		{ header: 'Valor total', numeric: true, value: (r) => r.totalValue }
 	]
 };
 
 const bondsByCollector: ReportExportDefinition<BondsByCollectorRow> = {
-	title: 'Bonds by collector',
+	title: 'Bonos por cobrador',
 	permission: 'report.view_operational',
 	columns: [
-		{ header: 'Collector', text: true, value: (r) => r.collectorName ?? 'Unassigned' },
-		{ header: 'Bonds', numeric: true, value: (r) => r.bondCount },
-		{ header: 'Delivered', numeric: true, value: (r) => r.deliveredCount },
-		{ header: 'Sold', numeric: true, value: (r) => r.soldCount },
-		{ header: 'Returned', numeric: true, value: (r) => r.returnedCount },
-		{ header: 'Total value', numeric: true, value: (r) => r.totalValue },
-		{ header: 'Sold value', numeric: true, value: (r) => r.soldValue }
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName ?? 'Sin asignar' },
+		{ header: 'Bonos', numeric: true, value: (r) => r.bondCount },
+		{ header: 'Entregados', numeric: true, value: (r) => r.deliveredCount },
+		{ header: 'Vendidos', numeric: true, value: (r) => r.soldCount },
+		{ header: 'Devueltos', numeric: true, value: (r) => r.returnedCount },
+		{ header: 'Valor total', numeric: true, value: (r) => r.totalValue },
+		{ header: 'Valor vendido', numeric: true, value: (r) => r.soldValue }
 	]
 };
 
 const installments: ReportExportDefinition<InstallmentBucketRow> = {
-	title: 'Installments',
+	title: 'Cuotas',
 	permission: 'report.view_operational',
 	columns: [
-		{ header: 'Collector', text: true, value: (r) => r.collectorName },
-		{ header: 'Bucket', value: (r) => INSTALLMENT_BUCKET_LABELS[r.bucket] ?? r.bucket },
-		{ header: 'Installments', numeric: true, value: (r) => r.installmentCount },
-		{ header: 'Amount', numeric: true, value: (r) => r.amount }
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName },
+		{ header: 'Tramo', value: (r) => INSTALLMENT_BUCKET_LABELS[r.bucket] ?? r.bucket },
+		{ header: 'Cuotas', numeric: true, value: (r) => r.installmentCount },
+		{ header: 'Importe', numeric: true, value: (r) => r.amount }
 	]
 };
 
 /** SAN-149: the overdue warning list of SAN-142, same columns as the screen. Informative only. */
 const overdueSales: ReportExportDefinition<OverdueSaleRow> = {
-	title: 'Sales with overdue installments',
+	title: 'Ventas con mora',
 	permission: 'report.view_operational',
 	columns: [
-		{ header: 'Bond', text: true, value: (r) => r.bondLabel },
-		{ header: 'Collector', text: true, value: (r) => r.collectorName },
-		{ header: 'Overdue installments', numeric: true, value: (r) => r.overdueCount },
-		{ header: 'Overdue amount', numeric: true, value: (r) => r.overdueAmount },
-		{ header: 'Overdue since', value: (r) => r.oldestDueDate }
+		{ header: 'Bono', text: true, value: (r) => r.bondLabel },
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName },
+		{ header: 'Cuotas vencidas', numeric: true, value: (r) => r.overdueCount },
+		{ header: 'Importe vencido', numeric: true, value: (r) => r.overdueAmount },
+		{ header: 'Mora desde', value: (r) => r.oldestDueDate }
 	]
 };
 
 const collectorMonthly: ReportExportDefinition<CollectorMonthlyRow> = {
-	title: 'Collector monthly summary',
+	title: 'Resumen mensual por cobrador',
 	permission: 'report.view_operational',
 	columns: [
-		{ header: 'Collector', text: true, value: (r) => r.collectorName },
-		{ header: 'Assigned bonds', numeric: true, value: (r) => r.assignedBonds },
-		{ header: 'Sold bonds', numeric: true, value: (r) => r.soldBonds },
-		{ header: 'Sold value', numeric: true, value: (r) => r.soldValue },
-		{ header: 'Pending installments', numeric: true, value: (r) => r.pendingInstallments },
-		{ header: 'Pending amount', numeric: true, value: (r) => r.pendingAmount },
-		{ header: 'Overdue installments', numeric: true, value: (r) => r.overdueInstallments },
-		{ header: 'Overdue amount', numeric: true, value: (r) => r.overdueAmount },
-		{ header: 'Payments', numeric: true, value: (r) => r.paymentsCount },
-		{ header: 'Payments total', numeric: true, value: (r) => r.paymentsTotal },
-		{ header: 'Cash', numeric: true, value: (r) => r.paymentsCash },
-		{ header: 'Transfer', numeric: true, value: (r) => r.paymentsTransfer }
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName },
+		{ header: 'Bonos asignados', numeric: true, value: (r) => r.assignedBonds },
+		{ header: 'Bonos vendidos', numeric: true, value: (r) => r.soldBonds },
+		{ header: 'Valor vendido', numeric: true, value: (r) => r.soldValue },
+		{ header: 'Cuotas pendientes', numeric: true, value: (r) => r.pendingInstallments },
+		{ header: 'Importe pendiente', numeric: true, value: (r) => r.pendingAmount },
+		{ header: 'Cuotas vencidas', numeric: true, value: (r) => r.overdueInstallments },
+		{ header: 'Importe vencido', numeric: true, value: (r) => r.overdueAmount },
+		{ header: 'Pagos', numeric: true, value: (r) => r.paymentsCount },
+		{ header: 'Total de pagos', numeric: true, value: (r) => r.paymentsTotal },
+		{ header: 'Efectivo', numeric: true, value: (r) => r.paymentsCash },
+		{ header: 'Transferencia', numeric: true, value: (r) => r.paymentsTransfer }
 	]
 };
 
 const paymentsByDate: ReportExportDefinition<PaymentsByDateRow> = {
-	title: 'Payments by date',
+	title: 'Pagos por fecha',
 	permission: 'report.view_financial',
 	columns: [
-		{ header: 'Payment date', value: (r) => r.paymentDate },
+		{ header: 'Fecha de pago', value: (r) => r.paymentDate },
 		{
-			header: 'Method',
+			header: 'Medio de pago',
 			value: (r) => label<PaymentMethod>(PAYMENT_METHOD_LABELS, r.paymentMethod)
 		},
-		{ header: 'Payments', numeric: true, value: (r) => r.paymentCount },
+		{ header: 'Pagos', numeric: true, value: (r) => r.paymentCount },
 		{ header: 'Total', numeric: true, value: (r) => r.total }
 	]
 };
 
 const settlementsByCollector: ReportExportDefinition<SettlementsByCollectorRow> = {
-	title: 'Settlements by collector',
+	title: 'Rendiciones por cobrador',
 	permission: 'report.view_financial',
 	columns: [
-		{ header: 'Collector', text: true, value: (r) => r.collectorName },
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName },
 		{
-			header: 'Status',
+			header: 'Estado',
 			value: (r) => label<SettlementStatus>(SETTLEMENT_STATUS_LABELS, r.status)
 		},
-		{ header: 'Settlements', numeric: true, value: (r) => r.settlementCount },
-		{ header: 'Cash', numeric: true, value: (r) => r.totalCash },
-		{ header: 'Transfer', numeric: true, value: (r) => r.totalTransfer },
+		{ header: 'Rendiciones', numeric: true, value: (r) => r.settlementCount },
+		{ header: 'Efectivo', numeric: true, value: (r) => r.totalCash },
+		{ header: 'Transferencia', numeric: true, value: (r) => r.totalTransfer },
 		{ header: 'Total', numeric: true, value: (r) => r.totalAmount },
-		{ header: 'Commission', numeric: true, value: (r) => r.commissionAmount },
-		{ header: 'Commission paid', numeric: true, value: (r) => r.commissionPaidAmount },
-		{ header: 'Net to firefighters', numeric: true, value: (r) => r.netToFirefighters }
+		{ header: 'Comisión', numeric: true, value: (r) => r.commissionAmount },
+		{ header: 'Comisión pagada', numeric: true, value: (r) => r.commissionPaidAmount },
+		{ header: 'Neto para Bomberos', numeric: true, value: (r) => r.netToFirefighters }
 	]
 };
 
 const collectorAccounts: ReportExportDefinition<CollectorAccountRow> = {
-	title: 'Collector current accounts',
+	title: 'Cuentas de cobradores',
 	permission: 'report.view_financial',
 	columns: [
-		{ header: 'Collector', text: true, value: (r) => r.collectorName },
-		{ header: 'Entries', numeric: true, value: (r) => r.entryCount },
-		{ header: 'Credits', numeric: true, value: (r) => r.creditTotal },
-		{ header: 'Debits', numeric: true, value: (r) => r.debitTotal },
-		{ header: 'Balance', numeric: true, value: (r) => r.balance },
-		{ header: 'Last entry', value: (r) => r.lastEntryOn }
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName },
+		{ header: 'Asientos', numeric: true, value: (r) => r.entryCount },
+		{ header: 'Créditos', numeric: true, value: (r) => r.creditTotal },
+		{ header: 'Débitos', numeric: true, value: (r) => r.debitTotal },
+		{ header: 'Saldo', numeric: true, value: (r) => r.balance },
+		{ header: 'Último movimiento', value: (r) => r.lastEntryOn }
 	]
 };
 
 const collectorLedger: ReportExportDefinition<CollectorLedgerRow> = {
-	title: 'Collector current account detail',
+	title: 'Detalle de la cuenta',
 	permission: 'report.view_financial',
 	columns: [
-		{ header: 'Date', value: (r) => r.occurredOn },
-		{ header: 'Time', value: (r) => r.occurredTime },
+		{ header: 'Fecha', value: (r) => r.occurredOn },
+		{ header: 'Hora', value: (r) => r.occurredTime },
 		{
-			header: 'Type',
+			header: 'Tipo',
 			value: (r) => label<LedgerEntryType>(LEDGER_ENTRY_TYPE_LABELS, r.entryType)
 		},
 		{
-			header: 'Direction',
+			header: 'Sentido',
 			value: (r) => label<LedgerDirection>(LEDGER_DIRECTION_LABELS, r.direction)
 		},
-		{ header: 'Amount', numeric: true, value: (r) => r.amount },
-		{ header: 'Status', value: (r) => label<LedgerStatus>(LEDGER_STATUS_LABELS, r.status) },
-		{ header: 'Settlement', numeric: true, value: (r) => r.settlementNumber },
-		{ header: 'Reason', text: true, value: (r) => r.reason },
-		{ header: 'Running balance', numeric: true, value: (r) => r.runningBalance },
-		{ header: 'Affects balance', value: (r) => (r.affectsBalance ? 'Sí' : 'No') }
+		{ header: 'Importe', numeric: true, value: (r) => r.amount },
+		{ header: 'Estado', value: (r) => label<LedgerStatus>(LEDGER_STATUS_LABELS, r.status) },
+		{ header: 'Rendición', numeric: true, value: (r) => r.settlementNumber },
+		{ header: 'Motivo', text: true, value: (r) => r.reason },
+		{ header: 'Saldo acumulado', numeric: true, value: (r) => r.runningBalance },
+		{ header: 'Afecta el saldo', value: (r) => (r.affectsBalance ? 'Sí' : 'No') }
 	]
 };
 
 const drawRoster: ReportExportDefinition<DrawRosterEntryRow> = {
-	title: 'Draw roster',
+	title: 'Padrón del sorteo',
 	permission: 'report.view_financial',
 	columns: [
-		{ header: 'Number', numeric: true, value: (r) => r.numberValue },
-		{ header: 'Eligible', value: (r) => (r.eligible ? 'Yes' : 'No') },
-		{ header: 'Ineligibility reason', text: true, value: (r) => r.ineligibilityReason },
-		{ header: 'Buyer', text: true, value: (r) => r.buyerName },
-		{ header: 'Collector', text: true, value: (r) => r.collectorName }
+		{ header: 'Número', numeric: true, value: (r) => r.numberValue },
+		{ header: 'Elegible', value: (r) => (r.eligible ? 'Sí' : 'No') },
+		{ header: 'Motivo de no elegibilidad', text: true, value: (r) => r.ineligibilityReason },
+		{ header: 'Comprador', text: true, value: (r) => r.buyerName },
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName }
 	]
 };
 
 const prizes: ReportExportDefinition<PrizeReportRow> = {
-	title: 'Winners and prizes',
+	title: 'Ganadores y premios',
 	permission: 'report.view_financial',
 	columns: [
-		{ header: 'Draw', text: true, value: (r) => r.drawName },
-		{ header: 'Draw date', value: (r) => r.drawDate },
-		{ header: 'Position', numeric: true, value: (r) => r.position },
-		{ header: 'Prize', text: true, value: (r) => r.prizeName },
+		{ header: 'Sorteo', text: true, value: (r) => r.drawName },
+		{ header: 'Fecha del sorteo', value: (r) => r.drawDate },
+		{ header: 'Posición', numeric: true, value: (r) => r.position },
+		{ header: 'Premio', text: true, value: (r) => r.prizeName },
 		{
-			header: 'Prize status',
+			header: 'Estado del premio',
 			value: (r) => label<PrizeStatus>(PRIZE_STATUS_LABELS, r.prizeStatus)
 		},
-		{ header: 'Winning number', numeric: true, value: (r) => r.winningNumber },
+		{ header: 'Número ganador', numeric: true, value: (r) => r.winningNumber },
 		{
-			header: 'Result',
+			header: 'Resultado',
 			value: (r) => label<WinningNumberStatus>(WINNING_NUMBER_STATUS_LABELS, r.resultStatus)
 		},
-		{ header: 'Buyer', text: true, value: (r) => r.buyerName },
-		{ header: 'Collector', text: true, value: (r) => r.collectorName },
-		{ header: 'Awarded', value: (r) => r.awardedOn },
-		{ header: 'Delivered', value: (r) => r.deliveredOn }
+		{ header: 'Comprador', text: true, value: (r) => r.buyerName },
+		{ header: 'Cobrador', text: true, value: (r) => r.collectorName },
+		{ header: 'Adjudicado', value: (r) => r.awardedOn },
+		{ header: 'Entregado', value: (r) => r.deliveredOn }
 	]
 };
 

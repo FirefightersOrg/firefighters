@@ -5,6 +5,7 @@ import { actions as newActions } from '../../src/routes/campaigns/[id]/collector
 import { load as listLoad } from '../../src/routes/campaigns/[id]/collectors/+page.server';
 import { actions as recordActions } from '../../src/routes/campaigns/[id]/collectors/[collectorId]/+page.server';
 import { loadPermissions } from './permissions';
+import { retryingFetch } from './retry-fetch';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import type { UserProfile } from '../../src/app';
 
@@ -38,7 +39,10 @@ async function signIn(email: string, password: string): Promise<Caller> {
 	if (error || !data.session) throw new Error(`Could not sign in ${email}: ${error?.message}`);
 	const client = createClient(supabaseUrl, anonKey, {
 		...options,
-		global: { headers: { Authorization: `Bearer ${data.session.access_token}` } }
+		global: {
+			fetch: retryingFetch,
+			headers: { Authorization: `Bearer ${data.session.access_token}` }
+		}
 	});
 	const { data: profile, error: profileError } = await service
 		.from('profiles')
@@ -158,14 +162,19 @@ describe('collectors (local Supabase)', () => {
 	it('admin creates collectors with and without a linked user, searches, updates, and deactivates', async () => {
 		firstCollectorId = await create(admin, `Collector ${RUN_ID}`);
 		linkedCollectorId = await create(admin, `Linked ${RUN_ID}`, linkedProfileId);
-		const list = (await listLoad(
-			event(admin, `/campaigns/${campaignId}/collectors?q=${encodeURIComponent(RUN_ID)}`, {
-				id: campaignId
-			})
-		)) as { collectors: { id: string }[] };
-		expect(list.collectors.map((collector) => collector.id)).toEqual(
-			expect.arrayContaining([firstCollectorId, linkedCollectorId])
-		);
+		const search = async (q: string) =>
+			(
+				(await listLoad(
+					event(admin, `/campaigns/${campaignId}/collectors?q=${encodeURIComponent(q)}`, {
+						id: campaignId
+					})
+				)) as { collectors: { id: string }[] }
+			).collectors.map((collector) => collector.id);
+		// Search words are AND-ed and must each match a column; every query carries RUN_ID and a
+		// word with a non-hex letter, so other files' data (or other runs) can never match.
+		expect((await search(RUN_ID)).sort()).toEqual([firstCollectorId, linkedCollectorId].sort());
+		expect(await search(`Collector ${RUN_ID}`)).toEqual([firstCollectorId]);
+		expect(await search(`Linked ${RUN_ID}`)).toEqual([linkedCollectorId]);
 		const { data: first, error } = await service
 			.from('collectors')
 			.select('updated_at')
@@ -191,6 +200,9 @@ describe('collectors (local Supabase)', () => {
 			.eq('id', firstCollectorId)
 			.single();
 		expect(updated).toMatchObject({ display_name: `Updated ${RUN_ID}`, status: 'inactive' });
+		// The edit is visible to the search: the new name finds exactly the record, the old one none.
+		expect(await search(`Updated ${RUN_ID}`)).toEqual([firstCollectorId]);
+		expect(await search(`Collector ${RUN_ID}`)).toEqual([]);
 	});
 
 	it('enforces seeded-role access and writes collector.create / collector.update audits', async () => {

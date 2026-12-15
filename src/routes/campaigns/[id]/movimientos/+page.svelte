@@ -5,12 +5,15 @@
 		Badge,
 		Button,
 		EmptyState,
+		Disclosure,
+		Field,
 		Money,
 		PageHeader,
 		Pagination,
 		Row,
 		RowList,
-		StatusBadge
+		StatusBadge,
+		Textarea
 	} from '$lib/components/ui';
 	import { formatDate, formatDateTime } from '$lib/format';
 	import {
@@ -27,7 +30,7 @@
 	import { INBOX_PAGE_SIZE } from '$lib/movements-page';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	const base = $derived(resolve('/campaigns/[id]/movimientos', { id: data.campaign.id }));
 	const filterHref = (filter: InboxFilter) =>
@@ -126,20 +129,31 @@
 	</div>
 {/if}
 
+{#if form?.message}
+	<div class="mb-5 max-w-[72ch]">
+		<Alert tone={form.success ? 'success' : 'danger'}>{form.message}</Alert>
+	</div>
+{/if}
+
 {#if data.failedEvents.length}
 	<section class="mb-6" aria-labelledby="failed-events-title" data-failed-events>
 		<h2 id="failed-events-title" class="m-0 mb-1 text-heading-3">
 			Ingresos automáticos que fallaron
 		</h2>
 		<p class="m-0 mb-3 max-w-[72ch] text-body-sm text-muted">
-			Si la fuente vuelve a enviar el ingreso corregido, se procesa solo. Si hace falta, se puede
-			cargar a mano con
+			Si la fuente vuelve a enviar el ingreso corregido, se procesa solo. Si no se va a arreglar, se
+			puede descartar con un motivo. Si hace falta, se puede cargar a mano con
 			{#if data.canCreate}<a
 					class="underline"
 					href={resolve('/campaigns/[id]/movimientos/nuevo', { id: data.campaign.id })}
 					>«Cargar transferencia»</a
 				>{:else}«Cargar transferencia»{/if}.
 		</p>
+		{#if data.failedTotal > data.failedEvents.length}
+			<p class="m-0 mb-3 text-body-sm" data-failed-cap>
+				Se muestran {data.failedEvents.length} de {data.failedTotal} ingresos que fallaron.
+			</p>
+		{/if}
 		<RowList label="Ingresos automáticos que fallaron">
 			{#each data.failedEvents as event (event.eventId)}
 				<Row
@@ -156,6 +170,22 @@
 								? ` Operación ${event.operationNumber}.`
 								: ''}</span
 						>
+						<div class="mt-1 w-full basis-full">
+							<Disclosure summary="Descartar" defaultOpen={form?.eventId === event.eventId}>
+								<form method="POST" action="?/dismiss" class="flex flex-col gap-3 pt-2">
+									<input type="hidden" name="eventId" value={event.eventId} />
+									<input type="hidden" name="requestId" value={event.dismissRequestId} />
+									<Field
+										label="Motivo"
+										required
+										hint="Queda en el registro de auditoría. Si la fuente reenvía este ingreso, no se procesa."
+									>
+										<Textarea name="reason" rows={2} required maxlength={500} />
+									</Field>
+									<div><Button type="submit">Descartar ingreso</Button></div>
+								</form>
+							</Disclosure>
+						</div>
 					{/snippet}
 				</Row>
 			{/each}

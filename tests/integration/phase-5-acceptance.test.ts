@@ -129,7 +129,7 @@ const collectorFields = (name: string, profileId = ''): Fields => ({
 });
 const individualFields = (overrides: Fields = {}): Fields => ({
 	type: 'individual',
-	firstName: `Ada ${RUN_ID}`,
+	firstName: `Nora ${RUN_ID}`,
 	lastName: `Individual ${RUN_ID}`,
 	businessName: '',
 	documentNumber: `DNI-${RUN_ID}`,
@@ -276,7 +276,7 @@ describe('Phase 5: collectors and buyers', () => {
 			.in('id', [buyerId, businessBuyerId]);
 		expect(persisted?.find((b) => b.id === buyerId)).toMatchObject({
 			type: 'individual',
-			first_name: `Ada ${RUN_ID}`,
+			first_name: `Nora ${RUN_ID}`,
 			last_name: `Individual ${RUN_ID}`,
 			business_name: null,
 			document_number: `DNI-${RUN_ID}`.replace(/[^0-9A-Z]/gi, '').toUpperCase(),
@@ -313,8 +313,11 @@ describe('Phase 5: collectors and buyers', () => {
 			)
 		)) as { buyers: { id: string }[] };
 		expect(businesses.buyers.map((buyer) => buyer.id)).toContain(businessBuyerId);
+		// Each word of a search must match some column, and RUN_ID ends in 8 hex characters. A name
+		// word made only of hex letters (e.g. "Ada") can therefore also match the other buyer's
+		// business name when the random part happens to contain it. Use words with a non-hex letter.
 		for (const [query, expected] of [
-			[`Ada ${RUN_ID}`, buyerId],
+			[`Nora ${RUN_ID}`, buyerId],
 			[`Individual ${RUN_ID}`, buyerId],
 			[`Business ${RUN_ID}`, businessBuyerId]
 		] as const) {

@@ -55,15 +55,15 @@ describe('parseReportFilters', () => {
 	});
 
 	it.each([
-		['collector=nope', 'collector'],
-		['kind=triple', 'bond type'],
-		['status=gone', 'commercial'],
-		['financial=gone', 'financial'],
-		['month=2026-13', 'month'],
-		['month=2026-1', 'month'],
-		['from=2026-02-30', 'date range'],
-		['to=yesterday', 'date range'],
-		['from=2026-12-01&to=2026-11-01', 'from is after to']
+		['collector=nope', 'cobrador'],
+		['kind=triple', 'tipo de bono'],
+		['status=gone', 'estado comercial'],
+		['financial=gone', 'estado financiero'],
+		['month=2026-13', 'mes'],
+		['month=2026-1', 'mes'],
+		['from=2026-02-30', 'rango de fechas'],
+		['to=yesterday', 'rango de fechas'],
+		['from=2026-12-01&to=2026-11-01', 'posterior a la fecha hasta']
 	])('rejects %s', (qs, text) => {
 		const result = parse(qs);
 		expect(result.ok).toBe(false);

@@ -93,8 +93,15 @@ export const actions: Actions = {
 			paymentDate: field(f, 'paymentDate'),
 			note: field(f, 'note'),
 			operationNumber: field(f, 'operationNumber'),
-			paidTime: field(f, 'paidTime')
+			paidTime: field(f, 'paidTime'),
+			applications: ''
 		};
+		// SAN-222: a transfer that covers several installments sends one id and one amount per installment.
+		const appIds = f.getAll('appInstallmentId').map((v) => String(v).trim());
+		const appAmounts = f.getAll('appAmount').map((v) => String(v).trim());
+		values.applications = JSON.stringify(
+			appIds.map((id, i) => ({ id, amount: appAmounts[i] ?? '' }))
+		);
 		const requestKey = /^[0-9a-f-]{36}$/i.test(field(f, 'requestKey'))
 			? field(f, 'requestKey')
 			: null;
@@ -128,6 +135,24 @@ export const actions: Actions = {
 				errors.paidTime = ['Escribir la hora del comprobante, o el número de operación.'];
 		} else if ([...values.note].length > COLLECTOR_NOTE_MAX)
 			errors.note = [`La nota admite hasta ${COLLECTOR_NOTE_MAX} caracteres.`];
+		let applications: { installmentId: string; amount: string }[] | undefined;
+		if (transfer && appIds.length > 0) {
+			const parsed = appIds.map((id, i) => ({ id, cents: parseMoneyInput(appAmounts[i] ?? '') }));
+			if (
+				appIds.length !== appAmounts.length ||
+				new Set(parsed.map((x) => x.id)).size !== parsed.length ||
+				!parsed.some((x) => x.id === values.installmentId) ||
+				parsed.some((x) => x.cents === null || x.cents <= 0)
+			)
+				errors.amount = ['Revisar el reparto entre las cuotas.'];
+			else if (cents !== null && parsed.reduce((n, x) => n + (x.cents ?? 0), 0) !== cents)
+				errors.amount = ['Las cuotas deben sumar el importe de la transferencia.'];
+			else
+				applications = parsed.map((x) => ({
+					installmentId: x.id,
+					amount: centsToDecimalString(x.cents!)
+				}));
+		}
 		if (Object.keys(errors).length) return failure(400, 'Revisar los campos marcados.', errors);
 
 		const ctx = {
@@ -142,6 +167,7 @@ export const actions: Actions = {
 						saleId,
 						installmentId: values.installmentId,
 						amount: centsToDecimalString(cents!),
+						applications,
 						operationNumber: values.operationNumber || undefined,
 						paidDate: values.paymentDate,
 						paidTime: values.paidTime || undefined

@@ -31,7 +31,7 @@ empty campaign prove scoping.
   repeated in this file.
 - **Excel itself is never opened:** CSV is parsed and xlsx is read with exceljs; how a real Excel or
   LibreOffice renders them (locale, column widths, number formats) is not tested.
-- **Exports use English headers and labels** (`Commercial status`, `Cash`); the screens are Spanish.
+- **Export headers are Spanish** (`Estado comercial`, `Efectivo`, SAN-230), the same as the screens and the movement reports; file names keep their English keys.
 - **Large data:** the fixture has a handful of rows. Paging (`REPORT_PAGE_SIZE` 1000, roster page limit 500) and performance are not exercised end to end.
 - **Corrected or annulled settlements and payments** are not in the fixture, so their effect on every
   report and on the dashboard is not verified here.
