@@ -73,7 +73,7 @@ describe('CSV rendering', () => {
 				collectorName: null
 			}
 		]);
-		expect(csv.startsWith('﻿Number,Eligible,')).toBe(true);
+		expect(csv.startsWith('﻿Número,Elegible,')).toBe(true);
 		expect(csv).toContain('7,No,"\'=HYPERLINK(""x"")","\'+Eva, ""Paz""",\r\n');
 	});
 
@@ -111,29 +111,29 @@ describe('Excel cell values', () => {
 	};
 
 	it('writes amounts and counts as numbers', () => {
-		expect(excelCellValue(byHeader('Amount'), row)).toBe(5.5);
-		expect(excelCellValue(byHeader('Running balance'), row)).toBe(-4.25);
-		expect(excelCellValue(byHeader('Settlement'), row)).toBe(3);
-		expect(excelCellValue(byHeader('Settlement'), { ...row, settlementNumber: null })).toBeNull();
+		expect(excelCellValue(byHeader('Importe'), row)).toBe(5.5);
+		expect(excelCellValue(byHeader('Saldo acumulado'), row)).toBe(-4.25);
+		expect(excelCellValue(byHeader('Rendición'), row)).toBe(3);
+		expect(excelCellValue(byHeader('Rendición'), { ...row, settlementNumber: null })).toBeNull();
 	});
 
 	it('neutralizes formulas in text cells, in Excel too', () => {
-		expect(excelCellValue(byHeader('Reason'), row)).toBe("'=1+1");
+		expect(excelCellValue(byHeader('Motivo'), row)).toBe("'=1+1");
 		for (const value of ['+1', '-1', '@x', '\tx', '\rx']) {
-			expect(excelCellValue(byHeader('Reason'), { ...row, reason: value })).toBe(`'${value}`);
+			expect(excelCellValue(byHeader('Motivo'), { ...row, reason: value })).toBe(`'${value}`);
 		}
-		expect(excelCellValue(byHeader('Reason'), { ...row, reason: 'plain' })).toBe('plain');
-		expect(excelCellValue(byHeader('Reason'), { ...row, reason: null })).toBeNull();
+		expect(excelCellValue(byHeader('Motivo'), { ...row, reason: 'plain' })).toBe('plain');
+		expect(excelCellValue(byHeader('Motivo'), { ...row, reason: null })).toBeNull();
 	});
 
 	it('exports the overdue warning list with the screen columns (SAN-149)', () => {
 		const def = REPORT_EXPORTS['overdue-sales'];
 		expect(def.columns.map((c) => c.header)).toEqual([
-			'Bond',
-			'Collector',
-			'Overdue installments',
-			'Overdue amount',
-			'Overdue since'
+			'Bono',
+			'Cobrador',
+			'Cuotas vencidas',
+			'Importe vencido',
+			'Mora desde'
 		]);
 		const row = {
 			saleId: 's',

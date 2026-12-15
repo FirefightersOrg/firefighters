@@ -88,7 +88,7 @@ describe('GET /campaigns/[id]/reports/export/[report]', () => {
 		const bytes = new Uint8Array(await response.arrayBuffer());
 		expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
 		const text = new TextDecoder().decode(bytes);
-		expect(text).toContain('Collector,Entries,');
+		expect(text).toContain('Cobrador,Asientos,');
 		expect(text).toContain("'=cmd|calc,2,20.00,25.00,-5.00,2027-03-20");
 		expect(rpc.mock.calls[0]![1]).toMatchObject({ p_campaign_id: CAMPAIGN_ID });
 	});
@@ -114,12 +114,12 @@ describe('GET /campaigns/[id]/reports/export/[report]', () => {
 		const sheet = workbook.worksheets[0]!;
 		const header = (sheet.getRow(1).values as unknown[]).slice(1);
 		const row = (sheet.getRow(2).values as unknown[]).slice(1);
-		expect(header[0]).toBe('Date');
+		expect(header[0]).toBe('Fecha');
 		const at = (h: string) => row[header.indexOf(h)];
-		expect(at('Amount')).toBe(25);
-		expect(at('Running balance')).toBe(-5);
-		expect(at('Settlement')).toBe(2);
-		expect(at('Reason')).toBe("'@evil");
+		expect(at('Importe')).toBe(25);
+		expect(at('Saldo acumulado')).toBe(-5);
+		expect(at('Rendición')).toBe(2);
+		expect(at('Motivo')).toBe("'@evil");
 	});
 
 	it('forwards the filters of the screen', async () => {

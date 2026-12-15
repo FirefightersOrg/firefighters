@@ -626,14 +626,14 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 				[`${CASH_DATE}|Cash|1|100.00`, `${today}|Transfer|1|100.00`].sort()
 			);
 			const filtered = await csvOf(users.treasurer, 'payments-by-date', { search: '?method=cash' });
-			expect(filtered.rows).toEqual([[CASH_DATE, 'Cash', '1', '100.00']]);
+			expect(filtered.rows).toEqual([[CASH_DATE, 'Efectivo', '1', '100.00']]);
 			const xlsx = await xlsxOf(users.treasurer, 'payments-by-date', { search: '?method=cash' });
-			expect(xlsx.rows).toEqual([[CASH_DATE, 'Cash', 1, 100]]);
+			expect(xlsx.rows).toEqual([[CASH_DATE, 'Efectivo', 1, 100]]);
 		});
 
 		it('neutralizes formulas in free text in both formats', async () => {
 			const csv = await csvOf(users.admin, 'draw-roster', { search: `?draw=${drawId}` });
-			const buyerIndex = csv.header.indexOf('Buyer');
+			const buyerIndex = csv.header.indexOf('Comprador');
 			const buyers = csv.rows.map((r) => r[buyerIndex]);
 			expect(buyers).toContain(`'${BUYER_FORMULA} ${RUN_ID}`);
 			expect(buyers.filter((b) => b?.startsWith('='))).toEqual([]);
@@ -683,10 +683,10 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 					installmentsCsv.rows
 						.filter((r) =>
 							['Pagadas', 'Pagadas por adelantado'].includes(
-								r[installmentsCsv.header.indexOf('Bucket')] as string
+								r[installmentsCsv.header.indexOf('Tramo')] as string
 							)
 						)
-						.map((r) => r[installmentsCsv.header.indexOf('Amount')]!)
+						.map((r) => r[installmentsCsv.header.indexOf('Importe')]!)
 				)
 			};
 			for (const [name, value] of Object.entries(figures)) {
@@ -695,7 +695,7 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			// The monthly summary only covers the current month (SAN-184): same figure in screen and CSV.
 			const monthly = {
 				monthlyReport: cents(op.monthly.totals.paymentsTotal),
-				monthlyCsv: sumCents(col(monthlyCsv, 'Payments total'))
+				monthlyCsv: sumCents(col(monthlyCsv, 'Total de pagos'))
 			};
 			for (const [name, value] of Object.entries(monthly)) {
 				expect(money(value), name).toBe(MONTHLY_EXPECTED.total);
@@ -708,18 +708,18 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			const statusCsv = await csvOf(users.admin, 'bonds-by-status');
 			const collectorCsv = await csvOf(users.admin, 'bonds-by-collector');
 			const bonds = statusCsv.rows.reduce(
-				(n, r) => n + Number(r[statusCsv.header.indexOf('Bonds')]),
+				(n, r) => n + Number(r[statusCsv.header.indexOf('Bonos')]),
 				0
 			);
 			expect(bonds).toBe(EXPECTED.bonds);
 			expect(op.bondsByStatus.bondCount).toBe(EXPECTED.bonds);
 			expect(dash.operational.bonds.total).toBe(EXPECTED.bonds);
 			expect(
-				money(sumCents(statusCsv.rows.map((r) => r[statusCsv.header.indexOf('Total value')]!)))
+				money(sumCents(statusCsv.rows.map((r) => r[statusCsv.header.indexOf('Valor total')]!)))
 			).toBe('1200.00');
 			// By collector: 3 bonds are with the collector and 1 is in the unassigned row.
 			const assigned = collectorCsv.rows.reduce(
-				(n, r) => n + Number(r[collectorCsv.header.indexOf('Bonds')]),
+				(n, r) => n + Number(r[collectorCsv.header.indexOf('Bonos')]),
 				0
 			);
 			expect(assigned).toBe(EXPECTED.bonds);
@@ -733,11 +733,11 @@ describe('Phase 13: reports, dashboard and exports without Excel', () => {
 			const csv = await csvOf(users.admin, 'collector-ledger', {
 				search: `?collector=${collectorId}`
 			});
-			const amount = csv.header.indexOf('Amount');
-			const direction = csv.header.indexOf('Direction');
+			const amount = csv.header.indexOf('Importe');
+			const direction = csv.header.indexOf('Sentido');
 			expect(csv.rows.length).toBe(account.entryCount);
 			const last = csv.rows.at(-1)!;
-			expect(money(cents(last[csv.header.indexOf('Running balance')]!))).toBe(account.balance);
+			expect(money(cents(last[csv.header.indexOf('Saldo acumulado')]!))).toBe(account.balance);
 			expect(csv.rows.every((r) => r[amount] !== '' && r[direction] !== '')).toBe(true);
 			expect(fin.settlements.rows[0].commissionAmount).toBe('20.00');
 		});

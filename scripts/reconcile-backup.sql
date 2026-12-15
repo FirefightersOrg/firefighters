@@ -155,8 +155,9 @@ from public.movement_claims
 group by status
 order by status;
 
-\echo '== 7d. movement settings (single row)'
-select claim_expiry_days, cash_max_days_without_settlement, match_window_hours, amount_tolerance::text as amount_tolerance
+\echo '== 7d. movement settings and legacy cutover state (single row; legacy_cutover_by is a profile id)'
+select claim_expiry_days, cash_max_days_without_settlement, match_window_hours, amount_tolerance::text as amount_tolerance,
+  legacy_payments_enabled, legacy_cutover_at, legacy_cutover_by
 from public.movement_settings;
 
 \echo '== 7e. integrity: live payments of a movement differ from its applied installment allocations (expect 0 rows)'

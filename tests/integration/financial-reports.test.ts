@@ -321,7 +321,7 @@ describe('financial and draw reports (local Supabase)', () => {
 		const workbook = new ExcelJS.Workbook();
 		await workbook.xlsx.load((await xlsx.arrayBuffer()) as ArrayBuffer);
 		const row = (workbook.worksheets[0]!.getRow(2).values as unknown[]).slice(1);
-		expect(row).toEqual([today, 'Cash', 1, 100]);
+		expect(row).toEqual([today, 'Efectivo', 1, 100]);
 	});
 
 	it('exports the account detail, the roster and the prizes', async () => {
