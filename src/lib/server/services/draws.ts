@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { DRAW_NAME_MAX, DRAW_REASON_MAX, DRAW_TYPES } from '$lib/domain/draws';
+import { CUTOFF_AFTER_DRAW, DRAW_NAME_MAX, DRAW_REASON_MAX, DRAW_TYPES } from '$lib/domain/draws';
 import { hasPermissionIn } from '$lib/server/auth/permissions';
 import {
 	DrawRosterServiceError,
@@ -9,7 +9,12 @@ import {
 } from './draw-rosters';
 
 export { DrawRosterServiceError as DrawServiceError };
-export const mapDrawRpcError = mapDrawRosterRpcError;
+/** SAN-183: the database repeats the form's cutoff rule; its message reaches the person in Spanish. */
+export function mapDrawRpcError(error: { code?: string; message?: string }) {
+	if (error.code === '22023' && error.message === 'payment cutoff is after the draw date')
+		return new DrawRosterServiceError('validation', CUTOFF_AFTER_DRAW);
+	return mapDrawRosterRpcError(error);
+}
 export type DrawRequestContext = DrawRosterRequestContext;
 const text = (max: number) =>
 	z

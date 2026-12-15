@@ -182,6 +182,11 @@ Possible results:
   and a draft/active campaign (55000 otherwise),
   preserves draw type and only edits scheduled draws; changing the installment takes the campaign
   lock before the draw lock and remains bounded by the campaign's installment count.
+- SAN-183 (`20270177000000_draw_cutoff_not_after_draw.sql`): on create and on update, the
+  payment cutoff is at most the end of the draw day in Buenos Aires: its Buenos Aires day must be
+  the draw day or earlier (`22023`, `payment cutoff is after the draw date`). The form checks the
+  same rule and says «El corte de pago no puede ser posterior a la fecha del sorteo.». It is not
+  retroactive: a draw that already breaks it keeps working, and editing it requires a valid cutoff.
 - Annulment requires the admin-only `draw.annul` permission (SAN-118), not `draw.update`.
   Originally only `scheduled -> annulled` was allowed; SAN-117 adds the narrow
   generated-extraordinary exception below. Frozen draws still cannot be annulled.

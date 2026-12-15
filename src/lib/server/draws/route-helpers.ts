@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { DRAW_NAME_MAX, type DrawType } from '$lib/domain/draws';
+import { CUTOFF_AFTER_DRAW, DRAW_NAME_MAX, type DrawType } from '$lib/domain/draws';
 
 export const uuid = z.guid();
 export const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
@@ -35,6 +35,15 @@ export const drawFieldsSchema = z
 				code: 'custom',
 				path: ['paymentCutoffLocal'],
 				message: 'Ingresar una fecha y hora de corte válidas.'
+			});
+			return z.NEVER;
+		}
+		// SAN-183: the cutoff is a Buenos Aires wall clock, so its day is the first 10 characters.
+		if (value.paymentCutoffLocal.slice(0, 10) > value.drawDate) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['paymentCutoffLocal'],
+				message: CUTOFF_AFTER_DRAW
 			});
 			return z.NEVER;
 		}

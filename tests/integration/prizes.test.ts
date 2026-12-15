@@ -25,6 +25,7 @@ const today = new Intl.DateTimeFormat('en-CA', {
 	timeZone: 'America/Argentina/Buenos_Aires'
 }).format(new Date());
 const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
 const cutoff = `${today}T23:59:59-03:00`;
 const ctx = (requestId = `it-81-${randomUUID()}`) => ({ requestId, permissions });
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -142,7 +143,8 @@ async function fixture() {
 		p_request_id: ctx().requestId
 	});
 	await rpc('settlement_close', { p_settlement_id: settlementId, p_request_id: ctx().requestId });
-	const draw = async (type: 'final' | 'consolation' = 'final', date = yesterday) =>
+	// SAN-183: the cutoff (today, 23:59) is not after the draw day, so the draws are today and tomorrow.
+	const draw = async (type: 'final' | 'consolation' = 'final', date = today) =>
 		createDraw(
 			admin,
 			{
@@ -496,7 +498,7 @@ describe('audited prize services with real users', () => {
 	it('blocks consolation generation and freeze until all previous excluding prizes are resolved', async () => {
 		const f = await fixture();
 		const prizeId = await f.prize();
-		const drawId = await f.draw('consolation', today);
+		const drawId = await f.draw('consolation', tomorrow);
 		const prizeBefore = await row('prizes', prizeId);
 		for (const loaded of [false, true]) {
 			if (loaded) await loadWinningNumber(admin, { prizeId, numberValue: 100, notes: null }, ctx());
@@ -540,7 +542,7 @@ describe('audited prize services with real users', () => {
 		const prizeId = await f.prize();
 		await loadWinningNumber(admin, { prizeId, numberValue: 100, notes: null }, ctx());
 		await resolvePrize(admin, { prizeId, decision: 'award', notes: null }, ctx());
-		const drawId = await f.draw('consolation', today);
+		const drawId = await f.draw('consolation', tomorrow);
 		const check = async (won: boolean) => {
 			const rosterId = await generateDrawRoster(admin, { drawId }, ctx());
 			const { data, error } = await admin

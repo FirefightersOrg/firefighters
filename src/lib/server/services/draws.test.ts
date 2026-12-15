@@ -7,7 +7,8 @@ import {
 	completeDraw,
 	createDrawSchema,
 	updateDrawSchema,
-	annulDrawSchema
+	annulDrawSchema,
+	mapDrawRpcError
 } from './draws';
 const id = 'a6380000-0000-4000-8000-000000000001';
 const fields = {
@@ -19,6 +20,17 @@ const fields = {
 };
 const create = { campaignId: id, drawType: 'monthly' as const, ...fields };
 const update = { drawId: id, ...fields };
+describe('mapDrawRpcError (SAN-183)', () => {
+	it('says the cutoff rule in Spanish and leaves the other errors to the roster mapper', () => {
+		expect(
+			mapDrawRpcError({ code: '22023', message: 'payment cutoff is after the draw date' })
+		).toMatchObject({
+			kind: 'validation',
+			message: 'El corte de pago no puede ser posterior a la fecha del sorteo.'
+		});
+		expect(mapDrawRpcError({ code: 'P0002', message: 'x' })).toMatchObject({ kind: 'not_found' });
+	});
+});
 describe('draw write schemas', () => {
 	it('draw.update alone does not authorize annulment', async () => {
 		const rpc = vi.fn();

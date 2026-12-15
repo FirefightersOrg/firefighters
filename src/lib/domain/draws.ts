@@ -124,3 +124,6 @@ export function staleRosterDetail(s: StaleRosterCounts): string {
 	const head = `Hubo cambios después de generarlo que afectan a ${bonds(s.changedBonds)}`;
 	return parts.length ? `${head}: ${parts.join(' y ')}.` : `${head}.`;
 }
+
+/** SAN-183: the form and the database refuse a payment cutoff after the draw day (Buenos Aires). */
+export const CUTOFF_AFTER_DRAW = 'El corte de pago no puede ser posterior a la fecha del sorteo.';
