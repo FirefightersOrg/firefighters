@@ -31,7 +31,7 @@
 		{:else}
 			<span></span>
 		{/if}
-		<span class="text-muted tabular-nums" aria-current="page"
+		<span class="text-muted tabular-nums"
 			>Página {formatNumber(page)} de {formatNumber(pageCount)}</span
 		>
 		{#if page < pageCount}

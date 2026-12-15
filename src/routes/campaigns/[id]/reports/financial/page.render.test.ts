@@ -110,7 +110,7 @@ describe('financial report views', () => {
 	);
 	it('paginates the screen, keeps the full total first and exports the same filters', () => {
 		const body = page('payments');
-		expect(body).toContain('31 registros. Página 1 de 4.');
+		expect(body).toContain('31 registros.');
 		expect(body.indexOf('Totales del reporte')).toBeLessThan(body.indexOf('<table'));
 		expect(body).toContain('01/12/2026');
 		expect(body).toContain('10/12/2026');

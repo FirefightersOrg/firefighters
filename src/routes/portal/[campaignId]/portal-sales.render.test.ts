@@ -70,6 +70,27 @@ describe('portal sales and buyers pages', () => {
 		expect(html).toContain('href="/portal/k/ventas?page=3"');
 	});
 
+	it('pages buyers and due installments with the page query', () => {
+		const paged = { page: 2, pageCount: 3 };
+		const buyers = body(BuyersPage, { collector, buyers: [], pagination: paged });
+		expect(buyers).toContain('aria-label="Páginas de compradores"');
+		expect(buyers).toContain('href="/portal/k/compradores"');
+		expect(buyers).toContain('href="/portal/k/compradores?page=3"');
+		const due = body(DuePage, {
+			collector,
+			due: [],
+			pagination: paged,
+			reserved: {},
+			canRegister: true,
+			today: '2026-11-26',
+			noteMax: 500,
+			requestKey: '00000000-0000-4000-8000-000000000000'
+		});
+		expect(due).toContain('aria-label="Páginas de cuotas por cobrar"');
+		expect(due).toContain('href="/portal/k/por-cobrar"');
+		expect(due).toContain('href="/portal/k/por-cobrar?page=3"');
+	});
+
 	it.each(['pending', 'rejected'])(
 		'shows %s submission without presenting it as collectible debt',
 		(status) => {

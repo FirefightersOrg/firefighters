@@ -165,7 +165,7 @@ Other rows that got longer, and why:
 - **Backend proposal B4** in [`direction.md`](direction.md#proposals-that-need-backend-or-business-changes) (a payment from a bond with no open settlement): undecided, not started. B2 is done (SAN-174) and B5 is implemented: the last collector and payment method are remembered per user and campaign on the device until sign-out.
 - **Decided in #50 («queda así»):** two Enters to add a payment (PR 7); the cash and commission cards leaving the campaign home (PR 13).
 - **SAN-176:** the single-number search opens a single match (PR 9); «Cobrar» prefills the available installment balance (PR 10); collector and sale records count confirmed payments and show open-settlement money separately (PR 15); correction dialogs require JavaScript (PR 12b, 15 and 16).
-- **Follow-ups noted in the PRs, now done:** `FilterBar` with an optional search, used by the settlements and draws lists (SAN-168); one `Pagination` component (SAN-168 added it, and the copies left in `layout/` and in the portal, plus the inline one of the portal account, now use it too); type-checking `tests/e2e` and the pre-commit hook that removed a lint directive (#195).
+- **Follow-ups noted in the PRs, now done:** `FilterBar` with an optional search, used by the settlements and draws lists (SAN-168); one `Pagination` component (SAN-168 added it, and the copies left in `layout/` and in the portal, the inline one of the portal account, and the hand-written ones of reports, the campaign audit and the bond import preview, now use it too); type-checking `tests/e2e` and the pre-commit hook that removed a lint directive (#195).
 
 ## Not verified
 

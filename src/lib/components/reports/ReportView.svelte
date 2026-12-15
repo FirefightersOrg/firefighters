@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Badge, Button, BondNumber, Disclosure, EmptyState, Table } from '$lib/components/ui';
+	import { Badge, BondNumber, Disclosure, EmptyState, Pagination, Table } from '$lib/components/ui';
 	import type { TableColumn } from '$lib/components/ui';
 	import {
 		reportHref,
@@ -100,9 +100,7 @@
 			{/each}
 		</dl>
 	{/if}
-	<p class="text-body-sm text-muted">
-		{rows.length} registros. Página {currentPage} de {lastPage}.
-	</p>
+	<p class="text-body-sm text-muted">{rows.length} registros.</p>
 	<Table {columns} rows={shown} stack>
 		{#snippet cell({ row, column })}
 			{#if column.key === '_detail'}
@@ -133,14 +131,10 @@
 		{/snippet}
 		{#snippet empty()}<EmptyState title={emptyMessage} />{/snippet}
 	</Table>
-	{#if lastPage > 1}
-		<nav class="flex flex-wrap gap-2" aria-label="Páginas del reporte">
-			{#if currentPage > 1}<Button href={reportHref(base, params, view, currentPage - 1)}
-					>Anterior</Button
-				>{/if}
-			{#if currentPage < lastPage}<Button href={reportHref(base, params, view, currentPage + 1)}
-					>Siguiente</Button
-				>{/if}
-		</nav>
-	{/if}
+	<Pagination
+		page={currentPage}
+		pageCount={lastPage}
+		hrefFor={(target) => reportHref(base, params, view, target)}
+		label="Páginas del reporte"
+	/>
 </section>
