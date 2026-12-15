@@ -56,6 +56,13 @@ const plural = (count: number, one: string, many: string) =>
 
 export function homeTasks(input: HomeTasksInput): HomeTask[] {
 	const tasks: HomeTask[] = [];
+	const cutoffAlerts = input.drawAlerts?.beforeCutoff ?? [];
+	// Unprocessed collector cash is listed once, as «cobro enviado», which carries the draw it would miss (Juan, #50).
+	const cashDraw = cutoffAlerts.find((a) => (a.cashMovements ?? 0) > 0);
+	const drawNote = (one: boolean) =>
+		cashDraw
+			? ` Si no se ${one ? 'procesa' : 'procesan'} antes de congelar el padrón de «${cashDraw.name}», no ${one ? 'cuenta' : 'cuentan'} en ese sorteo.`
+			: '';
 
 	for (const row of input.submitted?.byCollector ?? []) {
 		if (row.count <= 0) continue;
@@ -66,7 +73,7 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 			tasks.push({
 				key: `submitted-${row.collectorId}`,
 				title,
-				detail: `${amount}. Se ${one ? 'incluye o se rechaza' : 'incluyen o se rechazan'} desde su rendición.`,
+				detail: `${amount}. Se ${one ? 'incluye o se rechaza' : 'incluyen o se rechazan'} desde su rendición.${drawNote(one)}`,
 				target: null,
 				action: ''
 			});
@@ -74,7 +81,7 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 			tasks.push({
 				key: `submitted-${row.collectorId}`,
 				title,
-				detail: `${amount}. Su rendición no se puede cerrar hasta ${one ? 'incluirlo o rechazarlo' : 'incluirlos o rechazarlos'}.`,
+				detail: `${amount}. Su rendición no se puede cerrar hasta ${one ? 'incluirlo o rechazarlo' : 'incluirlos o rechazarlos'}.${drawNote(one)}`,
 				target: { kind: 'settlement', settlementId: row.openSettlementId },
 				action: 'Abrir la rendición'
 			});
@@ -82,7 +89,7 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 			tasks.push({
 				key: `submitted-${row.collectorId}`,
 				title,
-				detail: `${amount}. No tiene una rendición abierta: hace falta una para ${one ? 'incluirlo o rechazarlo' : 'incluirlos o rechazarlos'}.`,
+				detail: `${amount}. No tiene una rendición abierta: hace falta una para ${one ? 'incluirlo o rechazarlo' : 'incluirlos o rechazarlos'}.${drawNote(one)}`,
 				target: input.can.openSettlement
 					? { kind: 'new-settlement', collectorId: row.collectorId }
 					: { kind: 'open-settlements' },
@@ -124,13 +131,26 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 	}
 
 	// S1-14 (design 5.11): money dated before a cutoff that is not confirmed yet does not count in that draw.
-	for (const alert of input.drawAlerts?.beforeCutoff ?? []) {
+	// One item, for the draw with the nearest cutoff (the list comes ordered by cutoff); the same movements
+	// usually precede every later cutoff too, so one item per draw repeated them on a phone-length home.
+	// Collector cash still unprocessed is left out here: «cobro enviado» above already lists it.
+	const [alert, ...later] = cutoffAlerts
+		.map((a) => ({
+			...a,
+			movements: a.movements - (a.cashMovements ?? 0),
+			amount: a.amount - (a.cashAmount ?? 0)
+		}))
+		.filter((a) => a.movements > 0);
+	if (alert) {
+		const others = later.length
+			? ` ${later.length === 1 ? `«${later[0].name}» también tiene` : `Otros ${formatNumber(later.length)} sorteos también tienen`} movimientos sin confirmar antes de su corte.`
+			: '';
 		tasks.push({
 			key: `cutoff-${alert.drawId}`,
 			title: `${unconfirmedMovements(alert.movements)} con fecha anterior al corte de «${alert.name}»`,
 			detail: `${formatMoney(wholePesos(alert.amount.toFixed(2)))}. ${
 				alert.movements === 1 ? 'Confirmarlo' : 'Confirmarlos'
-			} antes de congelar el padrón para que ${alert.movements === 1 ? 'cuente' : 'cuenten'} en el sorteo.`,
+			} antes de congelar el padrón para que ${alert.movements === 1 ? 'cuente' : 'cuenten'} en el sorteo.${others}`,
 			target: input.can.viewMovements ? { kind: 'movements' } : null,
 			action: input.can.viewMovements ? 'Ver movimientos' : ''
 		});

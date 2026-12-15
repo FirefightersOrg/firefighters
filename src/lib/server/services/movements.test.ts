@@ -361,7 +361,9 @@ describe('readDrawAlerts (S1-14)', () => {
 					draw_date: '2026-12-20',
 					payment_cutoff_at: '2026-12-18T23:59:59-03:00',
 					movements: 3,
-					amount: '175000.00'
+					amount: '175000.00',
+					cash_movements: 1,
+					cash_amount: '10000.00'
 				}
 			],
 			pending_sale: { movements: 1, sales: 1, amount: '25.50', oldest_registered_at: null }
@@ -378,7 +380,9 @@ describe('readDrawAlerts (S1-14)', () => {
 					drawDate: '2026-12-20',
 					paymentCutoffAt: '2026-12-18T23:59:59-03:00',
 					movements: 3,
-					amount: 175000
+					amount: 175000,
+					cashMovements: 1,
+					cashAmount: 10000
 				}
 			],
 			pendingSale: { movements: 1, sales: 1, amount: 25.5, oldestRegisteredAt: null }

@@ -78,6 +78,23 @@
 	}
 	const padding = $derived(density === 'compact' ? 'px-3 py-1.5' : 'px-4 py-3');
 
+	// A container that scrolls has to be reachable from the keyboard (axe scrollable-region-focusable):
+	// while it overflows it becomes a focusable region named after the caption.
+	let scroller = $state<HTMLDivElement>();
+	let scrollable = $state(false);
+	$effect(() => {
+		const el = scroller;
+		if (!el) return;
+		const measure = () => {
+			scrollable = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		if (el.firstElementChild) observer.observe(el.firstElementChild);
+		return () => observer.disconnect();
+	});
+
 	/** Literal class strings (Tailwind has to see them whole). */
 	const STACK_CELL = {
 		primary:
@@ -102,9 +119,14 @@
 
 <!-- `relative`: the container has to hold its absolutely positioned descendants (an `sr-only` label
      inside a cell). Without it they escape the horizontal scroll and widen the whole page. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region must take focus: WCAG 2.1.1) -->
 <div
-	class="relative overflow-x-auto rounded-lg border border-border bg-surface"
+	bind:this={scroller}
+	class="relative overflow-x-auto rounded-lg border border-border bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
 	class:overflow-y-auto={!!maxHeight}
+	tabindex={scrollable ? 0 : undefined}
+	role={scrollable ? 'region' : undefined}
+	aria-label={scrollable ? (caption ?? 'Tabla') : undefined}
 	style:max-height={maxHeight}
 	data-density={density}
 >
