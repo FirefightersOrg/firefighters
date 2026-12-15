@@ -1,14 +1,22 @@
 <script lang="ts">
 	import { institutionName } from '$lib/institution';
 	import { resolve } from '$app/paths';
-	import { Alert, EmptyState, PageHeader, Section, StatusBadge, Table } from '$lib/components/ui';
+	import {
+		Alert,
+		EmptyState,
+		PageHeader,
+		Pagination,
+		Section,
+		StatusBadge,
+		Table
+	} from '$lib/components/ui';
 	import type { TableColumn } from '$lib/components/ui';
 	import {
 		LEDGER_ENTRY_TYPE_LABELS,
 		type LedgerEntryType,
 		type LedgerStatus
 	} from '$lib/domain/ledger';
-	import { EMPTY_VALUE, formatDate, formatMoney } from '$lib/format';
+	import { EMPTY_VALUE, formatDate, formatMoney, formatNumber } from '$lib/format';
 	import type { SettlementStatus } from '$lib/domain/payments';
 	import type { PageProps } from './$types';
 
@@ -179,30 +187,16 @@
 				{/snippet}
 			</Table>
 			{#if ledger.pageCount > 1}
-				<nav class="mt-4 flex items-center justify-between gap-4" aria-label="Paginación">
-					<span class="text-body-sm text-muted" data-testid="ledger-page"
-						>Página {ledger.page} de {ledger.pageCount} ({ledger.total} movimientos)</span
-					>
-					<span class="flex gap-4 text-body-sm">
-						<!-- eslint-disable svelte/no-navigation-without-resolve -->
-						{#if ledger.page > 1}
-							<a
-								class="rounded-sm text-primary-text underline-offset-2 hover:underline"
-								rel="prev"
-								href={`${base}?page=${ledger.page - 1}`}>Anterior</a
-							>
-						{/if}
-						{#if ledger.page < ledger.pageCount}
-							<a
-								class="rounded-sm text-primary-text underline-offset-2 hover:underline"
-								rel="next"
-								href={`${base}?page=${ledger.page + 1}`}>Siguiente</a
-							>
-						{/if}
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					</span>
-				</nav>
+				<p class="mt-4 mb-2 text-body-sm text-muted" data-testid="ledger-page">
+					{formatNumber(ledger.total)} movimientos
+				</p>
 			{/if}
+			<Pagination
+				page={ledger.page}
+				pageCount={ledger.pageCount}
+				hrefFor={(target) => `${base}?page=${target}`}
+				label="Páginas de la cuenta"
+			/>
 		</Section>
 
 		<Section id="settlements" title="Historial de rendiciones">

@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { EmptyState, PageHeader, Table } from '$lib/components/ui';
 	import type { TableColumn } from '$lib/components/ui';
-	import PortalPagination from '$lib/components/portal/PortalPagination.svelte';
+	import Pagination from '$lib/components/ui/Pagination.svelte';
 	import { formatMoney } from '$lib/format';
 	import type { PageProps } from './$types';
 
@@ -63,10 +63,13 @@
 		{/snippet}
 	</Table>
 
-	<PortalPagination
+	<Pagination
 		page={data.pagination.page}
 		pageCount={data.pagination.pageCount}
-		path={resolve('/portal/[campaignId]/compradores', { campaignId: data.campaign.id })}
+		hrefFor={(target) => {
+			const path = resolve('/portal/[campaignId]/compradores', { campaignId: data.campaign.id });
+			return target > 1 ? `${path}?page=${target}` : path;
+		}}
 		label="Páginas de compradores"
 	/>
 </div>
