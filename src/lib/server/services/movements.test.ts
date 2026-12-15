@@ -456,7 +456,7 @@ describe('SAN-229: failed ingestion events', () => {
 	it.each([
 		['no permission', ['ingestion.view'], uuidReq, 'x', 'No hay permiso para esta acción.'],
 		['null permissions', null, uuidReq, 'x', 'Algo salió mal'],
-		['no request id', admin, 'not-a-uuid', 'x', 'Falta identificar la solicitud.'],
+		['no request id', admin, '  ', 'x', 'Falta identificar la solicitud.'],
 		['blank reason', admin, uuidReq, '   ', 'Escribir el motivo.'],
 		['long reason', admin, uuidReq, 'x'.repeat(501), 'Escribir el motivo.']
 	])('refuses before the RPC: %s', async (_n, permissions, requestId, reason, message) => {

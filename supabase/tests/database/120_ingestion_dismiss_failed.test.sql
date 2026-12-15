@@ -19,14 +19,14 @@ grant select on ev229 to authenticated;
 -- permissions and validation (authenticated)
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"a2290000-0000-0000-0000-000000000002","role":"authenticated"}',true);
-select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),'sin arreglo',gen_random_uuid())$$,'42501',null,'operator denied');
+select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),'sin arreglo',gen_random_uuid()::text)$$,'42501',null,'operator denied');
 select set_config('request.jwt.claims','{"sub":"a2290000-0000-0000-0000-000000000001","role":"authenticated"}',true);
-select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),null,gen_random_uuid())$$,'22023',null,'null reason refused');
-select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),'   ',gen_random_uuid())$$,'22023',null,'blank reason refused');
-select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),repeat('x',501),gen_random_uuid())$$,'22023',null,'reason over 500 refused');
+select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),null,gen_random_uuid()::text)$$,'22023',null,'null reason refused');
+select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),'   ',gen_random_uuid()::text)$$,'22023',null,'blank reason refused');
+select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),repeat('x',501),gen_random_uuid()::text)$$,'22023',null,'reason over 500 refused');
 select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-a'),'ok',null)$$,'22023',null,'null request id refused');
-select throws_ok($$select public.ingestion_event_dismiss(gen_random_uuid(),'ok',gen_random_uuid())$$,'P0002',null,'unknown event');
-select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-b'),'ok',gen_random_uuid())$$,'55000',null,'a processed event cannot be dismissed');
+select throws_ok($$select public.ingestion_event_dismiss(gen_random_uuid(),'ok',gen_random_uuid()::text)$$,'P0002',null,'unknown event');
+select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp.ev229 where ref='san229-b'),'ok',gen_random_uuid()::text)$$,'55000',null,'a processed event cannot be dismissed');
 select is((select status from public.ingestion_events where source_ref='san229-b'),'processed','processed event untouched');
 select is((select count(*)::int from public.audit_log where action='ingestion.dismiss'),0,'refusals leave no audit');
 
@@ -39,7 +39,7 @@ select throws_ok($$select public.ingestion_event_dismiss((select id from pg_temp
 reset role;
 select is((select status from public.ingestion_events where source_ref='san229-a'),'dismissed','status dismissed');
 select is((select count(*)::int from public.audit_log where action='ingestion.dismiss' and request_id='11111111-1111-1111-1111-111111111111'),1,'one audit row for the request id');
-select is((select new_value->>'reason' from public.audit_log where action='ingestion.dismiss'),'El banco avisó que fue un error','audit keeps the trimmed reason');
+select is((select reason from public.audit_log where action='ingestion.dismiss'),'El banco avisó que fue un error','audit keeps the trimmed reason');
 select is((select old_value->>'error' from public.audit_log where action='ingestion.dismiss'),'invalid verification or collector','audit keeps the previous error');
 select is((select actor_user_id from public.audit_log where action='ingestion.dismiss'),'b2290000-0000-0000-0000-000000000001'::uuid,'audit has the actor');
 select ok((select not (coalesce(old_value::text,'')||coalesce(new_value::text,'') ~ '(payer|20123456786)') from public.audit_log where action='ingestion.dismiss'),'audit holds no payer data');

@@ -270,7 +270,7 @@ export async function dismissFailedIngestionEvent(
 	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
 	if (!canViewFailedIngestion(ctx.permissions))
 		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
-	if (!uuid.safeParse(ctx.requestId).success)
+	if (!ctx.requestId?.trim())
 		throw new SettlementServiceError('validation', 'Falta identificar la solicitud.');
 	const value = parse(dismissIngestionSchema, input, 'Escribir el motivo.');
 	await call(client, 'ingestion_event_dismiss', {
