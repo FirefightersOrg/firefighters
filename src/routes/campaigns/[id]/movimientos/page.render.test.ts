@@ -35,6 +35,7 @@ const props = (
 	data: {
 		alerts,
 		failedEvents: [],
+		failedTotal: 0,
 		canConfirmSales: true,
 		campaign: { id: 'a0000000-0000-4000-8000-000000000001', name: 'Campaña' },
 		filter,
@@ -143,6 +144,7 @@ describe('movements inbox rendering', () => {
 		const withEvents = (failedEvents: unknown[], form?: unknown) => {
 			const p = props([]);
 			p.data.failedEvents = failedEvents;
+			p.data.failedTotal = failedEvents.length;
 			if (form) p.form = form;
 			return render(Page, { props: p }).body;
 		};
@@ -153,7 +155,7 @@ describe('movements inbox rendering', () => {
 			expect(html).not.toContain('Volver a procesar');
 		});
 
-		it('lists each event with the error in Spanish, and no button', () => {
+		it('lists each event with the error in Spanish, and a dismissal form', () => {
 			const html = withEvents([failed()]);
 			expect(html).toContain('Ingresos automáticos que fallaron');
 			expect(html).toContain('Aviso del banco');
@@ -161,8 +163,33 @@ describe('movements inbox rendering', () => {
 			expect(html).toContain('12.500,50');
 			expect(html).toContain('OP77');
 			expect(html).not.toContain('Volver a procesar');
-			expect(html).not.toContain('<form');
 			expect(html).toContain('se procesa solo');
+			expect(html).toContain('action="?/dismiss"');
+			expect(html).toContain('Descartar ingreso');
+			expect(html).toContain('Motivo');
+			expect(html).toContain('name="requestId"');
+			expect(html).not.toContain('data-failed-cap');
+		});
+
+		it('says how many are shown when there are more', () => {
+			const p = props([]);
+			p.data.failedEvents = [failed()];
+			p.data.failedTotal = 61;
+			expect(render(Page, { props: p }).body).toContain(
+				'Se muestran 1 de 61 ingresos que fallaron.'
+			);
+		});
+
+		it('shows the result of a dismissal', () => {
+			expect(
+				withEvents([failed()], { success: true, message: 'Se descartó el ingreso.' })
+			).toContain('Se descartó el ingreso.');
+			const html = withEvents([failed()], {
+				success: false,
+				eventId: 'e1',
+				message: 'Escribir el motivo.'
+			});
+			expect(html).toContain('Escribir el motivo.');
 		});
 
 		it('links «Cargar transferencia» only for who can create movements', () => {
