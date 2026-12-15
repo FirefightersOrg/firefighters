@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { DRAW_NAME_MAX, type DrawType } from '$lib/domain/draws';
+import { CUTOFF_AFTER_DRAW, DRAW_NAME_MAX, type DrawType } from '$lib/domain/draws';
 
 export const uuid = z.guid();
 export const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
@@ -19,8 +19,6 @@ export function buenosAiresTimestamp(local: string): string | null {
 	const value = `${local.length === 16 ? `${local}:00` : local}-03:00`;
 	return Number.isNaN(Date.parse(value)) ? null : value;
 }
-
-export const CUTOFF_AFTER_DRAW = 'El corte de pago no puede ser posterior a la fecha del sorteo.';
 
 export const drawFieldsSchema = z
 	.object({
