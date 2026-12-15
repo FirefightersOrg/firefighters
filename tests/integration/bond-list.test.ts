@@ -234,7 +234,8 @@ describe('bonds list (local Supabase)', () => {
 		);
 		expect((await list(readOnly, '?status=annulled')).bonds.map((b) => b.id)).toEqual([ids.s3]);
 		expect((await list(readOnly, '?status=annulled&type=pata')).pagination.total).toBe(0);
-		expect((await list(readOnly, '?financial=no_payments')).pagination.total).toBe(30);
+		// SAN-180: 0001 and 0002 are grouped in the manual pata, which counts for them.
+		expect((await list(readOnly, '?financial=no_payments')).pagination.total).toBe(28);
 		expect((await list(readOnly, '?financial=overdue')).pagination.total).toBe(0);
 		const invalid = await list(readOnly, '?base=99999');
 		expect(invalid.query.errors.base).toBeDefined();

@@ -77,10 +77,11 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 
 	// Who has each bond and who bought it (audit A7), by name, read with the caller's client: a role
 	// that cannot read them, or a failed read, leaves the row without the name. Never fatal.
-	const holders = await listBondHolderIds(
-		locals.supabase,
-		entries.map((entry) => entry.id)
-	);
+	// SAN-180: a member of a manual pata shows its pata's status and holder, so the patas are read too.
+	const holders = await listBondHolderIds(locals.supabase, [
+		...entries.map((entry) => entry.id),
+		...pataIds
+	]);
 	const holderIds = [...(holders.data ?? new Map()).values()];
 	const [collectorNames, buyerNames] = await Promise.all([
 		getCollectorsByIds(
@@ -121,9 +122,11 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		filterCollectorName,
 		query: { values: query.values, errors: query.errors },
 		bonds: buildBondListItems(entries, basesResult.data ?? new Map(), campaign).map((bond) => {
-			const holder = holders.data?.get(bond.id);
+			const holder = holders.data?.get(bond.inPata?.pataId ?? bond.id);
 			return {
 				...bond,
+				/** SAN-180: the status of the pata this bond is an active member of (null when not grouped). */
+				pataStatus: bond.inPata ? (holder?.commercialStatus ?? null) : null,
 				collectorName:
 					(holder?.collectorId && collectorNames.data?.get(holder.collectorId)?.displayName) ||
 					null,

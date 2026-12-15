@@ -638,20 +638,33 @@ export interface BondListEntry {
 }
 
 /**
- * Who has each bond and who bought it: `bond id -> { collectorId, buyerId }`, for one page of the
- * list (`bond_list` does not carry them). Read with the caller's client.
+ * Who has each bond and who bought it, and its stored status: `bond id -> { collectorId, buyerId,
+ * commercialStatus }`, for one page of the list and the patas its members belong to (SAN-180).
+ * Read with the caller's client.
  */
 export async function listBondHolderIds(
 	supabase: SupabaseClient,
 	bondIds: readonly string[]
-): Promise<RepositoryResult<Map<string, { collectorId: string | null; buyerId: string | null }>>> {
+): Promise<
+	RepositoryResult<
+		Map<
+			string,
+			{ collectorId: string | null; buyerId: string | null; commercialStatus: BondCommercialStatus }
+		>
+	>
+> {
 	if (bondIds.length === 0) return { data: new Map(), error: null };
 	const { data, error } = await supabase
 		.from('bonds')
-		.select('id, current_collector_id, current_buyer_id')
+		.select('id, current_collector_id, current_buyer_id, commercial_status')
 		.in('id', [...new Set(bondIds)])
 		.overrideTypes<
-			{ id: string; current_collector_id: string | null; current_buyer_id: string | null }[],
+			{
+				id: string;
+				current_collector_id: string | null;
+				current_buyer_id: string | null;
+				commercial_status: BondCommercialStatus;
+			}[],
 			{ merge: false }
 		>();
 	if (error) return { data: null, error };
@@ -659,7 +672,11 @@ export async function listBondHolderIds(
 		data: new Map(
 			(data ?? []).map((row) => [
 				row.id,
-				{ collectorId: row.current_collector_id, buyerId: row.current_buyer_id }
+				{
+					collectorId: row.current_collector_id,
+					buyerId: row.current_buyer_id,
+					commercialStatus: row.commercial_status
+				}
 			])
 		),
 		error: null
@@ -735,6 +752,10 @@ function filteredBondList(supabase: SupabaseClient, campaignId: string, filters:
 		const code = quotePostgrestValue(filters.code);
 		query = query.or(`barcode.eq.${code},internal_code.eq.${code}`);
 	}
+	// SAN-180: an active member of a manual pata keeps its own stored status (`available`), which is not
+	// what it is: it counts through its pata. A status or collector filter leaves the members out.
+	if (filters.collectorId || filters.commercialStatus || filters.financialStatus)
+		query = query.is('group_pata_id', null);
 	if (filters.collectorId) query = query.eq('current_collector_id', filters.collectorId);
 	if (filters.kind) query = query.eq('kind', filters.kind);
 	if (filters.commercialStatus) query = query.eq('commercial_status', filters.commercialStatus);

@@ -301,6 +301,33 @@ describe('homeTasks: draw alerts of received money (S1-14, SAN-179)', () => {
 		);
 		expect(plain(tasks[1].detail)).toMatch(/^\$ 20\.000\./);
 	});
+	it('adds the draw note for a role that does not see settlements, and for two declarations', () => {
+		const tasks = homeTasks(
+			input({
+				submitted: submitted([
+					{ name: 'Jorge Medina', count: 2, amount: '20000.00', settlement: 's1' }
+				]),
+				drawAlerts: {
+					...alerts,
+					beforeCutoff: [
+						{
+							...alerts.beforeCutoff[0],
+							movements: 2,
+							amount: 20000,
+							cashMovements: 2,
+							cashAmount: 20000
+						}
+					]
+				},
+				can: { viewSettlements: false, openSettlement: false }
+			})
+		);
+		expect(tasks.map((t) => t.key)).toEqual(['submitted-c1', 'pending-sale-movements']);
+		expect(tasks[0]).toMatchObject({ target: null, action: '' });
+		expect(plain(tasks[0].detail)).toBe(
+			'$ 20.000. Se incluyen o se rechazan desde su rendición. Si no se procesan antes de congelar el padrón de «Sorteo de noviembre», no cuentan en ese sorteo.'
+		);
+	});
 	it('says it without a link when the role cannot go there', () => {
 		const tasks = homeTasks(input({ drawAlerts: alerts }));
 		expect(tasks.every((t) => t.target === null && t.action === '')).toBe(true);

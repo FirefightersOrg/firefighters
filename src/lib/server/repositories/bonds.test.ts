@@ -202,6 +202,8 @@ describe('bonds repository', () => {
 			['contains', ['base_numbers', [68]]],
 			['contains', ['associated_numbers', [4940]]],
 			['or', ['barcode.eq."BC,1",internal_code.eq."BC,1"']],
+			// SAN-180: a status filter leaves the active members of a manual pata out.
+			['is', ['group_pata_id', null]],
 			['eq', ['kind', 'pata']],
 			['eq', ['commercial_status', 'available']],
 			['eq', ['financial_status_snapshot', 'no_payments']],
