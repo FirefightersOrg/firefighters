@@ -4,6 +4,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import {
 		Alert,
+		Badge,
 		BondNumber,
 		Button,
 		EmptyState,
@@ -96,7 +97,9 @@
 
 	/** Who has the bond, in words. Empty when nobody does, or when the role cannot read the name. */
 	const who = (row: BondRow) => {
-		if (row.commercialStatus === 'sold') {
+		// SAN-180: a member of a manual pata is where its pata is.
+		const status = row.pataStatus ?? row.commercialStatus;
+		if (status === 'sold') {
 			const sold = row.buyerName ? `Vendido a ${row.buyerName}` : '';
 			const collects = row.collectorName ? `lo cobra ${row.collectorName}` : '';
 			return [sold, collects]
@@ -104,10 +107,9 @@
 				.join(', ')
 				.replace(/^lo cobra/, 'Lo cobra');
 		}
-		if (row.commercialStatus === 'delivered_to_collector')
+		if (status === 'delivered_to_collector')
 			return row.collectorName ? `Lo tiene ${row.collectorName}` : '';
-		if (row.commercialStatus === 'lost')
-			return row.collectorName ? `Lo tenía ${row.collectorName}` : '';
+		if (status === 'lost') return row.collectorName ? `Lo tenía ${row.collectorName}` : '';
 		return '';
 	};
 
@@ -330,7 +332,18 @@
 							{#if !row.barcode && !row.internalCode}—{/if}
 						</div>
 					{:else if column.key === 'status'}
-						<StatusBadge kind="bondCommercial" status={row.commercialStatus} />
+						{#if row.inPata}
+							<!-- SAN-180: while grouped, the bond is what its pata is; its own stored status is not shown. -->
+							<a href={recordHref(row.inPata.pataId)} class="no-underline" data-in-pata-status>
+								<Badge
+									>{row.pataStatus
+										? `En pata · ${statusMeta('bondCommercial', row.pataStatus).label}`
+										: 'En pata'}</Badge
+								>
+							</a>
+						{:else}
+							<StatusBadge kind="bondCommercial" status={row.commercialStatus} />
+						{/if}
 					{:else if column.key === 'financial'}
 						{financialLabel(row.financialStatus)}
 					{:else if column.key === 'value'}
