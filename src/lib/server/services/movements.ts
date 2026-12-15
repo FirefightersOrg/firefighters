@@ -82,6 +82,11 @@ const MESSAGES: [RegExp, string][] = [
 	[
 		/a returned movement requires a refund reference/,
 		'La devolución necesita la referencia de la transferencia.'
+	],
+	// SAN-229
+	[
+		/only a failed ingestion event can be dismissed/,
+		'Ese ingreso ya no figura como fallido. Volver a cargar la página.'
 	]
 ];
 
@@ -90,7 +95,8 @@ const NOT_FOUND: [RegExp, string][] = [
 	[/sale .*not found/, 'No se encontró la venta.'],
 	[/claim not found/, 'No se encontró el aviso del cobrador.'],
 	[/payment not found/, 'No se encontró el pago.'],
-	[/campaign not found/, 'No se encontró la campaña.']
+	[/campaign not found/, 'No se encontró la campaña.'],
+	[/ingestion event not found/, 'No se encontró el ingreso.']
 ];
 
 export function mapMovementError(error: { code?: string; message?: string }) {
@@ -153,6 +159,11 @@ function parse<T extends z.ZodType>(schema: T, input: unknown, message: string):
 }
 
 const uuid = z.guid();
+const dismissReason = z
+	.string()
+	.trim()
+	.min(1, 'Escribir el motivo.')
+	.refine((value) => [...value].length <= 500, 'El motivo supera los 500 caracteres.');
 const reason = z
 	.string()
 	.trim()
@@ -210,6 +221,8 @@ export async function readInbox(
 	return { items, total: Number(rows?.[0]?.total_count ?? 0), counts };
 }
 
+/** SAN-229: how many failed events the inbox lists; the section says when there are more. */
+export const FAILED_EVENTS_LIMIT = 50;
 type FailedEventRow = {
 	event_id: string;
 	source: FailedIngestionEvent['source'];
@@ -217,6 +230,7 @@ type FailedEventRow = {
 	error: string | null;
 	gross_amount: number | string | null;
 	operation_number: string | null;
+	total_count: number | string;
 };
 /** SAN-228: the failed automated events, for who can see them (`ingestion.view` and `movement.identify`). */
 export function canViewFailedIngestion(permissions: readonly string[] | null | undefined) {
@@ -228,15 +242,15 @@ export function canViewFailedIngestion(permissions: readonly string[] | null | u
 export async function readFailedIngestionEvents(
 	client: SupabaseClient,
 	ctx: Pick<MovementRequestContext, 'permissions'>,
-	limit = 50
-): Promise<FailedIngestionEvent[]> {
+	limit = FAILED_EVENTS_LIMIT
+): Promise<{ events: FailedIngestionEvent[]; total: number }> {
 	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
 	if (!canViewFailedIngestion(ctx.permissions))
 		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
 	const rows = await call<FailedEventRow[] | null>(client, 'ingestion_events_failed', {
 		p_limit: limit
 	});
-	return (rows ?? []).map((r) => ({
+	const events = (rows ?? []).map((r) => ({
 		eventId: r.event_id,
 		source: r.source,
 		receivedAt: r.received_at,
@@ -244,6 +258,26 @@ export async function readFailedIngestionEvents(
 		grossAmount: r.gross_amount == null ? null : Number(r.gross_amount),
 		operationNumber: r.operation_number
 	}));
+	return { events, total: rows?.length ? Number(rows[0].total_count) : 0 };
+}
+export const dismissIngestionSchema = z.object({ eventId: uuid, reason: dismissReason });
+/** SAN-229: the admin discards a failed event that will never be fixed. The reason is mandatory and audited. */
+export async function dismissFailedIngestionEvent(
+	client: SupabaseClient,
+	input: z.input<typeof dismissIngestionSchema>,
+	ctx: MovementRequestContext
+) {
+	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
+	if (!canViewFailedIngestion(ctx.permissions))
+		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
+	if (!uuid.safeParse(ctx.requestId).success)
+		throw new SettlementServiceError('validation', 'Falta identificar la solicitud.');
+	const value = parse(dismissIngestionSchema, input, 'Escribir el motivo.');
+	await call(client, 'ingestion_event_dismiss', {
+		p_event_id: value.eventId,
+		p_reason: value.reason,
+		p_request_id: ctx.requestId
+	});
 }
 type DrawAlertsRow = {
 	before_cutoff: {

@@ -31,7 +31,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	requirePermissionIn(locals.permissions, 'campaign.view');
 	const { report, id } = params;
 	if (!report || !id || !isReportExportKey(report) || !z.guid().safeParse(id).success) {
-		error(404, { message: 'Export not found.' });
+		error(404, { message: 'Exportación no encontrada.' });
 	}
 	const definition = REPORT_EXPORTS[report];
 	requirePermissionIn(locals.permissions, definition.permission);
@@ -39,7 +39,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	for (const extra of definition.alsoRequires ?? []) requirePermissionIn(locals.permissions, extra);
 
 	const format = url.searchParams.get('format')?.trim() || 'csv';
-	if (!isExportFormat(format)) error(400, { message: 'Invalid format: use csv or xlsx.' });
+	if (!isExportFormat(format)) error(400, { message: 'Formato no válido: usar csv o xlsx.' });
 	const operational = parseReportFilters(url.searchParams, todayInBuenosAires());
 	if (!operational.ok) error(400, { message: operational.message });
 	const financial = parseFinancialFilters(url.searchParams);
@@ -53,9 +53,9 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 			campaignId: id,
 			error: campaign.error
 		});
-		error(500, { message: 'Could not generate the export. Please try again.' });
+		error(500, { message: 'No se pudo generar la exportación. Volver a intentar.' });
 	}
-	if (!campaign.data) error(404, { message: 'Campaign not found.' });
+	if (!campaign.data) error(404, { message: 'Campaña no encontrada.' });
 
 	const loaded = await loadReportDataset(
 		locals.supabase,
@@ -67,16 +67,15 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 	if (!loaded.ok) {
 		if (loaded.kind === 'invalid') error(400, { message: loaded.message });
 		const code = loaded.error.code;
-		if (code === '42501')
-			error(403, { message: 'You do not have permission to export this report.' });
-		if (code === 'P0002') error(404, { message: 'Campaign or draw not found.' });
+		if (code === '42501') error(403, { message: 'No hay permiso para exportar este reporte.' });
+		if (code === 'P0002') error(404, { message: 'Campaña o sorteo no encontrado.' });
 		console.error('[reports] export failed', {
 			requestId: locals.requestId,
 			report,
 			campaignId: id,
 			error: loaded.error
 		});
-		error(500, { message: 'Could not generate the export. Please try again.' });
+		error(500, { message: 'No se pudo generar la exportación. Volver a intentar.' });
 	}
 
 	let body: string | Uint8Array;
@@ -89,7 +88,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 			campaignId: id,
 			error: cause
 		});
-		error(500, { message: 'Could not generate the export. Please try again.' });
+		error(500, { message: 'No se pudo generar la exportación. Volver a intentar.' });
 	}
 	console.info('[reports] export generated', {
 		requestId: locals.requestId,

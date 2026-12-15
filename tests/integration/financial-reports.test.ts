@@ -312,8 +312,8 @@ describe('financial and draw reports (local Supabase)', () => {
 		const bytes = new Uint8Array(await csv.arrayBuffer());
 		expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
 		const text = new TextDecoder().decode(bytes);
-		expect(text).toContain('Payment date,Method,Payments,Total');
-		expect(text).toContain(`${today},Cash,1,100.00`);
+		expect(text).toContain('Fecha de pago,Medio de pago,Pagos,Total');
+		expect(text).toContain(`${today},Efectivo,1,100.00`);
 
 		const xlsx = await exportReport(
 			exportEvent(users.treasurer, 'payments-by-date', { search: '?format=xlsx' })
@@ -321,14 +321,14 @@ describe('financial and draw reports (local Supabase)', () => {
 		const workbook = new ExcelJS.Workbook();
 		await workbook.xlsx.load((await xlsx.arrayBuffer()) as ArrayBuffer);
 		const row = (workbook.worksheets[0]!.getRow(2).values as unknown[]).slice(1);
-		expect(row).toEqual([today, 'Cash', 1, 100]);
+		expect(row).toEqual([today, 'Efectivo', 1, 100]);
 	});
 
 	it('exports the account detail, the roster and the prizes', async () => {
 		const ledger = await exportReport(
 			exportEvent(users.admin, 'collector-ledger', { search: `?collector=${collectorId}` })
 		);
-		expect(await ledger.text()).toContain('Running balance');
+		expect(await ledger.text()).toContain('Saldo acumulado');
 		const prizes = await exportReport(exportEvent(users.admin, 'prizes'));
 		expect(prizes.status).toBe(200);
 		expect(await status(() => exportReport(exportEvent(users.admin, 'collector-ledger')))).toBe(
@@ -344,7 +344,7 @@ describe('financial and draw reports (local Supabase)', () => {
 	it('enforces the export permissions: operator exports operational only, collector nothing', async () => {
 		const operational = await exportReport(exportEvent(users.operator, 'bonds-by-status'));
 		expect(operational.status).toBe(200);
-		expect(await operational.text()).toContain('Commercial status,Financial status');
+		expect(await operational.text()).toContain('Estado comercial,Estado financiero');
 		expect(await status(() => exportReport(exportEvent(users.operator, 'payments-by-date')))).toBe(
 			403
 		);

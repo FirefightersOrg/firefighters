@@ -301,7 +301,9 @@ describe('buyers (local Supabase)', () => {
 	});
 
 	it('finds a passport by its letters, alone or with its digits', async () => {
-		const letters = `Q${RUN.replace(/\W/g, '').toUpperCase().slice(0, 6)}`;
+		// The random part of RUN, not its start: the first characters are the clock's leading digits,
+		// which are the same on every run for weeks and made the stored passport a duplicate.
+		const letters = `Q${RUN.split('-')[1].toUpperCase().slice(0, 6)}`;
 		const stored = `${letters}123456`;
 		const id = await create(
 			operator,

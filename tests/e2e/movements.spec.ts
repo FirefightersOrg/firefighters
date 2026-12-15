@@ -121,7 +121,7 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		await operator.close();
 	});
 
-	test('SAN-228: a failed automated event is listed (no button) until the source resends it corrected; a treasurer does not see it', async ({
+	test('SAN-228: a failed automated event is listed until the source resends it corrected; a treasurer does not see it', async ({
 		browser
 	}) => {
 		const run = runId();
@@ -163,8 +163,7 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
 		expect(axe.violations).toEqual([]);
 
-		// There is no button: the source resends the corrected event, or the person loads it by hand.
-		await expect(section.getByRole('button')).toHaveCount(0);
+		// The source resends the corrected event, or the admin dismisses it (SAN-229) or loads it by hand.
 		await expect(section.getByText('se procesa solo')).toBeVisible();
 
 		// The cause is fixed (the source resends it with the account): the event goes away and the movement shows up.
@@ -207,5 +206,66 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 		await expect(tpage.locator('[data-failed-events]')).toHaveCount(0);
 		await expect(tpage.getByText('Volver a procesar')).toHaveCount(0);
 		await treasurer.close();
+	});
+
+	test('SAN-229: the admin dismisses a failed automated event with a reason, and a later resend creates no movement', async () => {
+		const run = runId();
+		const failedOp = `DISM${run}`;
+		const ref = `e2e-229-${run}`;
+		const ingest = (account: string | null, requestId: string, content = 'a') =>
+			serviceClient().rpc('movement_ingest', {
+				p_source: 'email',
+				p_source_ref: ref,
+				p_gross_amount: 1234,
+				p_currency: 'ARS',
+				p_paid_at: new Date(Date.now() - 86_400_000).toISOString(),
+				p_paid_at_precision: 'instant',
+				p_direction: 'in',
+				p_operation_number: failedOp,
+				p_receiving_account: account,
+				p_provider_fee: null,
+				p_concept: null,
+				p_payload: { payer: { tax_id: '20123456786' }, content },
+				p_verification_result: {},
+				p_verification: 'authenticated',
+				p_method: 'transfer',
+				p_collector_id: null,
+				p_created_by: null,
+				p_request_id: requestId
+			});
+		expect((await ingest(null, `${ref}-0`)).error).toBeNull();
+
+		const page = await admin.newPage();
+		await open(page, `/campaigns/${campaignId}/movimientos`);
+		const section = page.locator('[data-failed-events]');
+		const row = section.getByRole('listitem').filter({ hasText: failedOp });
+		await expect(row).toBeVisible();
+		await row.getByText('Descartar', { exact: true }).click();
+		// The reason is mandatory: the native validation keeps the empty form from posting.
+		await expect(row.getByLabel('Motivo')).toBeVisible();
+		const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+		expect(axe.violations).toEqual([]);
+		await row.getByLabel('Motivo').fill('El banco confirmó que fue un error');
+		await row.getByRole('button', { name: 'Descartar ingreso' }).click();
+		await expect(page.getByText('Se descartó el ingreso.')).toBeVisible();
+		await expect(page.locator('[data-failed-events]').getByText(failedOp)).toHaveCount(0);
+
+		// The dismissal is audited with the reason, and the audit holds no payer data.
+		const audit = await serviceClient()
+			.from('audit_log')
+			.select('new_value, old_value')
+			.eq('action', 'ingestion.dismiss')
+			.eq('new_value->>source_ref', ref);
+		expect(audit.data).toHaveLength(1);
+		expect(audit.data?.[0].new_value.reason).toBe('El banco confirmó que fue un error');
+		expect(JSON.stringify(audit.data)).not.toContain('20123456786');
+
+		// The source resends the event, even corrected: it is a replay and creates no movement.
+		const resend = await ingest('BOMBEROS', `${ref}-1`, 'b');
+		expect(resend.error).toBeNull();
+		expect(resend.data).toMatchObject({ created: false, replay: true, movement_id: null });
+		await open(page, `/campaigns/${campaignId}/movimientos`);
+		await expect(page.getByText(`operación ${failedOp}`)).toHaveCount(0);
+		await page.close();
 	});
 });
