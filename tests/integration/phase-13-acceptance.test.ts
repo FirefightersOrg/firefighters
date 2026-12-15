@@ -51,7 +51,6 @@ const users = {} as Record<Role, Caller>;
 
 const today = todayInBuenosAires();
 const dayShift = (days: number) => addDays(today, days);
-const yesterday = dayShift(-1);
 /** The cash payment is dated in the past on purpose: the reports must group by payment date. */
 const CASH_DATE = dayShift(-20);
 /**
@@ -370,7 +369,7 @@ beforeAll(async () => {
 			campaignId,
 			drawType: 'final',
 			name: 'Sorteo P13',
-			drawDate: yesterday,
+			drawDate: today, // SAN-183: the cutoff (today, 23:59) is not after the draw day
 			paymentCutoffAt: cutoff,
 			requiredInstallmentNumber: 1,
 			eligibilityRule: {}
@@ -414,7 +413,7 @@ beforeAll(async () => {
 			campaignId: otherCampaignId,
 			drawType: 'final',
 			name: 'Sorteo ajeno',
-			drawDate: yesterday,
+			drawDate: today, // SAN-183: the cutoff (today, 23:59) is not after the draw day
 			paymentCutoffAt: cutoff,
 			requiredInstallmentNumber: 1,
 			eligibilityRule: {}
