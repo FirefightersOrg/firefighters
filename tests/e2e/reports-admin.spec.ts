@@ -93,7 +93,14 @@ test('the movement reports export CSV and Excel from each tab (SAN-216)', async 
 		.getByRole('navigation', { name: 'Vistas del reporte' })
 		.getByRole('link', { name: 'Conciliación', exact: true })
 		.click();
+	// The tab switch is a client-side navigation: wait for it to settle before reading the export links,
+	// or the click can still hit the previous tab's link.
+	await expect(page).toHaveURL(/view=reconciliation/);
+	await expect(
+		page.getByRole('heading', { name: 'Conciliación de movimientos y pagos', exact: true })
+	).toBeVisible();
 	const xlsx = page.getByRole('link', { name: 'Exportar Excel', exact: true });
+	expect(await xlsx.getAttribute('href')).toContain('/reports/export/movement-reconciliation?');
 	const [workbook] = await Promise.all([page.waitForEvent('download'), xlsx.click()]);
 	expect(workbook.suggestedFilename()).toMatch(/^report-movement-reconciliation-.*\.xlsx$/);
 	expect(await workbook.failure()).toBeNull();
