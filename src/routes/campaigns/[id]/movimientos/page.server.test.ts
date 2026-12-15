@@ -6,17 +6,19 @@ vi.mock('$lib/server/services/movements', async (original) => {
 		...real,
 		readInbox: vi.fn(),
 		readDrawAlerts: vi.fn(),
-		readFailedIngestionEvents: vi.fn()
+		readFailedIngestionEvents: vi.fn(),
+		dismissFailedIngestionEvent: vi.fn()
 	};
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
+	dismissFailedIngestionEvent,
 	readDrawAlerts,
 	readFailedIngestionEvents,
 	readInbox
 } from '$lib/server/services/movements';
 import { NO_DRAW_ALERTS } from '$lib/domain/movements';
-import { load } from './+page.server';
+import { actions, load } from './+page.server';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
 const counts = { pending: 30, unidentified: 30, identified: 0, partially_applied: 0, review: 0 };
@@ -90,7 +92,10 @@ const failedEvent = {
 describe('SAN-228: failed ingestion events in the inbox', () => {
 	beforeEach(() => {
 		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
-		vi.mocked(readFailedIngestionEvents).mockResolvedValue([failedEvent] as never);
+		vi.mocked(readFailedIngestionEvents).mockResolvedValue({
+			events: [failedEvent],
+			total: 1
+		} as never);
 	});
 
 	it('loads them for who has ingestion.view and movement.identify', async () => {
@@ -109,7 +114,52 @@ describe('SAN-228: failed ingestion events in the inbox', () => {
 	it('a failure of the reader leaves the section out', async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.mocked(readFailedIngestionEvents).mockRejectedValue(new Error('rpc'));
-		expect(await load(event('', REPROCESS))).toMatchObject({ failedEvents: [] });
+		expect(await load(event('', REPROCESS))).toMatchObject({ failedEvents: [], failedTotal: 0 });
 		spy.mockRestore();
+	});
+});
+
+describe('SAN-229: dismissing a failed event', () => {
+	const post = (fields: Record<string, string>, permissions = REPROCESS) => {
+		const body = new FormData();
+		for (const [k, v] of Object.entries(fields)) body.set(k, v);
+		return {
+			...(event('', permissions) as object),
+			request: { formData: async () => body }
+		} as never;
+	};
+	const run = (e: never) => (actions.dismiss as (e: never) => Promise<unknown>)(e);
+	it('hands the load the total and a request id per event', async () => {
+		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
+		vi.mocked(readFailedIngestionEvents).mockResolvedValue({
+			events: [failedEvent],
+			total: 61
+		} as never);
+		const data = (await load(event('', REPROCESS))) as {
+			failedTotal: number;
+			failedEvents: { dismissRequestId: string }[];
+		};
+		expect(data.failedTotal).toBe(61);
+		expect(data.failedEvents[0].dismissRequestId).toMatch(/^[0-9a-f-]{36}$/);
+	});
+	it('dismisses with the reason and the request id of the form', async () => {
+		vi.mocked(dismissFailedIngestionEvent).mockResolvedValue(undefined);
+		const result = await run(post({ eventId: 'e1', reason: 'no se arregla', requestId: 'r1' }));
+		expect(result).toEqual({ success: true, message: 'Se descartó el ingreso.' });
+		expect(dismissFailedIngestionEvent).toHaveBeenCalledWith(
+			expect.anything(),
+			{ eventId: 'e1', reason: 'no se arregla' },
+			{ permissions: REPROCESS, requestId: 'r1' }
+		);
+	});
+	it('returns the error in Spanish to the form', async () => {
+		const { MovementServiceError } = await import('$lib/server/services/movements');
+		vi.mocked(dismissFailedIngestionEvent).mockRejectedValue(
+			new MovementServiceError('validation', 'Escribir el motivo.')
+		);
+		expect(await run(post({ eventId: 'e1', reason: '', requestId: 'r1' }))).toMatchObject({
+			status: 400,
+			data: { success: false, eventId: 'e1', message: 'Escribir el motivo.' }
+		});
 	});
 });

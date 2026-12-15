@@ -5,10 +5,12 @@ import {
 	clearReview,
 	confirmMovement,
 	createManualMovement,
+	dismissFailedIngestionEvent,
 	disposeMovement,
 	lookupSale,
 	mapMovementError,
 	readDrawAlerts,
+	readFailedIngestionEvents,
 	readInbox,
 	readMovement,
 	releaseAllocation,
@@ -406,5 +408,67 @@ describe('readDrawAlerts (S1-14)', () => {
 			kind: 'validation'
 		});
 		expect(c.rpc).not.toHaveBeenCalled();
+	});
+});
+
+describe('SAN-229: failed ingestion events', () => {
+	const admin = ['ingestion.view', 'movement.identify'];
+	const uuidReq = '00000000-0000-4000-8000-0000000000aa';
+	it('the reader returns the events and the total of failed ones', async () => {
+		const c = client([
+			{
+				event_id: id,
+				source: 'email',
+				received_at: '2026-12-10T15:00:00Z',
+				error: 'unsupported currency',
+				gross_amount: '100.50',
+				operation_number: null,
+				total_count: 61
+			}
+		]);
+		const r = await readFailedIngestionEvents(c as never, { permissions: admin });
+		expect(r.total).toBe(61);
+		expect(r.events).toHaveLength(1);
+		expect(r.events[0].grossAmount).toBe(100.5);
+		expect(c.rpc).toHaveBeenCalledWith('ingestion_events_failed', { p_limit: 50 });
+		expect(await readFailedIngestionEvents(client([]) as never, { permissions: admin })).toEqual({
+			events: [],
+			total: 0
+		});
+	});
+	it('the dismissal calls the RPC with the trimmed reason and the request id', async () => {
+		const c = client({ dismissed: true });
+		await dismissFailedIngestionEvent(
+			c as never,
+			{ eventId: id, reason: '  no se arregla  ' },
+			{ permissions: admin, requestId: uuidReq }
+		);
+		expect(c.rpc).toHaveBeenCalledWith('ingestion_event_dismiss', {
+			p_event_id: id,
+			p_reason: 'no se arregla',
+			p_request_id: uuidReq
+		});
+	});
+	it.each([
+		['no permission', ['ingestion.view'], uuidReq, 'x', 'No hay permiso para esta acción.'],
+		['null permissions', null, uuidReq, 'x', 'Algo salió mal'],
+		['no request id', admin, 'not-a-uuid', 'x', 'Falta identificar la solicitud.'],
+		['blank reason', admin, uuidReq, '   ', 'Escribir el motivo.'],
+		['long reason', admin, uuidReq, 'x'.repeat(501), 'Escribir el motivo.']
+	])('refuses before the RPC: %s', async (_n, permissions, requestId, reason, message) => {
+		const c = client({});
+		await expect(
+			dismissFailedIngestionEvent(c as never, { eventId: id, reason }, { permissions, requestId })
+		).rejects.toThrow(message);
+		expect(c.rpc).not.toHaveBeenCalled();
+	});
+	it('maps the database refusals to Spanish', () => {
+		expect(
+			mapMovementError({ code: '55000', message: 'only a failed ingestion event can be dismissed' })
+				.message
+		).toMatch(/ya no figura como fallido/);
+		expect(mapMovementError({ code: 'P0002', message: 'ingestion event not found' }).message).toBe(
+			'No se encontró el ingreso.'
+		);
 	});
 });

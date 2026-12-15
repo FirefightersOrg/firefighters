@@ -1,5 +1,5 @@
-import { error, redirect } from '@sveltejs/kit';
-import type { PageServerLoad } from './$types';
+import { error, fail, redirect } from '@sveltejs/kit';
+import type { Actions, PageServerLoad } from './$types';
 import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { pageParam, requireUuid } from '$lib/server/portal/route';
@@ -8,6 +8,7 @@ import {
 	INBOX_PAGE_SIZE,
 	MovementServiceError,
 	canViewFailedIngestion,
+	dismissFailedIngestionEvent,
 	readDrawAlerts,
 	readFailedIngestionEvents,
 	readInbox
@@ -43,19 +44,21 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		});
 		return NO_DRAW_ALERTS;
 	});
-	// SAN-228: failed automated events, only for who can reprocess them. They carry no campaign (the intake has none),
-	// so every campaign inbox lists them all. Advisory: a failure leaves the section out.
-	const failedEvents = canViewFailedIngestion(locals.permissions)
+	// SAN-228: failed automated events, only for who sees them and works the movements (ingestion.view and movement.identify).
+	// They carry no campaign (the intake has none), so every campaign inbox lists them all. Advisory: a failure leaves the
+	// section out. SAN-229: each row carries the request id of its dismissal, so a double submit is one dismissal.
+	const failed = canViewFailedIngestion(locals.permissions)
 		? await readFailedIngestionEvents(locals.supabase, ctx).catch(
-				(cause): FailedIngestionEvent[] => {
+				(cause): { events: FailedIngestionEvent[]; total: number } => {
 					console.error('[movements] failed ingestion events failed', {
 						requestId: locals.requestId,
 						error: cause
 					});
-					return [];
+					return { events: [], total: 0 };
 				}
 			)
-		: [];
+		: { events: [], total: 0 };
+	const failedEvents = failed.events.map((e) => ({ ...e, dismissRequestId: crypto.randomUUID() }));
 	let inbox: Awaited<ReturnType<typeof readInbox>>;
 	try {
 		inbox = await readInbox(locals.supabase, id, filter, page, ctx);
@@ -78,7 +81,35 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		...inbox,
 		alerts: await alerts,
 		failedEvents,
+		failedTotal: failed.total,
 		canConfirmSales: locals.permissions?.includes('sale.create') ?? false,
 		canCreate: locals.permissions?.includes('movement.create') ?? false
 	};
+};
+
+/** SAN-229: the admin discards a failed automated event, with a reason. The service checks the permission again. */
+export const actions: Actions = {
+	dismiss: async ({ locals, request, params, url }) => {
+		requireCampaignViewer(locals, url);
+		requirePermissionIn(locals.permissions, 'movement.view');
+		requireUuid(params.id, 'Campaña no encontrada.');
+		const form = await request.formData();
+		const eventId = String(form.get('eventId') ?? '');
+		const requestId = String(form.get('requestId') ?? '');
+		try {
+			await dismissFailedIngestionEvent(
+				locals.supabase,
+				{ eventId, reason: String(form.get('reason') ?? '') },
+				{ permissions: locals.permissions, requestId }
+			);
+			return { success: true, message: 'Se descartó el ingreso.' };
+		} catch (cause) {
+			const e = cause instanceof MovementServiceError ? cause : null;
+			return fail(e?.status ?? 500, {
+				success: false,
+				eventId,
+				message: e?.message ?? GENERIC_ERROR_MESSAGE
+			});
+		}
+	}
 };
