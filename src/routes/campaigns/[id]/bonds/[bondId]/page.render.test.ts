@@ -263,6 +263,36 @@ describe('/campaigns/[id]/bonds/[bondId] page', () => {
 		expect(body).not.toContain('Anular bono');
 	});
 
+	it('a member of a manual pata shows its pata status and who has the pata (SAN-180)', () => {
+		const body = renderPage(
+			record({
+				group: {
+					members: [],
+					memberOf: { pataId: PATA_ID, label: '0068 + 0069' },
+					pastPatas: []
+				}
+			}),
+			null,
+			{
+				pataStatus: 'delivered_to_collector',
+				parties: {
+					collector: { id: 'col', name: 'Jorge Medina', canOpen: false },
+					buyer: null
+				}
+			}
+		);
+		const text = body
+			.replace(/<!--.*?-->/g, '')
+			.replace(/<[^>]+>/g, ' ')
+			.replace(/\s+/g, ' ');
+		expect(text).toContain('En pata · Entregado al cobrador');
+		expect(text).toContain('Jorge Medina');
+		expect(body).toMatch(
+			new RegExp(`<a[^>]*href="/campaigns/${CAMPAIGN_ID}/bonds/${PATA_ID}"[^>]*data-in-pata-status`)
+		);
+		expect(body).not.toContain('Entregar a un cobrador');
+	});
+
 	it('a manual pata: members with links, ungroup action and ungroup history', () => {
 		const body = renderPage(
 			record({

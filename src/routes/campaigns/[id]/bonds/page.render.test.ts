@@ -3,6 +3,7 @@ import { render } from 'svelte/server';
 import type { Campaign } from '$lib/domain/campaigns';
 import { formatMoney } from '$lib/format';
 import type { BondListItem } from '$lib/server/bonds/list';
+import type { BondCommercialStatus } from '$lib/domain/bonds';
 import Page from './+page.svelte';
 
 const CAMPAIGN_ID = 'f0000000-0000-0000-0000-000000000001';
@@ -40,7 +41,11 @@ const EMPTY_VALUES = {
 	collector: ''
 };
 
-type Row = BondListItem & { collectorName: string | null; buyerName: string | null };
+type Row = BondListItem & {
+	collectorName: string | null;
+	buyerName: string | null;
+	pataStatus: BondCommercialStatus | null;
+};
 
 function bond(overrides: Partial<Row> = {}): Row {
 	return {
@@ -59,6 +64,7 @@ function bond(overrides: Partial<Row> = {}): Row {
 		unitCount: 1,
 		totalValue: '60000.00',
 		inPata: null,
+		pataStatus: null,
 		...overrides
 	};
 }
@@ -129,6 +135,30 @@ describe('/campaigns/[id]/bonds page', () => {
 		expect(body).toContain('En la pata');
 		expect(body).toContain('0068 + 0069');
 		expect(body).toContain(`href="/campaigns/${CAMPAIGN_ID}/bonds/${PATA_ID}"`);
+	});
+
+	it('a grouped member shows its pata status, neutral, never its own stored one (SAN-180)', () => {
+		const body = renderPage({
+			bonds: [
+				bond({
+					commercialStatus: 'available',
+					inPata: { pataId: PATA_ID, label: '0068 + 0069' },
+					pataStatus: 'sold',
+					buyerName: 'Ana Pérez',
+					collectorName: 'Jorge Medina'
+				})
+			]
+		});
+		const text = body
+			.replace(/<!--.*?-->/g, '')
+			.replace(/<[^>]+>/g, ' ')
+			.replace(/\s+/g, ' ');
+		expect(text).toContain('En pata · Vendido');
+		expect(text).not.toMatch(/0068 Disponible/);
+		expect(text).toContain('Vendido a Ana Pérez, lo cobra Jorge Medina');
+		expect(body).toMatch(
+			new RegExp(`<a[^>]*href="/campaigns/${CAMPAIGN_ID}/bonds/${PATA_ID}"[^>]*data-in-pata-status`)
+		);
 	});
 
 	it('says who has each bond or who bought it, and nothing when it cannot (audit A7)', () => {

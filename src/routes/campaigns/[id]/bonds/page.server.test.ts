@@ -119,6 +119,7 @@ describe('/campaigns/[id]/bonds', () => {
 				unitCount: 1,
 				totalValue: '60000.00',
 				inPata: null,
+				pataStatus: null,
 				collectorName: null,
 				buyerName: null
 			}
@@ -256,6 +257,46 @@ describe('/campaigns/[id]/bonds', () => {
 			typeLabel: 'Pata agrupada manualmente',
 			baseFormatted: ['0068', '0069']
 		});
+	});
+
+	it('a grouped member takes the status and the holder of its pata (SAN-180)', async () => {
+		const COLLECTOR = 'c0000000-0000-0000-0000-0000000000c1';
+		const { locals, chains } = setup({
+			list: { data: [listRow({ group_pata_id: PATA_ID })], error: null, count: 1 },
+			tables: {
+				bonds: {
+					data: [
+						{
+							id: BOND_ID,
+							current_collector_id: null,
+							current_buyer_id: null,
+							commercial_status: 'available'
+						},
+						{
+							id: PATA_ID,
+							current_collector_id: COLLECTOR,
+							current_buyer_id: null,
+							commercial_status: 'delivered_to_collector'
+						}
+					],
+					error: null
+				},
+				collectors: { data: [{ id: COLLECTOR, display_name: 'Jorge Medina' }], error: null }
+			}
+		});
+		const data = (await load(loadEvent(locals)))!;
+		expect(chains.bonds[0].in).toHaveBeenCalledWith('id', [BOND_ID, PATA_ID]);
+		expect(data.bonds[0]).toMatchObject({
+			commercialStatus: 'available',
+			pataStatus: 'delivered_to_collector',
+			collectorName: 'Jorge Medina'
+		});
+	});
+
+	it('a status filter leaves the grouped members out (SAN-180)', async () => {
+		const { locals, chains } = setup();
+		await load(loadEvent(locals, '?status=available'));
+		expect(chains.bond_list[0].is).toHaveBeenCalledWith('group_pata_id', null);
 	});
 
 	it('offers creation only with bond.create while the campaign is draft or active', async () => {
