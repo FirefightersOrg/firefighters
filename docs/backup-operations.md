@@ -276,7 +276,7 @@ It reports: bonds per campaign and status (count and value), payments per campai
 (credits minus debits, annulled entries excluded), frozen roster entry counts per draw (section 6;
 compare them with the source before reopening), prizes per draw and status with their winning
 numbers and awards (section 6b) and received money totals (sections 7-7d: movements per campaign, status and method; allocations per
-status and kind; claims per status; the settings row) and integrity checks that must return no rows
+status and kind; claims per status; the settings row with the legacy cutover state: `legacy_payments_enabled`, `legacy_cutover_at` and `legacy_cutover_by`, the last one as a profile id like every other user reference in the script) and integrity checks that must return no rows
 (sections 5a-5c, 6c, 7e-7g: live payments of a movement against its applied allocations, movement
 status against its allocations, live allocations exceeding the movement's gross). Differences must be explained by the
 accepted loss window only; anything else blocks reopening.

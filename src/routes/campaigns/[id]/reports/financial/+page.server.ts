@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			requestId: locals.requestId,
 			error: campaign.error
 		});
-		error(500, { message: 'Could not load the reports. Please try again.' });
+		error(500, { message: 'No se pudieron cargar los reportes. Volver a intentar.' });
 	}
 	if (!campaign.data) error(404, { message: CAMPAIGN_MESSAGES.notFound });
 
@@ -77,13 +77,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	);
 	if (failed?.error) {
 		const code = (failed.error as { code?: string }).code;
-		if (code === 'P0002') error(404, { message: 'Draw not found.' });
+		if (code === 'P0002') error(404, { message: 'Sorteo no encontrado.' });
 		console.error('[reports] financial report load failed', {
 			requestId: locals.requestId,
 			campaignId: params.id,
 			error: failed.error
 		});
-		error(500, { message: 'Could not load the reports. Please try again.' });
+		error(500, { message: 'No se pudieron cargar los reportes. Volver a intentar.' });
 	}
 	if (collectors.error) {
 		// The filter list is a convenience (it needs collector.view): the reports still render.

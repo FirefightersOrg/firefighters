@@ -62,35 +62,38 @@ export function parseReportFilters(params: URLSearchParams, today: string): Repo
 	const text = (name: string) => params.get(name)?.trim() || null;
 	const collectorId = text('collector');
 	if (collectorId && !z.guid().safeParse(collectorId).success) {
-		return { ok: false, message: 'Invalid collector filter.' };
+		return { ok: false, message: 'Filtro de cobrador no válido.' };
 	}
 	const kind = text('kind');
 	if (kind && !(BOND_KINDS as readonly string[]).includes(kind)) {
-		return { ok: false, message: 'Invalid bond type filter.' };
+		return { ok: false, message: 'Filtro de tipo de bono no válido.' };
 	}
 	const commercialStatus = text('status');
 	if (
 		commercialStatus &&
 		!(BOND_COMMERCIAL_STATUSES as readonly string[]).includes(commercialStatus)
 	) {
-		return { ok: false, message: 'Invalid commercial status filter.' };
+		return { ok: false, message: 'Filtro de estado comercial no válido.' };
 	}
 	const financialStatus = text('financial');
 	if (
 		financialStatus &&
 		!(BOND_FINANCIAL_STATUSES as readonly string[]).includes(financialStatus)
 	) {
-		return { ok: false, message: 'Invalid financial status filter.' };
+		return { ok: false, message: 'Filtro de estado financiero no válido.' };
 	}
 	const month = text('month') ?? today.slice(0, 7);
-	if (!MONTH.test(month)) return { ok: false, message: 'Invalid month: use YYYY-MM.' };
+	if (!MONTH.test(month)) return { ok: false, message: 'Mes no válido: usar el formato AAAA-MM.' };
 	const from = text('from');
 	const to = text('to');
 	if ((from && !isValidDate(from)) || (to && !isValidDate(to))) {
-		return { ok: false, message: 'Invalid date range: use YYYY-MM-DD.' };
+		return { ok: false, message: 'Rango de fechas no válido: usar el formato AAAA-MM-DD.' };
 	}
 	if (from && to && from > to)
-		return { ok: false, message: 'Invalid date range: from is after to.' };
+		return {
+			ok: false,
+			message: 'Rango de fechas no válido: la fecha desde es posterior a la fecha hasta.'
+		};
 	return {
 		ok: true,
 		filters: {

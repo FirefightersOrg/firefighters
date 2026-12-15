@@ -420,7 +420,7 @@ describe('overdue warning export, SAN-149 (local Supabase)', () => {
 			.replace(/^\uFEFF/, '')
 			.trim()
 			.split(/\r?\n/);
-		expect(lines[0]).toBe('Bond,Collector,Overdue installments,Overdue amount,Overdue since');
+		expect(lines[0]).toBe('Bono,Cobrador,Cuotas vencidas,Importe vencido,Mora desde');
 		expect(lines).toHaveLength(2);
 		const cells = lines[1]!.split(',');
 		expect(cells[0]).toBe('0077');
@@ -437,7 +437,7 @@ describe('overdue warning export, SAN-149 (local Supabase)', () => {
 		const text = await csv.text();
 		// No sale reaches N in this fixture: header only, with the screen's columns.
 		expect(text.replace(/^\uFEFF/, '').trim()).toBe(
-			'Bond,Collector,Overdue installments,Overdue amount,Overdue since'
+			'Bono,Cobrador,Cuotas vencidas,Importe vencido,Mora desde'
 		);
 		const xlsx = (await exportAs(users.admin, 'xlsx')) as Response;
 		expect(xlsx.status).toBe(200);

@@ -13,17 +13,17 @@ import { POSTGREST_MAX_ROWS } from '$lib/postgrest';
 export const PAYMENT_METHODS = ['cash', 'transfer'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
-	cash: 'Cash',
-	transfer: 'Transfer'
+	cash: 'Efectivo',
+	transfer: 'Transferencia'
 };
 
 export const SETTLEMENT_STATUSES = ['open', 'closed', 'corrected', 'annulled'] as const;
 export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
 export const SETTLEMENT_STATUS_LABELS: Record<SettlementStatus, string> = {
-	open: 'Open',
-	closed: 'Closed',
-	corrected: 'Corrected',
-	annulled: 'Annulled'
+	open: 'Abierta',
+	closed: 'Cerrada',
+	corrected: 'Corregida',
+	annulled: 'Anulada'
 };
 
 export const ROSTER_ELIGIBILITY_FILTERS = ['eligible', 'ineligible'] as const;
@@ -66,32 +66,35 @@ export function parseFinancialFilters(params: URLSearchParams): FinancialFilterR
 		return value && !z.guid().safeParse(value).success ? undefined : value;
 	};
 	const collectorId = guid('collector');
-	if (collectorId === undefined) return { ok: false, message: 'Invalid collector filter.' };
+	if (collectorId === undefined) return { ok: false, message: 'Filtro de cobrador no válido.' };
 	const drawId = guid('draw');
-	if (drawId === undefined) return { ok: false, message: 'Invalid draw filter.' };
+	if (drawId === undefined) return { ok: false, message: 'Filtro de sorteo no válido.' };
 	const method = text('method');
 	if (method && !(PAYMENT_METHODS as readonly string[]).includes(method)) {
-		return { ok: false, message: 'Invalid payment method filter.' };
+		return { ok: false, message: 'Filtro de medio de pago no válido.' };
 	}
 	const settlementStatus = text('settlement');
 	if (settlementStatus && !(SETTLEMENT_STATUSES as readonly string[]).includes(settlementStatus)) {
-		return { ok: false, message: 'Invalid settlement status filter.' };
+		return { ok: false, message: 'Filtro de estado de la rendición no válido.' };
 	}
 	const eligibility = text('eligibility');
 	if (eligibility && !(ROSTER_ELIGIBILITY_FILTERS as readonly string[]).includes(eligibility)) {
-		return { ok: false, message: 'Invalid eligibility filter.' };
+		return { ok: false, message: 'Filtro de elegibilidad no válido.' };
 	}
 	const prizeStatus = text('prize');
 	if (prizeStatus && !PRIZE_STATUS_VALUES.includes(prizeStatus)) {
-		return { ok: false, message: 'Invalid prize status filter.' };
+		return { ok: false, message: 'Filtro de estado del premio no válido.' };
 	}
 	const from = text('from');
 	const to = text('to');
 	if ((from && !isValidDate(from)) || (to && !isValidDate(to))) {
-		return { ok: false, message: 'Invalid date range: use YYYY-MM-DD.' };
+		return { ok: false, message: 'Rango de fechas no válido: usar el formato AAAA-MM-DD.' };
 	}
 	if (from && to && from > to) {
-		return { ok: false, message: 'Invalid date range: from is after to.' };
+		return {
+			ok: false,
+			message: 'Rango de fechas no válido: la fecha desde es posterior a la fecha hasta.'
+		};
 	}
 	return {
 		ok: true,
