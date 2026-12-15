@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { Campaign } from '$lib/domain/campaigns';
 import Page from './+page.svelte';
@@ -391,6 +391,15 @@ const financial = {
 };
 
 describe('campaign home: figures, balances and the next draw', () => {
+	// The page computes «hoy» from the real clock; freeze it well before the fixture's cutoff (15/12/2026).
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-10T12:00:00-03:00'));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it('shows no figures to a viewer without report permissions', () => {
 		const body = renderPage(campaign());
 		expect(body).not.toContain('dash-figures');
