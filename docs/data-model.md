@@ -1300,3 +1300,14 @@ From the reviews of #226 to #233; none closes a bug reachable today.
 - The campaign home leaves that part out of the cutoff item, because «cobro enviado sin procesar» already lists it. That item now says that, if the money is not processed before the roster of the nearest such draw is frozen, it does not count in that draw. Decided by Juan on #50. The inbox keeps showing every movement.
 - The cutoff item is a single one, for the draw with the nearest cutoff. It counts the other draws instead of repeating one item per open draw.
 - pgTAP `119`.
+
+### Members of a manual pata count through the pata (SAN-180)
+
+`20270176000000_bond_reports_count_patas_once.sql`.
+
+- A member of an active manual pata keeps its own stored status (`available`), because the bonds trigger does not let it move while grouped. Counting it made the inventory show it as available, with its value, and the pata again with the value of all its members.
+- `report_bonds_by_status` and `report_bonds_by_collector` leave out the active members of a manual pata. The campaign home totals read `report_bonds_by_status`. Once ungrouped, each bond counts on its own again.
+- The bonds list leaves the members out when it is filtered by commercial status, financial status or collector. Each member shows «En pata · <status of the pata>» with a link to the pata, and «Quién lo tiene» is the pata's holder. The member's record shows the same and offers no delivery, sale or payment: those happen on the pata.
+- Other places that count bonds were reviewed and need no change:
+  - the collector monthly summary, the buyer bond counts and the at-risk bonds count by collector, buyer or sale, which a grouped member never has;
+  - the groupable-bonds search and the import rollback already exclude active members.

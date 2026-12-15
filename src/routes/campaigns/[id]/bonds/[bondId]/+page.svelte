@@ -18,6 +18,7 @@
 		PageHeader,
 		Select,
 		StatusBadge,
+		statusMeta,
 		Table,
 		Textarea,
 		type TableColumn
@@ -104,7 +105,7 @@
 	);
 	const summary = $derived(
 		bondSummary({
-			commercialStatus: general.commercialStatus,
+			commercialStatus: data.pataStatus ?? general.commercialStatus,
 			collectorName: data.parties.collector?.name || null,
 			buyerName: data.parties.buyer?.name || null,
 			installments: data.installments.map((item) => ({
@@ -280,7 +281,25 @@
 			{/each}
 		</p>
 		<div class="flex flex-wrap gap-2">
-			<StatusBadge kind="bondCommercial" status={general.commercialStatus} />
+			{#if record.group.memberOf}
+				<!-- SAN-180: while grouped, the bond is what its pata is; its own stored status is not shown. -->
+				<a
+					href={resolve('/campaigns/[id]/bonds/[bondId]', {
+						id: campaign.id,
+						bondId: record.group.memberOf.pataId
+					})}
+					class="no-underline"
+					data-in-pata-status
+				>
+					<Badge
+						>{data.pataStatus
+							? `En pata · ${statusMeta('bondCommercial', data.pataStatus).label}`
+							: 'En pata'}</Badge
+					>
+				</a>
+			{:else}
+				<StatusBadge kind="bondCommercial" status={general.commercialStatus} />
+			{/if}
 			{#if general.commercialStatus === 'sold'}
 				<StatusBadge kind="bondFinancial" status={financialStatus} />
 			{/if}

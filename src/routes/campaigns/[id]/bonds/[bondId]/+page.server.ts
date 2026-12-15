@@ -145,6 +145,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const open = canLoadBonds(campaign.status);
 	const canDeliver = canDeliverBonds(campaign.status);
 	const isActiveManualPataMember = bond.activeGroup !== null;
+	// SAN-180: while grouped, the bond is where its pata is: its status, collector and buyer are the pata's.
+	const pataResult = bond.activeGroup
+		? await getBondById(locals.supabase, bond.activeGroup.pataBondId)
+		: { data: null, error: null };
+	if (pataResult.error) fail500(pataResult.error);
+	const holderBond = pataResult.data ?? bond;
 	const can = {
 		returnBond:
 			open &&
@@ -203,11 +209,11 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 				: Promise.resolve({ data: new Map(), error: null }),
 			// Who has the bond and who bought it (audit A3), read with the caller's own client: a role
 			// that cannot read them gets no name, and the record says so without it.
-			bond.currentCollectorId
-				? getCollector(locals.supabase, bond.currentCollectorId)
+			holderBond.currentCollectorId
+				? getCollector(locals.supabase, holderBond.currentCollectorId)
 				: Promise.resolve({ data: null, error: null }),
-			bond.currentBuyerId
-				? getBuyer(locals.supabase, bond.currentBuyerId)
+			holderBond.currentBuyerId
+				? getBuyer(locals.supabase, holderBond.currentBuyerId)
 				: Promise.resolve({ data: null, error: null })
 		]);
 	if (installmentsResult.error) fail500(installmentsResult.error);
@@ -255,6 +261,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			permissions: locals.permissions ?? []
 		}),
 		sale: activeSaleResult.data,
+		/** SAN-180: the status of the manual pata this bond is an active member of (null when not grouped). */
+		pataStatus: pataResult.data?.commercialStatus ?? null,
 		today: todayInBuenosAires(),
 		/** The current collector and buyer, by name; `canOpen` says whether the role may open the record. */
 		parties: {
@@ -279,9 +287,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		},
 		/** What the role may do next from the record (the page picks the one that fits the state). */
 		next: {
-			deliver: canDeliver && can_('bond.assign'),
-			sell: canDeliver && can_('sale.create'),
-			pay: can_('settlement.create', 'settlement.update_open')
+			// A grouped member is delivered, sold and paid through its pata (SAN-180).
+			deliver: canDeliver && can_('bond.assign') && !isActiveManualPataMember,
+			sell: canDeliver && can_('sale.create') && !isActiveManualPataMember,
+			pay: can_('settlement.create', 'settlement.update_open') && !isActiveManualPataMember
 		},
 		installments: (installmentsResult.data ?? []).map((installment) => ({
 			...installment,
