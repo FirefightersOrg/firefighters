@@ -15,6 +15,7 @@
 		EmptyState,
 		Field,
 		PageHeader,
+		Pagination,
 		Select,
 		StatusBadge,
 		Table,
@@ -443,22 +444,14 @@
 			{/if}
 
 			{#if pageCount > 1}
-				<nav aria-label="Páginas" class="flex items-center justify-between text-body-sm">
-					<span class="text-muted tabular-nums"
-						>Página {formatNumber(data.page)} de {formatNumber(pageCount)}, {formatNumber(
-							data.total
-						)} filas</span
-					>
-					<span class="flex gap-2">
-						{#if data.page > 1}<Button href={previewLink(data.filter, data.page - 1)}
-								>Anterior</Button
-							>{/if}
-						{#if data.page < pageCount}<Button href={previewLink(data.filter, data.page + 1)}
-								>Siguiente</Button
-							>{/if}
-					</span>
-				</nav>
+				<p class="m-0 text-body-sm text-muted tabular-nums">{formatNumber(data.total)} filas</p>
 			{/if}
+			<Pagination
+				page={data.page}
+				{pageCount}
+				hrefFor={(target) => previewLink(data.filter, target)}
+				label="Páginas de la vista previa"
+			/>
 		{/if}
 	</section>
 </div>

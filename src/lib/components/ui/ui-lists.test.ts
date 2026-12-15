@@ -319,7 +319,8 @@ describe('Pagination', () => {
 	it('is a named nav with the current page, in neutral Spanish', () => {
 		const body = render(Pagination, { props: { page: 2, pageCount: 3, hrefFor } }).body;
 		expect(body).toContain('<nav aria-label="Paginación"');
-		expect(body).toMatch(/aria-current="page"[^>]*>(?:<!---->)?Página 2 de 3/);
+		expect(body).toMatch(/>(?:<!---->)?Página 2 de 3/);
+		expect(body).not.toContain('aria-current');
 		expect(body).toMatch(
 			/<a[^>]*href="\/campaigns\/c\/bonds\?page=1"[^>]*rel="prev"[^>]*>[\s\S]*?Anterior/
 		);

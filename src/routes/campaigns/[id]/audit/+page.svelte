@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import {
-		Button,
 		Card,
 		EmptyState,
 		Field,
 		PageHeader,
+		Pagination,
 		Table,
 		TextInput,
 		FilterBar,
@@ -179,7 +179,7 @@
 	</p>
 
 	<p class="text-body-sm text-muted">
-		{formatNumber(data.entries.total)} registros. Página {data.entries.page}
+		{formatNumber(data.entries.total)} registros.
 	</p>
 	<Table {columns} {rows} stack caption="Registros de auditoría">
 		{#snippet cell({ row, column })}
@@ -198,14 +198,12 @@
 			<EmptyState title="Ningún registro coincide con los filtros" />
 		{/snippet}
 	</Table>
-	<nav aria-label="Páginas de la auditoría" class="flex gap-2">
-		{#if data.entries.page > 1}
-			<Button href={auditHref({ page: data.entries.page - 1 })}>Anterior</Button>
-		{/if}
-		{#if data.entries.page * data.entries.pageSize < data.entries.total}
-			<Button href={auditHref({ page: data.entries.page + 1 })}>Siguiente</Button>
-		{/if}
-	</nav>
+	<Pagination
+		page={data.entries.page}
+		pageCount={Math.max(1, Math.ceil(data.entries.total / data.entries.pageSize))}
+		hrefFor={(target) => auditHref({ page: target })}
+		label="Páginas de la auditoría"
+	/>
 
 	{#if data.detail}
 		<Card

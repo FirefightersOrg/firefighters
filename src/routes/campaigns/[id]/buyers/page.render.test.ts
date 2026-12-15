@@ -141,6 +141,6 @@ describe('buyers page', () => {
 		expect(body).toContain('q=Ada%20Lovelace&amp;type=individual');
 		expect(body).toContain('page=3');
 		expect(body).toContain('Página 2 de 3');
-		expect(body).toContain('← Anterior');
+		expect(body).toMatch(/rel="prev"[^>]*>.*Anterior/s);
 	});
 });

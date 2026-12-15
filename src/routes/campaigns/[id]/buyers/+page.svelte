@@ -2,7 +2,7 @@
 	import { institutionName } from '$lib/institution';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
-	import Pagination from '$lib/components/layout/Pagination.svelte';
+	import Pagination from '$lib/components/ui/Pagination.svelte';
 	import {
 		Button,
 		EmptyState,

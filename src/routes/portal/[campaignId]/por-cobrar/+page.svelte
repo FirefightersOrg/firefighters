@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { Badge, BondNumber, Button, EmptyState, Money, PageHeader } from '$lib/components/ui';
 	import CollectSheet, { type CollectTarget } from '$lib/components/portal/CollectSheet.svelte';
-	import PortalPagination from '$lib/components/portal/PortalPagination.svelte';
+	import Pagination from '$lib/components/ui/Pagination.svelte';
 	import { centsToDecimalString, parseMoneyInput } from '$lib/domain/money';
 	import { isDisplayStatusOverdue } from '$lib/domain/installment-state';
 	import { bondLabel } from '$lib/portal/labels';
@@ -159,10 +159,13 @@
 		</section>
 	{/each}
 
-	<PortalPagination
+	<Pagination
 		page={data.pagination.page}
 		pageCount={data.pagination.pageCount}
-		path={resolve('/portal/[campaignId]/por-cobrar', { campaignId: data.campaign.id })}
+		hrefFor={(target) => {
+			const path = resolve('/portal/[campaignId]/por-cobrar', { campaignId: data.campaign.id });
+			return target > 1 ? `${path}?page=${target}` : path;
+		}}
 		label="Páginas de cuotas por cobrar"
 	/>
 </div>
