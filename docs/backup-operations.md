@@ -232,21 +232,24 @@ and result).
      copies the whole database, auth and storage included.
    - **From a manual export (`data.sql`):** a plain `psql -f dump.sql` does not work on a fresh
      project. Supabase already owns the `auth`/`storage` schemas there, and the migrations seed
-     `roles`, `permissions` and `role_permissions`, so the copy stops on duplicate keys. Use this
-     sequence instead, which the local drill below checked:
+     some `public` rows (`roles`, `permissions`, `role_permissions`, `movement_settings` and one
+     `audit_log` row), so the copy stops on duplicate keys. Use this sequence instead, which the
+     drills below checked:
 
      ```sh
      supabase link --project-ref "$NEW_PROJECT_REF"
      supabase db push                      # applies supabase/migrations in order
      psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 -X --single-transaction \
-       -c 'truncate public.role_permissions, public.permissions, public.roles cascade' \
+       -f scripts/restore-empty-public.sql \
        -f data.sql
      ```
 
-     The truncate removes only the rows the migrations seed. The dump brings them back with their
-     original ids, so the `user_roles` rows keep pointing at the right roles. Run it in one
-     transaction: if anything fails, nothing is left half loaded. The dump does not carry the
-     migration history; `supabase db push` records it.
+     `scripts/restore-empty-public.sql` empties every `public` table, so the export brings the
+     seeded rows back with their original ids and the `user_roles` rows keep pointing at the right
+     roles. It empties the whole schema rather than a list of tables, because new migrations keep
+     seeding tables (the 2026-11-26 list missed `movement_settings`). Run it in one transaction: if
+     anything fails, nothing is left half loaded. The dump does not carry the migration history;
+     `supabase db push` records it.
 4. Validate integrity on the restored project: run `scripts/reconcile-backup.sql` (see below),
    check that migrations match `supabase/migrations` (`supabase migration list`), sign in with the
    administrator and open the main reports.
@@ -283,9 +286,10 @@ accepted loss window only; anything else blocks reopening.
 
 ### Restore drills
 
-| Date       | Where                         | Source                                                                               | Path          | Result                          |
-| ---------- | ----------------------------- | ------------------------------------------------------------------------------------ | ------------- | ------------------------------- |
-| 2026-11-26 | Local only (two local stacks) | Demo campaign: 240 bonds, 273 payments, 1,183 audit rows, 5 users; `data.sql` 1.7 MB | Manual export | Passed, after correcting step 3 |
+| Date       | Where                         | Source                                                                               | Path          | Result                                |
+| ---------- | ----------------------------- | ------------------------------------------------------------------------------------ | ------------- | ------------------------------------- |
+| 2026-11-26 | Local only (two local stacks) | Demo campaign: 240 bonds, 273 payments, 1,183 audit rows, 5 users; `data.sql` 1.7 MB | Manual export | Passed, after correcting step 3       |
+| 2026-12-17 | Local rehearsal for SAN-157   | Demo campaign: 240 bonds, 272 payments, 1,190 audit rows, 5 users; `data.sql` 1.7 MB | Manual export | Passed, after correcting step 3 again |
 
 Details of the 2026-11-26 drill:
 
@@ -297,3 +301,13 @@ Details of the 2026-11-26 drill:
   - Anonymous reads are refused (42501), and every `public` table has RLS on.
   - A new settlement continues the numbering (16 after 15).
 - **Not covered.** Storage objects: the local target runs without the storage service, and the demo has no files. The real-project drill (SAN-157) is still pending. It must restore into a Supabase project and record who gives the OK to load real data.
+
+Details of the 2026-12-17 rehearsal (before the cloud drill of SAN-157):
+
+- **Finding.** The step 3 sequence of 2026-11-26 stopped on `duplicate key value violates unique constraint "movement_settings_pkey"`. Since SAN-216 and SAN-218 the migrations also seed `movement_settings` and write one `audit_log` row. Step 3 now empties the whole `public` schema with `scripts/restore-empty-public.sql`, so the next seeded table does not break it again.
+- **Steps.** Source: `main` at migration `20270178000000`, with `seed:admin` and `seed:demo`. Dump in 3.6 s, load in 3.3 s.
+- **Checks.**
+  - `scripts/reconcile-backup.sql` output identical to the source (98 lines).
+  - Same extensions, table count, migration count (119), users, roles, permissions and audit rows on both sides.
+  - The administrator signs in, gets their 72 permissions and sees both campaigns.
+  - Anonymous reads are refused (42501), and every `public` table has RLS on.
