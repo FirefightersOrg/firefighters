@@ -23,8 +23,10 @@ export interface MpPayment {
 	money_release_date?: string | null;
 	fee_details?: { type?: string; amount?: number; fee_payer?: string }[];
 	transaction_details?: { bank_transfer_id?: number | string | null; [k: string]: unknown };
+	collector_id?: number | string | null;
 	point_of_interaction?: {
 		type?: string;
+		sub_type?: string;
 		transaction_data?: {
 			e2e_id?: string | null;
 			bank_info?: {

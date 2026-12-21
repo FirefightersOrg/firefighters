@@ -73,7 +73,7 @@ function describePayment(p: MpPayment, receivingAccount?: string) {
 		`status=${n(p.status)} (${n(p.status_detail)}) operation_type=${n(p.operation_type)}`
 	);
 	console.log(
-		`payment_type_id=${n(p.payment_type_id)} payment_method_id=${n(p.payment_method_id)} poi.type=${n(p.point_of_interaction?.type)}`
+		`payment_type_id=${n(p.payment_type_id)} payment_method_id=${n(p.payment_method_id)} poi.type=${n(p.point_of_interaction?.type)} poi.sub_type=${n(p.point_of_interaction?.sub_type)}`
 	);
 	const fees = (p.fee_details ?? []).map((f) => `${f.type}:${f.amount}`).join(', ') || 'none';
 	console.log(
@@ -86,6 +86,10 @@ function describePayment(p: MpPayment, receivingAccount?: string) {
 		`candidate ids: transaction_details.bank_transfer_id=${n(p.transaction_details?.bank_transfer_id)} ` +
 			`transaction_details.external_resource_url=${p.transaction_details?.external_resource_url ? 'present' : 'missing'} ` +
 			`transaction_data.e2e_id=${n(p.point_of_interaction?.transaction_data?.e2e_id)}`
+	);
+	const sameId = p.payer?.id != null && String(p.payer.id) === String(p.collector_id);
+	console.log(
+		`payer.id == collector_id (payer is the receiving account): ${sameId ? 'YES' : 'no'}`
 	);
 	console.log('personal/payer fields (masked):');
 	for (const [path, state] of collectPersonalFields(p)) console.log(`  ${path}: ${state}`);

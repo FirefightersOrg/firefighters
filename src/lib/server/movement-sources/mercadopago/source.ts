@@ -64,16 +64,35 @@ function str(v: unknown): string | null {
 	return null;
 }
 
+/** Operation types that are money received by the collector. Anything else (investment, withdrawals...) is refused. */
+const INCOMING_OPERATION_TYPES = new Set(['account_fund', 'money_transfer', 'regular_payment']);
+
+/** Descriptions Mercado Pago fills in by default: they say nothing the payer wrote. */
+const GENERIC_DESCRIPTIONS = new Set(['bank transfer', 'varios', 'transferencia']);
+
 /**
- * Payer mapping. TODO(SAN-mp-probe): conservative until `scripts/mp-probe.ts` confirms against real
- * payments. Only `point_of_interaction.transaction_data.bank_info.payer` is read. The top-level
- * `payer.*` is deliberately NOT used: for bank transfers into a Mercado Pago account it may describe the
- * receiving account itself, and storing our own account as "the payer" would corrupt payer matching.
- * Key names inside `bank_info.payer` are guesses (`long_name`, `identification`, `account_id`/`cbu`,
- * `alias`) and must be confirmed.
+ * Payer mapping, from the 2026-12-21 probe (docs/mercadopago-probe.md):
+ * - Bank -> CVU (`account_fund`, `INTER_PSP`): top-level `payer.*` is the RECEIVING account itself and
+ *   `bank_info.payer` is all null. It is never mapped from the top level.
+ * - Mercado Pago -> Mercado Pago (`money_transfer`, `INTRA_PSP`): top-level `payer` is the sender; only
+ *   its CUIT/CUIL is taken (no names arrive).
+ * - `bank_info.payer` is kept as a future-proof fallback, used only when it carries non-null values.
+ * Defensive guard: a payer whose id equals `collector_id` is the receiving account and is dropped.
  */
 function mapPayer(p: MpPayment): NormalizedPayer | undefined {
-	const bp = p.point_of_interaction?.transaction_data?.bank_info?.payer;
+	const poi = p.point_of_interaction;
+	const intra = poi?.sub_type === 'INTRA_PSP' || p.operation_type === 'money_transfer';
+	const top = p.payer;
+	if (intra && top && typeof top === 'object') {
+		const isCollector = str(top.id) !== null && str(top.id) === str(p.collector_id);
+		const ident = top.identification as Record<string, unknown> | null | undefined;
+		const type = str(ident?.type)?.toUpperCase();
+		const digits = str(ident?.number)?.replace(/\D/g, '') || null;
+		if (!isCollector && digits && (type === 'CUIT' || type === 'CUIL')) {
+			return { holderName: null, taxId: digits, cbu: null, alias: null };
+		}
+	}
+	const bp = poi?.transaction_data?.bank_info?.payer;
 	if (!bp || typeof bp !== 'object') return undefined;
 	const rec = bp as Record<string, unknown>;
 	const ident = rec.identification as Record<string, unknown> | string | number | undefined;
@@ -115,6 +134,8 @@ export function normalizeMercadoPago(
 
 	const sourceRef = str(p.id);
 	if (!sourceRef || !/^\d+$/.test(sourceRef)) return fail('missing_id');
+	if (!INCOMING_OPERATION_TYPES.has(p.operation_type ?? ''))
+		return fail(`operation_type_${p.operation_type ?? 'missing'}`);
 	if (p.status !== 'approved') return fail(`status_${p.status ?? 'missing'}`);
 	if ((p.transaction_amount_refunded ?? 0) > 0) return fail('refunded');
 
@@ -137,13 +158,17 @@ export function normalizeMercadoPago(
 		providerFee = toDecimalString(cents / 100)!;
 	}
 
-	// Operation number. `transaction_details.bank_transfer_id` is the bank-side transfer id of the credit
-	// (what a bank statement shows); `transaction_data.e2e_id` is the interbank end-to-end id of the
-	// transfer. Which one matches the statement/email operation number is to be confirmed by the probe
-	// (TODO); bank_transfer_id wins when both exist. Only sent with a receiving account (see config).
+	// Operation number: `transaction_data.e2e_id` (interbank end-to-end id, the one most likely to match a
+	// statement or email) first, then `transaction_details.bank_transfer_id`. Both are kept in
+	// verificationResult for later reconciliation. Only sent with a receiving account (see config).
 	const td = p.point_of_interaction?.transaction_data;
-	const operationNumber =
-		str(p.transaction_details?.bank_transfer_id) ?? str(td?.e2e_id) ?? undefined;
+	const e2eId = str(td?.e2e_id);
+	const bankTransferId = str(p.transaction_details?.bank_transfer_id);
+	const operationNumber = e2eId ?? bankTransferId ?? undefined;
+	const description = str(p.description);
+	const concept =
+		description && !GENERIC_DESCRIPTIONS.has(description.toLowerCase()) ? description : undefined;
+	const payer = mapPayer(p);
 
 	const movement: NormalizedMovement = {
 		sourceRef,
@@ -156,15 +181,18 @@ export function normalizeMercadoPago(
 		direction: 'in',
 		...(operationNumber && receivingAccount ? { operationNumber, receivingAccount } : {}),
 		...(providerFee !== undefined ? { providerFee } : {}),
-		...(str(p.description) ? { concept: str(p.description)! } : {}),
-		...(mapPayer(p) ? { payer: mapPayer(p) } : {}),
+		...(concept ? { concept } : {}),
+		...(payer ? { payer } : {}),
 		raw: redactedRaw(p),
 		verification: 'provider_confirmed',
 		verificationResult: {
 			check: 'fetched_from_provider_by_id',
 			provider: 'mercadopago',
 			status: p.status,
-			operation_type: p.operation_type ?? null
+			operation_type: p.operation_type ?? null,
+			sub_type: p.point_of_interaction?.sub_type ?? null,
+			bank_transfer_id: bankTransferId,
+			e2e_id: e2eId
 		}
 	};
 	return { ok: true, movement };

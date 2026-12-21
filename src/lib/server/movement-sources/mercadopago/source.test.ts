@@ -59,7 +59,7 @@ describe('normalizeMercadoPago', () => {
 			paidAtPrecision: 'instant',
 			direction: 'in',
 			providerFee: '10.30',
-			operationNumber: '987654321',
+			operationNumber: 'E0000000000000000000000000000000',
 			receivingAccount: 'CVU-TEST-1',
 			concept: 'Bono 123',
 			verification: 'provider_confirmed',
@@ -81,12 +81,15 @@ describe('normalizeMercadoPago', () => {
 		expect(r.movement.payer?.taxId).not.toBe('20111111112');
 	});
 
-	it('falls back to date_created and to e2e_id, and omits the operation number without receiving account', () => {
-		const p = payment({ date_approved: null, transaction_details: {} });
+	it('falls back to date_created and to bank_transfer_id, and omits the operation number without receiving account', () => {
+		const p = payment({
+			date_approved: null,
+			point_of_interaction: { type: 'PSP_TRANSFER', transaction_data: {} }
+		});
 		const r = normalizeMercadoPago(fetched(p), 'A');
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.paidAt).toBe('2026-12-01T10:00:00.000-03:00');
-		expect(r.movement.operationNumber).toBe('E0000000000000000000000000000000');
+		expect(r.movement.operationNumber).toBe('987654321');
 		const noAcc = normalizeMercadoPago(fetched(payment()));
 		if (!noAcc.ok) throw new Error('expected ok');
 		expect(noAcc.movement.operationNumber).toBeUndefined();
@@ -128,6 +131,127 @@ describe('normalizeMercadoPago', () => {
 	it('passes a non-ARS payment through so the DB records it as failed', () => {
 		const r = normalizeMercadoPago(fetched(payment({ currency_id: 'USD' })));
 		expect(r.ok && r.movement.currency).toBe('USD');
+	});
+});
+
+const accountFund = (over: Partial<MpPayment> = {}): MpPayment => ({
+	id: 2000000001,
+	status: 'approved',
+	operation_type: 'account_fund',
+	payment_type_id: 'bank_transfer',
+	payment_method_id: 'cvu',
+	currency_id: 'ARS',
+	transaction_amount: 5000,
+	date_created: '2026-12-02T09:00:00.000-03:00',
+	date_approved: '2026-12-02T09:00:02.000-03:00',
+	description: 'Bank Transfer',
+	collector_id: 777,
+	// The top-level payer is the RECEIVING account itself.
+	payer: {
+		id: 777,
+		email: 'owner@example.test',
+		identification: { type: 'CUIT', number: '30111111119' }
+	},
+	transaction_details: { bank_transfer_id: 123456789012 },
+	point_of_interaction: {
+		type: 'PSP_TRANSFER',
+		sub_type: 'INTER_PSP',
+		transaction_data: {
+			e2e_id: '1234567890123456789',
+			bank_info: { payer: { identification: {}, long_name: null }, collector: {} }
+		}
+	},
+	...over
+});
+const mpToMp = (over: Partial<MpPayment> = {}): MpPayment => ({
+	id: 2000000002,
+	status: 'approved',
+	operation_type: 'money_transfer',
+	payment_type_id: 'account_money',
+	payment_method_id: 'account_money',
+	currency_id: 'ARS',
+	transaction_amount: 700,
+	date_approved: '2026-12-02T11:00:00.000-03:00',
+	description: 'Varios',
+	collector_id: 777,
+	payer: {
+		id: 888,
+		email: 'sender@example.test',
+		identification: { type: 'CUIT', number: '20-22222222-2' }
+	},
+	point_of_interaction: {
+		type: 'PSP_TRANSFER',
+		sub_type: 'INTRA_PSP',
+		transaction_data: { e2e_id: '00000000-0000-4000-8000-000000000abc' }
+	},
+	...over
+});
+
+describe('real-probe cases (synthetic values)', () => {
+	it('bank -> CVU: no payer, no generic concept, e2e id preferred, both ids kept', () => {
+		const r = normalizeMercadoPago(fetched(accountFund()), 'ACC');
+		if (!r.ok) throw new Error('expected ok');
+		expect(r.movement.payer).toBeUndefined();
+		expect(r.movement.concept).toBeUndefined();
+		expect(r.movement.providerFee).toBeUndefined();
+		expect(r.movement.operationNumber).toBe('1234567890123456789');
+		expect(r.movement.verificationResult).toMatchObject({
+			bank_transfer_id: '123456789012',
+			e2e_id: '1234567890123456789',
+			sub_type: 'INTER_PSP'
+		});
+	});
+
+	it('MP -> MP: sender CUIT only, digits only, no name', () => {
+		const r = normalizeMercadoPago(fetched(mpToMp()), 'ACC');
+		if (!r.ok) throw new Error('expected ok');
+		expect(r.movement.payer).toEqual({
+			holderName: null,
+			taxId: '20222222222',
+			cbu: null,
+			alias: null
+		});
+		expect(r.movement.concept).toBeUndefined();
+		expect(r.movement.operationNumber).toBe('00000000-0000-4000-8000-000000000abc');
+	});
+
+	it('drops a payer that is the collector itself, even for money_transfer', () => {
+		const r = normalizeMercadoPago(
+			fetched(
+				mpToMp({ payer: { id: 777, identification: { type: 'CUIT', number: '30111111119' } } })
+			)
+		);
+		if (!r.ok) throw new Error('expected ok');
+		expect(r.movement.payer).toBeUndefined();
+	});
+
+	it('keeps a real concept and maps bank_info.payer only when it has values', () => {
+		const p = accountFund({ description: 'Cuota bono 7' });
+		p.point_of_interaction!.transaction_data!.bank_info = {
+			payer: { long_name: 'Ana Perez', identification: { number: '27222222223' } }
+		};
+		const r = normalizeMercadoPago(fetched(p));
+		if (!r.ok) throw new Error('expected ok');
+		expect(r.movement.concept).toBe('Cuota bono 7');
+		expect(r.movement.payer).toMatchObject({ holderName: 'Ana Perez', taxId: '27222222223' });
+	});
+
+	it.each(['investment', 'cellphone_recharge', 'money_exchange', undefined])(
+		'refuses operation_type %s',
+		(t) => {
+			const r = normalizeMercadoPago(
+				fetched(accountFund({ operation_type: t, status: 'approved' }))
+			);
+			expect(r).toMatchObject({ ok: false, reason: `operation_type_${t ?? 'missing'}` });
+		}
+	);
+
+	it('an authorized investment is never a movement', () => {
+		expect(
+			normalizeMercadoPago(
+				fetched(accountFund({ operation_type: 'investment', status: 'authorized' }))
+			).ok
+		).toBe(false);
 	});
 });
 
