@@ -123,6 +123,18 @@ describe('decideRouteAccess', () => {
 		expect(access('/logout', { method: 'POST' })).toEqual({ kind: 'allow' });
 	});
 
+	it('opens only the exact Mercado Pago webhook path', () => {
+		expect(access('/api/webhooks/mercadopago', { method: 'POST' })).toEqual({ kind: 'allow' });
+		for (const path of [
+			'/api/webhooks',
+			'/api/webhooks/other',
+			'/api/webhooks/mercadopago/',
+			'/api/webhooks/mercadopago/extra'
+		]) {
+			expect(access(path, { method: 'POST' })).toEqual({ kind: 'unauthorized' });
+		}
+	});
+
 	it('redirects anonymous visitors of a protected page to /login, keeping path and query', () => {
 		expect(access('/campaigns/42/bonds?page=2')).toEqual({
 			kind: 'redirect',
