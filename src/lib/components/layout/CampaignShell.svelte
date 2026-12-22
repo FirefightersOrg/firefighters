@@ -5,7 +5,12 @@
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
 	import { setPageHeaderRoots } from '$lib/components/ui/page-header-context';
-	import { campaignNav, type CampaignNavItem, type CampaignSectionKey } from '$lib/navigation';
+	import {
+		campaignNav,
+		hasHelp,
+		type CampaignNavItem,
+		type CampaignSectionKey
+	} from '$lib/navigation';
 
 	/**
 	 * The shell of a campaign (UX plan PR 5): the institution and the campaign in the top bar with the
@@ -38,6 +43,7 @@
 	// The campaign page has its own search as its first thing; everywhere else it is in the top bar.
 	const showSearch = $derived(canSearchCampaign(permissions) && !onHome);
 	const canPortal = $derived(permissions.includes('bond.view_own'));
+	const canHelp = $derived(hasHelp(permissions));
 	const moreCurrent = $derived(nav.more.some((group) => group.items.some((item) => item.current)));
 
 	let moreOpen = $state(false);
@@ -234,6 +240,7 @@
 		<ul class="m-0 mt-5 list-none border-t border-border p-0 pt-3">
 			<li><a href={resolve('/campaigns')} class={railLink}>Cambiar de campaña</a></li>
 			{#if canPortal}<li><a href={resolve('/portal')} class={railLink}>Mi portal</a></li>{/if}
+			{#if canHelp}<li><a href={resolve('/ayuda')} class={railLink}>Ayuda</a></li>{/if}
 		</ul>
 	</nav>
 
@@ -318,6 +325,7 @@
 		<ul class="m-0 mt-3 list-none border-t border-border p-0 pt-3">
 			<li><a href={resolve('/campaigns')} class={sheetLink}>Cambiar de campaña</a></li>
 			{#if canPortal}<li><a href={resolve('/portal')} class={sheetLink}>Mi portal</a></li>{/if}
+			{#if canHelp}<li><a href={resolve('/ayuda')} class={sheetLink}>Ayuda</a></li>{/if}
 		</ul>
 		<div class="mt-3 flex items-center justify-between gap-3 border-t border-border px-3 pt-3">
 			{#if fullName}<span class="min-w-0 truncate text-body-sm text-muted">{fullName}</span>{/if}

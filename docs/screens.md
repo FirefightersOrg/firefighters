@@ -274,3 +274,7 @@ MVP reports:
 - Collector current account.
 - Draw roster.
 - Winners and prizes.
+
+### Help (SAN-241)
+
+Route: `/ayuda`, for any active user; each person sees only the tasks their permissions allow (collectors have none yet, so the navigation entry is hidden). Tasks are listed in work order; each has a short silent video (`static/tutorial/<slug>.mp4`, optional poster `<slug>.jpg`, `preload="none"`) and three to five steps, walked with «Anterior» and «Siguiente». All content lives in `src/lib/domain/help-tasks.ts`. A task without its video file shows «Video próximamente»; the file list is read at build time.

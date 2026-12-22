@@ -148,6 +148,7 @@ const CORE = new Set([
 ]);
 /** Screens whose content does not depend on the prize workflow stage. */
 const ROUTES: Route[] = [
+	r('help', () => '/ayuda'),
 	r('campaigns list', () => '/campaigns'),
 	r('campaign new', () => '/campaigns/new'),
 	r('campaign detail', campaign),
