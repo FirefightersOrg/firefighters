@@ -80,6 +80,16 @@ describe('new draw', () => {
 			expect.anything()
 		);
 	});
+	it('accepts a final draw submitted without a required installment (SAN-246)', async () => {
+		const withoutInstallment: Record<string, string> = { ...valid, drawType: 'final' };
+		delete withoutInstallment.requiredInstallmentNumber;
+		await run(['campaign.view', 'draw.create'], withoutInstallment);
+		expect(createDraw).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ drawType: 'final', requiredInstallmentNumber: null }),
+			expect.anything()
+		);
+	});
 	it('maps service errors and redirects after the try', async () => {
 		vi.mocked(createDraw).mockRejectedValueOnce(
 			new DrawServiceError('conflict', 'Already exists.')

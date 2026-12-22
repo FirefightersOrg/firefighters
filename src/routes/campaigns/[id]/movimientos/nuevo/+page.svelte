@@ -87,7 +87,7 @@
 	<Field
 		label="Concepto"
 		optional
-		hint="Tal como figura. Si nombra un número de bono, el sistema lo sugiere."
+		hint="Tal como figura. Si nombra un bono y el importe cubre justo una o más de sus cuotas pendientes, empezando por la más antigua, se le asigna. Después una persona lo confirma."
 		error={fieldError('concept')}
 	>
 		<Textarea name="concept" rows={2} maxlength={200} value={value('concept')} />

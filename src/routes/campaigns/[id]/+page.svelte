@@ -472,7 +472,8 @@
 									{/if}
 								</p>
 								<p class="m-0 text-body-sm text-muted">
-									{DRAW_TYPE_LABELS[nextDraw.type as DrawType] ?? 'Sorteo'}, {nextDraw.requiredInstallmentNumber
+									{DRAW_TYPE_LABELS[nextDraw.type as DrawType] ?? 'Sorteo'}, {nextDraw.type !==
+										'final' && nextDraw.requiredInstallmentNumber
 										? `exige la cuota ${nextDraw.requiredInstallmentNumber} paga`
 										: 'exige el pago total'}
 								</p>

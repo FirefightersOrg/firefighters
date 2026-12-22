@@ -174,8 +174,13 @@
 				<dd class="m-0">{cutoffDisplay} (hora de Buenos Aires)</dd>
 			</div>
 			<div>
-				<dt class="text-body-sm text-muted">Cuota requerida</dt>
-				<dd class="m-0">{draw.requiredInstallmentNumber ?? 'No aplica'}</dd>
+				{#if draw.drawType === 'final'}
+					<dt class="text-body-sm text-muted">Quién participa</dt>
+					<dd class="m-0">Solo participan los bonos pagados en su totalidad.</dd>
+				{:else}
+					<dt class="text-body-sm text-muted">Cuota requerida</dt>
+					<dd class="m-0">{draw.requiredInstallmentNumber ?? 'No aplica'}</dd>
+				{/if}
 			</div>
 		</dl>
 	</div>
@@ -334,19 +339,21 @@
 						>
 							<TextInput name="paymentCutoffLocal" type="datetime-local" value={localCutoff} />
 						</Field>
-						<Field
-							label="Cuota requerida"
-							id="requiredInstallmentNumber"
-							error={errors.requiredInstallmentNumber?.[0]}
-						>
-							<TextInput
-								name="requiredInstallmentNumber"
-								type="number"
-								min="1"
-								max={data.campaign.installmentCount}
-								value={draw.requiredInstallmentNumber ?? ''}
-							/>
-						</Field>
+						{#if draw.drawType !== 'final'}
+							<Field
+								label="Cuota requerida"
+								id="requiredInstallmentNumber"
+								error={errors.requiredInstallmentNumber?.[0]}
+							>
+								<TextInput
+									name="requiredInstallmentNumber"
+									type="number"
+									min="1"
+									max={data.campaign.installmentCount}
+									value={draw.requiredInstallmentNumber ?? ''}
+								/>
+							</Field>
+						{/if}
 						<Field
 							label="Cuota requerida para consuelo"
 							id="consolationRequiredInstallmentNumber"

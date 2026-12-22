@@ -103,9 +103,11 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 		const countdown = cutoffCountdown(draw.paymentCutoffAt, input.now);
 		// Once the roster is frozen, or the cutoff passed, the bonds are out; before that, they may be.
 		const out = draw.status === 'roster_frozen' || countdown.state === 'passed';
-		const requires = draw.requiredInstallmentNumber
-			? `El sorteo exige la cuota ${draw.requiredInstallmentNumber} paga.`
-			: 'El sorteo exige el pago total.';
+		// A final draw takes only fully paid bonds, whatever installment is stored (SAN-246).
+		const requires =
+			draw.type !== 'final' && draw.requiredInstallmentNumber
+				? `El sorteo exige la cuota ${draw.requiredInstallmentNumber} paga.`
+				: 'El sorteo exige el pago total.';
 		const cutoff = formatDateTime(draw.paymentCutoffAt);
 		const when = out
 			? `El corte fue el ${cutoff}.`
