@@ -16,6 +16,11 @@ Method: personal Mercado Pago account, production access token, 3 real payments,
 | Latency in `payments/search`                               | Seconds                                                                                                                                                                        | Seconds                                                                                                                                                                                                    | n/a                                                                                                  |
 | `settlement_report` (re-checked 2026-12-22)                | `SETTLEMENT` row, `cvu` / `bank_transfer`, fee 0, taxes 0. `PAYER_NAME`, `PAYER_ID_TYPE`, `PAYER_ID_NUMBER`, `DESCRIPTION` and `POI_BANK_NAME` all **empty**, despite the docs | `SETTLEMENT` row, `available_money` / `available_money`, fee 0. `PAYER_NAME` (sender's full name), `PAYER_ID_TYPE` CUIT and `PAYER_ID_NUMBER` (not the receiving account) **present**; `DESCRIPTION` empty | Not re-checked                                                                                       |
 
+## Case D: search results are not only money received
+
+- `/v1/payments/search` with the account's token returned a `regular_payment` / `credit_card` / `INSTORE` payment whose `collector_id` is **not** the account: it was a purchase the account owner made in a store. It is absent from the account's `settlement_report`. The `collector_id === accountUserId` check is therefore required, not optional.
+- The `settlement_report` also contains small `SETTLEMENT` rows without a payment method (investment yields, cents). They are not payments from buyers, and they never come through `payments/search` as `account_fund` or `money_transfer`.
+
 ## Conclusion
 
 - Mercado Pago confirms the money (amount, date, status) and gives a reliable operation number: `provider_confirmed`.
@@ -26,6 +31,7 @@ Method: personal Mercado Pago account, production access token, 3 real payments,
 
 ## Consequences for the design
 
+- `accountUserId` is required: a payment collected by another user is `direction: 'out'`, and without the setting `normalize` refuses the payment.
 - `normalize` accepts only `account_fund`, `money_transfer` and `regular_payment` with status `approved`; an `investment` (even `authorized`) is never a movement.
 - The payer is mapped only from top-level `payer` for `INTRA_PSP`/`money_transfer` (CUIT/CUIL, digits only, no name), dropped if its id equals `collector_id`, and never for `account_fund`/`INTER_PSP`. `bank_info.payer` is read only if it ever carries values.
 - Generic descriptions ("Bank Transfer", "Varios", "Transferencia") are not stored as the concept.

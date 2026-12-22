@@ -2,12 +2,19 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createMercadoPagoClient, MercadoPagoApiError, type MpPayment } from './client';
 import { toIngestArgs } from '../ingest';
-import { createMercadoPagoSource, normalizeMercadoPago, toDecimalString } from './source';
+import {
+	createMercadoPagoSource,
+	normalizeMercadoPago,
+	toDecimalString,
+	type MercadoPagoRaw,
+	type NormalizeOptions
+} from './source';
 import { buildManifest, verifyMercadoPagoSignature } from './signature';
 
 const payment = (over: Partial<MpPayment> = {}): MpPayment => ({
 	id: 1234567890,
 	status: 'approved',
+	collector_id: 777,
 	operation_type: 'money_transfer',
 	currency_id: 'ARS',
 	transaction_amount: 15000.5,
@@ -37,6 +44,9 @@ const payment = (over: Partial<MpPayment> = {}): MpPayment => ({
 });
 const fetched = (p: MpPayment) => ({ payment: p, provenance: 'fetched' as const });
 
+const normalize = (input: MercadoPagoRaw, opts: NormalizeOptions = {}) =>
+	normalizeMercadoPago(input, { accountUserId: '777', ...opts });
+
 describe('toDecimalString', () => {
 	it('formats and refuses sub-cent amounts', () => {
 		expect(toDecimalString(12.5)).toBe('12.50');
@@ -48,7 +58,7 @@ describe('toDecimalString', () => {
 
 describe('normalizeMercadoPago', () => {
 	it('turns an approved CVU transfer into a movement', () => {
-		const r = normalizeMercadoPago(fetched(payment()), { receivingAccount: 'CVU-TEST-1' });
+		const r = normalize(fetched(payment()), { receivingAccount: 'CVU-TEST-1' });
 		expect(r.ok).toBe(true);
 		if (!r.ok) return;
 		const m = r.movement;
@@ -74,7 +84,7 @@ describe('normalizeMercadoPago', () => {
 	});
 
 	it('keeps payer data out of the raw copy and never uses top-level payer', () => {
-		const r = normalizeMercadoPago(fetched(payment()), { receivingAccount: 'A' });
+		const r = normalize(fetched(payment()), { receivingAccount: 'A' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(JSON.stringify(r.movement.raw)).not.toContain('Ana Perez');
 		expect(JSON.stringify(r.movement.raw)).not.toContain('20111111112');
@@ -87,18 +97,18 @@ describe('normalizeMercadoPago', () => {
 			date_approved: null,
 			point_of_interaction: { type: 'PSP_TRANSFER', transaction_data: {} }
 		});
-		const r = normalizeMercadoPago(fetched(p), { receivingAccount: 'A' });
+		const r = normalize(fetched(p), { receivingAccount: 'A' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.paidAt).toBe('2026-12-01T10:00:00.000-03:00');
 		expect(r.movement.operationNumber).toBe('987654321');
-		const noAcc = normalizeMercadoPago(fetched(payment()));
+		const noAcc = normalize(fetched(payment()));
 		if (!noAcc.ok) throw new Error('expected ok');
 		expect(noAcc.movement.operationNumber).toBeUndefined();
 		expect(noAcc.movement.receivingAccount).toBeUndefined();
 	});
 
 	it('has no fee when fee_details is absent', () => {
-		const r = normalizeMercadoPago(fetched(payment({ fee_details: undefined })));
+		const r = normalize(fetched(payment({ fee_details: undefined })));
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.providerFee).toBeUndefined();
 	});
@@ -118,19 +128,19 @@ describe('normalizeMercadoPago', () => {
 			'missing_date'
 		]
 	])('skips: %s', (_n, over, reason) => {
-		const r = normalizeMercadoPago(fetched(payment(over as Partial<MpPayment>)));
+		const r = normalize(fetched(payment(over as Partial<MpPayment>)));
 		expect(r).toMatchObject({ ok: false, reason });
 	});
 
 	it('refuses a payment that was not fetched with our token', () => {
-		expect(normalizeMercadoPago({ payment: payment(), provenance: 'untrusted' })).toMatchObject({
+		expect(normalize({ payment: payment(), provenance: 'untrusted' })).toMatchObject({
 			ok: false,
 			reason: 'not_fetched_from_provider'
 		});
 	});
 
 	it('passes a non-ARS payment through so the DB records it as failed', () => {
-		const r = normalizeMercadoPago(fetched(payment({ currency_id: 'USD' })));
+		const r = normalize(fetched(payment({ currency_id: 'USD' })));
 		expect(r.ok && r.movement.currency).toBe('USD');
 	});
 });
@@ -190,7 +200,7 @@ const mpToMp = (over: Partial<MpPayment> = {}): MpPayment => ({
 
 describe('real-probe cases (synthetic values)', () => {
 	it('bank -> CVU: no payer, no generic concept, e2e id preferred, both ids kept', () => {
-		const r = normalizeMercadoPago(fetched(accountFund()), { receivingAccount: 'ACC' });
+		const r = normalize(fetched(accountFund()), { receivingAccount: 'ACC' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.payer).toBeUndefined();
 		expect(r.movement.concept).toBeUndefined();
@@ -204,7 +214,7 @@ describe('real-probe cases (synthetic values)', () => {
 	});
 
 	it('MP -> MP: sender CUIT only, digits only, no name', () => {
-		const r = normalizeMercadoPago(fetched(mpToMp()), { receivingAccount: 'ACC' });
+		const r = normalize(fetched(mpToMp()), { receivingAccount: 'ACC' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.payer).toEqual({
 			holderName: null,
@@ -217,7 +227,7 @@ describe('real-probe cases (synthetic values)', () => {
 	});
 
 	it('drops a payer that is the collector itself, even for money_transfer', () => {
-		const r = normalizeMercadoPago(
+		const r = normalize(
 			fetched(
 				mpToMp({ payer: { id: 777, identification: { type: 'CUIT', number: '30111111119' } } })
 			)
@@ -231,7 +241,7 @@ describe('real-probe cases (synthetic values)', () => {
 		p.point_of_interaction!.transaction_data!.bank_info = {
 			payer: { long_name: 'Ana Perez', identification: { number: '27222222223' } }
 		};
-		const r = normalizeMercadoPago(fetched(p));
+		const r = normalize(fetched(p));
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.concept).toBe('Cuota bono 7');
 		expect(r.movement.payer).toMatchObject({ holderName: 'Ana Perez', taxId: '27222222223' });
@@ -240,24 +250,20 @@ describe('real-probe cases (synthetic values)', () => {
 	it.each(['investment', 'cellphone_recharge', 'money_exchange', undefined])(
 		'refuses operation_type %s',
 		(t) => {
-			const r = normalizeMercadoPago(
-				fetched(accountFund({ operation_type: t, status: 'approved' }))
-			);
+			const r = normalize(fetched(accountFund({ operation_type: t, status: 'approved' })));
 			expect(r).toMatchObject({ ok: false, reason: `operation_type_${t ?? 'missing'}` });
 		}
 	);
 
 	it('an authorized investment is never a movement', () => {
 		expect(
-			normalizeMercadoPago(
-				fetched(accountFund({ operation_type: 'investment', status: 'authorized' }))
-			).ok
+			normalize(fetched(accountFund({ operation_type: 'investment', status: 'authorized' }))).ok
 		).toBe(false);
 	});
 });
 
 const payloadOf = (p: MpPayment) => {
-	const r = normalizeMercadoPago(fetched(p), { receivingAccount: 'ACC' });
+	const r = normalize(fetched(p), { receivingAccount: 'ACC' });
 	if (!r.ok) throw new Error(r.reason);
 	return toIngestArgs(r.movement, { requestId: 'r' }, 'mercadopago').p_payload;
 };
@@ -302,7 +308,7 @@ describe('stored payload', () => {
 
 describe('fee payer', () => {
 	it('sums only what the receiving account pays', () => {
-		const r = normalizeMercadoPago(
+		const r = normalize(
 			fetched(
 				payment({
 					fee_details: [
@@ -314,7 +320,7 @@ describe('fee payer', () => {
 			)
 		);
 		expect(r.ok && r.movement.providerFee).toBe('10.50');
-		const onlyPayer = normalizeMercadoPago(
+		const onlyPayer = normalize(
 			fetched(payment({ fee_details: [{ type: 'financing_fee', amount: 99, fee_payer: 'payer' }] }))
 		);
 		expect(onlyPayer.ok && onlyPayer.movement.providerFee).toBeUndefined();
@@ -332,22 +338,29 @@ describe('direction', () => {
 
 	it('is out when another user collected, with no payer', () => {
 		for (const p of [purchase(999), mpToMp({ collector_id: 999 })]) {
-			const r = normalizeMercadoPago(fetched(p), { accountUserId: '777' });
+			const r = normalize(fetched(p), { accountUserId: '777' });
 			if (!r.ok) throw new Error(r.reason);
 			expect(r.movement.direction).toBe('out');
 			expect(r.movement.payer).toBeUndefined();
 		}
 	});
 
-	it('is in for our own collection, an unknown collector or no accountUserId', () => {
-		for (const [p, accountUserId] of [
-			[purchase(777), '777'],
-			[accountFund({ collector_id: undefined }), '777'],
-			[purchase(999), undefined]
-		] as const) {
-			const r = normalizeMercadoPago(fetched(p), { accountUserId });
-			expect(r.ok && r.movement.direction).toBe('in');
+	it('is in for our own collection', () => {
+		const r = normalize(fetched(purchase(777)));
+		expect(r.ok && r.movement.direction).toBe('in');
+	});
+
+	it('refuses to guess without accountUserId or collector_id', () => {
+		for (const accountUserId of [undefined, '']) {
+			expect(normalizeMercadoPago(fetched(purchase(777)), { accountUserId })).toMatchObject({
+				ok: false,
+				reason: 'account_user_id_not_configured'
+			});
 		}
+		expect(normalize(fetched(accountFund({ collector_id: undefined })))).toMatchObject({
+			ok: false,
+			reason: 'missing_collector_id'
+		});
 	});
 });
 
@@ -355,6 +368,7 @@ describe('list windows', () => {
 	it('splits a long range into non-overlapping days, paginating each', async () => {
 		const calls: string[] = [];
 		const src = createMercadoPagoSource({
+			accountUserId: '777',
 			webhookSecret: 's',
 			pageSize: 1,
 			client: {
@@ -437,6 +451,7 @@ describe('signature', () => {
 describe('source capabilities', () => {
 	const mk = (client: Parameters<typeof createMercadoPagoSource>[0]['client']) =>
 		createMercadoPagoSource({
+			accountUserId: '777',
 			client,
 			webhookSecret: 'test-secret',
 			receivingAccount: 'A',

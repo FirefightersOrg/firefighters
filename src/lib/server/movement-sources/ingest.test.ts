@@ -103,7 +103,8 @@ describe('registry', () => {
 				getPayment: async () => null,
 				searchPayments: async () => ({ results: [], paging: { total: 0, offset: 0, limit: 1 } })
 			},
-			webhookSecret: 's'
+			webhookSecret: 's',
+			accountUserId: '777'
 		});
 		expect(s.id).toBe('mercadopago');
 		expect(isRegisteredSource('email')).toBe(false);

@@ -3,6 +3,7 @@
  *
  *   pnpm exec tsx scripts/mp-probe.ts --from 2026-12-01T00:00:00-03:00 --to 2026-12-02T00:00:00-03:00
  *   pnpm exec tsx scripts/mp-probe.ts --id 123456789
+ *   --account-user-id <mp user id>  needed for the normalize line (without it every payment is refused).
  *   Optional: --raw-out <file>  writes the FULL raw JSON (contains personal data of third parties; default off).
  *
  * MP_ACCESS_TOKEN comes from the environment or from ~/.config/firefighters/mercadopago.env (dotenv).

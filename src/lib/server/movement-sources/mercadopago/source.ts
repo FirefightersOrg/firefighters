@@ -33,11 +33,12 @@ export interface MercadoPagoSourceConfig {
 	 */
 	receivingAccount?: string;
 	/**
-	 * Mercado Pago user id of the receiving account. A payment whose `collector_id` is another user is money
-	 * OUT (the account paid): it gets `direction: 'out'` and the DB stores it as `ignored`. Without this
-	 * setting every payment is taken as money in.
+	 * Mercado Pago user id of the receiving account. REQUIRED: the payment search also returns payments the
+	 * account MADE (e.g. its owner's purchase in a store), so only `collector_id === accountUserId` is money
+	 * in. Another collector gets `direction: 'out'` (the DB stores it as `ignored`). When empty, `normalize`
+	 * refuses every payment (`account_user_id_not_configured`) rather than assume money in.
 	 */
-	accountUserId?: string;
+	accountUserId: string;
 	toleranceSeconds?: number;
 	now?: () => number;
 	/** Page size of `list` (default 50). */
@@ -46,7 +47,9 @@ export interface MercadoPagoSourceConfig {
 	windowMs?: number;
 }
 
-export type NormalizeOptions = Pick<MercadoPagoSourceConfig, 'receivingAccount' | 'accountUserId'>;
+export type NormalizeOptions = Partial<
+	Pick<MercadoPagoSourceConfig, 'receivingAccount' | 'accountUserId'>
+>;
 
 export type MercadoPagoSource = MovementSource<MercadoPagoRaw> &
 	FetchableSource<MercadoPagoRaw> &
@@ -174,6 +177,7 @@ export function normalizeMercadoPago(
 	const p = input?.payment;
 	if (!p || typeof p !== 'object') return fail('invalid_payment');
 	if (input.provenance !== 'fetched') return fail('not_fetched_from_provider');
+	if (!accountUserId) return fail('account_user_id_not_configured');
 
 	const sourceRef = str(p.id);
 	if (!sourceRef || !/^\d+$/.test(sourceRef)) return fail('missing_id');
@@ -214,7 +218,9 @@ export function normalizeMercadoPago(
 	const concept =
 		description && !GENERIC_DESCRIPTIONS.has(description.toLowerCase()) ? description : undefined;
 	const collectorId = str(p.collector_id);
-	const direction = accountUserId && collectorId && collectorId !== accountUserId ? 'out' : 'in';
+	// Without a collector we cannot tell whether the money came in.
+	if (!collectorId) return fail('missing_collector_id');
+	const direction = collectorId === accountUserId ? 'in' : 'out';
 	// On money out the top-level payer is our own account: no payer data at all.
 	const payer = direction === 'in' ? mapPayer(p) : undefined;
 
