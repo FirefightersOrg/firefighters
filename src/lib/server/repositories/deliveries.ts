@@ -318,6 +318,8 @@ export async function findAvailableBonds(
 	supabase: SupabaseClient,
 	campaignId: string,
 	options: {
+		/** One bond by id: the bond page opens a new delivery with it already added. */
+		id?: string | null;
 		number?: number | null;
 		code?: string | null;
 		from?: number | null;
@@ -331,6 +333,7 @@ export async function findAvailableBonds(
 		.eq('commercial_status', 'available')
 		// Members of a manual pata are delivered with their pata, never alone.
 		.is('group_pata_id', null);
+	if (options.id) query = query.eq('id', options.id);
 	if (options.number != null) {
 		query = query.or(
 			`base_numbers.cs.{${options.number}},associated_numbers.cs.{${options.number}}`

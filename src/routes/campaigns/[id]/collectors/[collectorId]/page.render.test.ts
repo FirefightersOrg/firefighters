@@ -154,7 +154,10 @@ describe('collector record: the first screen', () => {
 	it('offers to deliver bonds when nothing is owed, and nothing the role may not do', () => {
 		const deliver = page({ can: { deliver: true, pay: true } });
 		expect(deliver).toContain('Entregar bonos');
-		expect(deliver).toContain(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new"`);
+		// The delivery arrives with this collector already chosen.
+		expect(deliver).toMatch(
+			new RegExp(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new\\?collector=[0-9a-f-]+"`)
+		);
 		expect(deliver).not.toContain('Registrar pago');
 		const readOnly = page({ debts: [debt('i1', 70, '2026-12-10')] });
 		expect(readOnly).not.toContain('Registrar pago');

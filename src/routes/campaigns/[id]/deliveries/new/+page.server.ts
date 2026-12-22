@@ -12,6 +12,7 @@ import {
 	deliveryServiceFailure,
 	isUuid,
 	loadDeliveryCampaign,
+	type DeliveryBondOption,
 	type DeliveryFormResult
 } from '$lib/server/deliveries/route-helpers';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
@@ -37,9 +38,32 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		});
 		error(500, { message: 'No se pudieron cargar los cobradores. Volver a intentar.' });
 	}
+	// The bond and collector pages open a new delivery with their bond or collector already chosen.
+	// A bond that is not available (or not of this campaign) is not added; the page says so.
+	const bondId = url.searchParams.get('bond') ?? '';
+	let preselected: DeliveryBondOption[] = [];
+	let preselectedMissing = false;
+	if (isUuid(bondId) && canDeliverBonds(campaign.status)) {
+		const bond = await findAvailableBonds(locals.supabase, campaign.id, { id: bondId });
+		if (bond.error) {
+			console.error('[deliveries] preselected bond lookup failed', {
+				requestId: locals.requestId,
+				error: bond.error
+			});
+		}
+		preselected = (bond.data?.items ?? []).map((b) => bondOption(b, campaign));
+		preselectedMissing = !bond.error && preselected.length === 0;
+	}
+	const collectorParam = url.searchParams.get('collector') ?? '';
+	const preselectedCollectorId = collectors.data.some((c) => c.id === collectorParam)
+		? collectorParam
+		: null;
 	return {
 		campaign,
 		collectors: collectors.data,
+		preselected,
+		preselectedMissing,
+		preselectedCollectorId,
 		// Without collector.view/manage the list is empty because of RLS, not because there are none.
 		canSeeCollectors:
 			hasPermissionIn(locals.permissions, 'collector.view') ||
@@ -47,7 +71,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		canDeliver: canDeliverBonds(campaign.status),
 		lockedMessage: canDeliverBonds(campaign.status)
 			? null
-			: 'Bonds can be delivered to collectors only while the campaign is active.'
+			: 'Los bonos se entregan a los cobradores solo mientras la campaña está activa.'
 	};
 };
 
@@ -70,7 +94,7 @@ async function actionCampaign(locals: App.Locals, url: URL, id: string) {
 		return {
 			failure: deliveryFailure(
 				409,
-				'Bonds can be delivered to collectors only while the campaign is active.'
+				'Los bonos se entregan a los cobradores solo mientras la campaña está activa.'
 			)
 		};
 	}

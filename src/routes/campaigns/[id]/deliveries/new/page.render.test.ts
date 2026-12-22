@@ -8,10 +8,11 @@ import Page from './+page.svelte';
  * they are covered by `delivery-summary.test.ts` and the E2E; this checks what the server renders.
  */
 describe('new delivery', () => {
-	const body = (form: unknown = null) =>
+	const body = (form: unknown = null, extra: Record<string, unknown> = {}) =>
 		render(Page, {
 			props: {
 				data: {
+					...extra,
 					campaign: {
 						id: 'c',
 						name: 'Campaign',
@@ -67,5 +68,32 @@ describe('new delivery', () => {
 		expect(html).toContain('Agregar al menos un bono.');
 		expect(html).toContain('Entregar bonos a Raúl Sosa');
 		expect(html).toContain('value="Para la kermés"');
+	});
+
+	it('opened from a bond, the bond is already in the delivery; from a collector, it is chosen', () => {
+		const html = body(null, {
+			preselected: [
+				{
+					id: 'b0000000-0000-4000-8000-000000000001',
+					label: '0068 / 5068',
+					kind: 'simple',
+					units: 1,
+					baseNumbers: [68],
+					associatedNumbers: [5068]
+				}
+			],
+			preselectedMissing: false,
+			preselectedCollectorId: 'c0000000-0000-4000-8000-000000000002'
+		});
+		expect(html).not.toContain('Todavía no hay bonos en esta entrega.');
+		expect(html).toContain('value="b0000000-0000-4000-8000-000000000001"');
+		expect(html).toMatch(/<option[^>]*value="c0000000-0000-4000-8000-000000000002"[^>]*selected/);
+		expect(html).toMatch(/data-deliver-submit[^>]*>[\s\S]*?Raúl Sosa/);
+	});
+
+	it('a bond that is no longer available is not added and the page says so', () => {
+		const html = body(null, { preselected: [], preselectedMissing: true });
+		expect(html).toContain('Ese bono ya no está disponible para entregar.');
+		expect(html).toContain('Todavía no hay bonos en esta entrega.');
 	});
 });
