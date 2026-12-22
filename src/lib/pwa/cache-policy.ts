@@ -64,7 +64,15 @@ export function isCacheableAsset(
 	);
 }
 
-/** Which `$service-worker` paths get precached: the worker itself and anything sensitive do not. */
+/**
+ * Which `$service-worker` paths get precached: the worker itself, anything sensitive and the
+ * tutorial videos (large, and only wanted when watched) do not.
+ */
 export function isPrecachablePath(pathname: string): boolean {
-	return pathname !== '/service-worker.js' && pathname !== '/' && !isSensitivePath(pathname);
+	return (
+		pathname !== '/service-worker.js' &&
+		pathname !== '/' &&
+		!pathname.startsWith('/tutorial/') &&
+		!isSensitivePath(pathname)
+	);
 }

@@ -1,0 +1,51 @@
+# Videos tutoriales (SAN-240)
+
+Videos cortos y sin voz (el texto va en pantalla) que muestran cómo usar la app, empezando por el
+rol administrador y desde una base vacía. Se guardan en `static/tutorial/` y se versionan.
+
+## Grabar
+
+```bash
+pnpm tutorial:record
+```
+
+**Borra la base local.** Toma un slot como los demás comandos de base (`scripts/with-db-lock.sh`),
+hace `supabase db reset` de ese stack, crea un usuario por rol y graba los guiones en orden. Se niega
+a correr si no es `APP_ENV=local` con Supabase en `localhost` / `127.0.0.1`. Para fijar un slot:
+`DB_SLOT=2 pnpm tutorial:record`.
+
+Requisitos: Docker, la CLI de Supabase, Chromium de Playwright (`pnpm exec playwright install
+chromium`) y **ffmpeg** (`brew install ffmpeg`), que convierte el WebM que graba Playwright a MP4
+(H.264, `yuv420p`, `faststart`, sin audio) para que se vea en Safari de iOS.
+
+Después de grabar, revisar el video y commitear solo el `.mp4`. El WebM queda en
+`test-results/tutorial-raw/` (ignorado por git).
+
+## Archivos
+
+| Archivo                           | Qué es                                                     |
+| --------------------------------- | ---------------------------------------------------------- |
+| `tests/tutorial/data.ts`          | Usuarios, nombres, montos y números. Todo inventado.       |
+| `tests/tutorial/NN-*.tutorial.ts` | Un guion por video; corren en orden de nombre.             |
+| `tests/tutorial/recorder.ts`      | Ritmo, textos en pantalla, sesión sin grabar y MP4.        |
+| `tests/tutorial/overlay.ts`       | Cursor y clics visibles y la barra de texto.               |
+| `playwright.tutorial.config.ts`   | es-AR, hora de Buenos Aires, 1280×720. No es la suite E2E. |
+| `scripts/tutorial-record.sh`      | Controles, reset, usuarios y grabación.                    |
+
+El recorrido es el seed común: cada guion continúa con los datos que dejó el anterior. Las fechas son
+relativas al día en que se graba, así que dos grabaciones de días distintos difieren solo en eso.
+
+## Agregar un video
+
+Crear `tests/tutorial/02-….tutorial.ts` que llame a `record(browser, { id, title, role }, …)`. Usar
+`t.caption`, `t.click`, `t.type` y `t.set` para que se pueda seguir. Los textos, en español neutro.
+Para regrabar uno solo hay que grabar todo: cada video depende de los anteriores.
+
+## Peso
+
+Los videos no se cargan con la app: nada los enlaza fuera de quien los reproduce, y el service worker
+excluye `/tutorial/` del precache (`src/lib/pwa/cache-policy.ts`). Objetivo: menos de 2 MB por video.
+
+| Video                      | Duración | Tamaño  |
+| -------------------------- | -------- | ------- |
+| `01-crear-una-campana.mp4` | ~70 s    | ~1,4 MB |
