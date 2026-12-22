@@ -27,6 +27,8 @@ export default defineConfig({
 	use: {
 		...devices['Desktop Chrome'],
 		baseURL: `http://127.0.0.1:${port}`,
+		// A target that never shows up fails the step, not the whole script's timeout.
+		actionTimeout: 20_000,
 		locale: 'es-AR',
 		timezoneId: 'America/Argentina/Buenos_Aires',
 		viewport: VIEWPORT,
