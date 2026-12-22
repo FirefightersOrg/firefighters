@@ -66,7 +66,11 @@ function describeDelivery(request: Request, url: URL, body: Record<string, unkno
 	const ts = /(?:^|,)\s*ts\s*=\s*(\d+)/.exec(request.headers.get('x-signature') ?? '')?.[1];
 	// `ts` is epoch seconds; milliseconds are tolerated, as in signature.ts.
 	const tsMs = ts ? (ts.length >= 13 ? Number(ts) : Number(ts) * 1000) : undefined;
-	const attemptHeaders = [...request.headers].filter(([name]) => /retry|attempt/i.test(name));
+	// Unsigned requests are logged too: names and values are truncated like every other input.
+	const attemptHeaders = [...request.headers]
+		.filter(([name]) => /retry|attempt/i.test(name))
+		.slice(0, 5)
+		.map(([name, value]) => [name.slice(0, 50), field(value)]);
 	return {
 		topic: field(url.searchParams.get('type') ?? url.searchParams.get('topic') ?? body.type),
 		action: field(body.action),

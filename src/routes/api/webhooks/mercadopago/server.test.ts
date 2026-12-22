@@ -137,6 +137,24 @@ describe('POST /api/webhooks/mercadopago', () => {
 		expect(createAdmin).not.toHaveBeenCalled();
 	});
 
+	it('truncates retry headers of unsigned requests before logging them', async () => {
+		const unsigned = async (extra: Record<string, string>) => {
+			const { url } = event() as unknown as { url: URL };
+			const headers = { 'content-type': 'application/json', ...extra };
+			const response = await POST({
+				url,
+				request: new Request(url, { method: 'POST', headers, body: '{}' })
+			} as unknown as Parameters<typeof POST>[0]);
+			expect(response.status).toBe(401);
+			return logs.at(-1)?.attemptHeaders as Record<string, string>;
+		};
+		expect((await unsigned({ 'x-retry': 'r'.repeat(5000) }))['x-retry']).toHaveLength(200);
+		const many = Object.fromEntries(
+			Array.from({ length: 10 }, (_, i) => [`x-attempt-${i}`, String(i)])
+		);
+		expect(Object.keys(await unsigned(many))).toHaveLength(5);
+	});
+
 	it('answers 503 without the webhook secret', async () => {
 		delete env.MP_WEBHOOK_SECRET;
 		expect((await POST(event())).status).toBe(503);
