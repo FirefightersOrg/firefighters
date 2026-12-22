@@ -81,7 +81,8 @@ test.describe.serial('SAN-177 portal sales', () => {
 				p_buyer_id: null,
 				p_payment_mode: 'full_payment',
 				p_new_buyer: {
-					name: 'N'.repeat(100),
+					first_name: 'N'.repeat(100),
+					last_name: 'L'.repeat(100),
 					phone: '1'.repeat(50),
 					address: 'A'.repeat(500),
 					document: 'D'.repeat(30)

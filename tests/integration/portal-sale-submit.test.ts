@@ -84,7 +84,13 @@ async function submit(f: { campaign: string; bond: string }, initial = false) {
 			campaignId: f.campaign,
 			bondId: f.bond,
 			buyerId: null,
-			newBuyer: { name: 'Comprador nuevo', phone: '3511234567', address: 'Calle 1', document: '' },
+			newBuyer: {
+				firstName: 'Comprador',
+				lastName: 'Nuevo',
+				phone: '3511234567',
+				address: 'Calle 1',
+				document: ''
+			},
 			paymentMode: 'installments',
 			saleDate: buenosAiresToday(),
 			firstDueDate: buenosAiresToday(),
@@ -135,6 +141,11 @@ describe('SAN-177 real RPC flows', () => {
 		const f = await fixture();
 		const sale = await submit(f);
 		expect((await row(admin, 'sales', sale)).status).toBe('pending');
+		// SAN-200: the portal stores first and last name apart, like the office buyer form.
+		expect(await row(admin, 'buyers', (await row(admin, 'sales', sale)).buyer_id)).toMatchObject({
+			first_name: 'Comprador',
+			last_name: 'Nuevo'
+		});
 		expect((await row(admin, 'bonds', f.bond)).commercial_status).toBe('delivered_to_collector');
 		const pending = await rpc<{ balance: number; sale_status: string }[]>(a, 'portal_my_sale', {
 			p_sale_id: sale
@@ -262,7 +273,7 @@ describe('SAN-177 real RPC flows', () => {
 			p_buyer_id: null,
 			p_payment_mode: 'full_payment',
 			p_request_id: rid,
-			p_new_buyer: { name: 'Transferencia', phone: '3511230000' },
+			p_new_buyer: { first_name: 'Transferencia', phone: '3511230000' },
 			p_collect_initial: true,
 			p_payment_method: 'transfer'
 		});
@@ -280,7 +291,13 @@ describe('SAN-177 real RPC flows', () => {
 			campaignId: f.campaign,
 			bondId: f.bond,
 			buyerId: null,
-			newBuyer: { name: 'Duplicado', phone: '3511234567', document: '', address: '' },
+			newBuyer: {
+				firstName: 'Duplicado',
+				lastName: '',
+				phone: '3511234567',
+				document: '',
+				address: ''
+			},
 			paymentMode: 'full_payment' as const,
 			collectInitial: true
 		};
@@ -295,6 +312,15 @@ describe('SAN-177 real RPC flows', () => {
 				{ permissions: ['sale.view_own', 'sale.create_own'], requestId: rid }
 			)
 		).toBe(true);
+		// SAN-200: the warning compares phones with the campaign search rule (country code, 9, 0 and 15 dropped).
+		for (const phone of ['+54 9 351 123-4567', '0351 15 123-4567'])
+			expect(
+				await duplicateBuyerWarning(
+					a,
+					{ phone, document: '' },
+					{ permissions: ['sale.view_own', 'sale.create_own'], requestId: rid }
+				)
+			).toBe(true);
 		const again = await submitPortalSale(a, input, {
 			permissions: ['sale.view_own', 'sale.create_own'],
 			requestId: rid

@@ -18,7 +18,8 @@ const campaign = 'a0000000-0000-0000-0000-000000000001',
 const fields = {
 	bondId: bond,
 	buyerMode: 'new',
-	name: 'Ana',
+	firstName: 'Ana',
+	lastName: 'Pérez',
 	phone: '1234',
 	paymentMode: 'full_payment',
 	saleDate: '2026-11-30',
@@ -84,15 +85,31 @@ describe('portal new sale route', () => {
 		await expect(load(event())).rejects.toMatchObject({ status: 409 });
 	});
 	it('validates required buyer fields before writes', async () => {
-		const r = await actions.registrar!(event(undefined, { ...fields, phone: '' }));
-		expect(r).toMatchObject({ status: 400 });
+		for (const missing of [{ phone: '' }, { firstName: '' }]) {
+			const r = await actions.registrar!(event(undefined, { ...fields, ...missing }));
+			expect(r).toMatchObject({ status: 400 });
+		}
 		expect(submitPortalSale).not.toHaveBeenCalled();
+	});
+	it('SAN-200: sends first and last name separately; the last name is optional', async () => {
+		await expect(actions.registrar!(event())).rejects.toMatchObject({ status: 303 });
+		expect(vi.mocked(submitPortalSale).mock.calls[0][1].newBuyer).toMatchObject({
+			firstName: 'Ana',
+			lastName: 'Pérez'
+		});
+		await expect(
+			actions.registrar!(event(undefined, { ...fields, lastName: '' }))
+		).rejects.toMatchObject({ status: 303 });
+		expect(vi.mocked(submitPortalSale).mock.calls[1][1].newBuyer).toMatchObject({
+			firstName: 'Ana',
+			lastName: ''
+		});
 	});
 	it('duplicate warning preserves all input; continuation submits without blocking', async () => {
 		vi.mocked(duplicateBuyerWarning).mockResolvedValue(true);
 		expect(await actions.registrar!(event())).toMatchObject({
 			status: 400,
-			data: { duplicate: true, values: { name: 'Ana' } }
+			data: { duplicate: true, values: { firstName: 'Ana', lastName: 'Pérez' } }
 		});
 		// SAN-185: only that a match exists, not whose buyer, which collector or which field matched.
 		expect(await actions.registrar!(event())).toMatchObject({
@@ -108,7 +125,7 @@ describe('portal new sale route', () => {
 		vi.mocked(submitPortalSale).mockRejectedValue(new SaleServiceError('conflict', 'Reservado'));
 		expect(await actions.registrar!(event())).toMatchObject({
 			status: 409,
-			data: { message: 'Reservado', values: { name: 'Ana' } }
+			data: { message: 'Reservado', values: { firstName: 'Ana', lastName: 'Pérez' } }
 		});
 	});
 	it('inactive account denied on load/action with no write', async () => {
