@@ -254,8 +254,10 @@ and result).
      `scripts/restore-empty-public.sql` empties every `public` table, so the export brings the
      seeded rows back with their original ids and the `user_roles` rows keep pointing at the right
      roles. It empties the whole schema rather than a list of tables, because new migrations keep
-     seeding tables (the 2026-11-26 list missed `movement_settings`). Run it in one transaction: if
-     anything fails, nothing is left half loaded. The dump does not carry the migration history;
+     seeding tables (the 2026-11-26 list missed `movement_settings`). As a safety stop it refuses to
+     run when `public.campaigns` has rows: a freshly migrated project has none, so pointing it at the
+     wrong database (production) fails and rolls back instead of emptying it. Run it in one
+     transaction: if anything fails, nothing is left half loaded. The dump does not carry the migration history;
      `supabase db push` records it. With Supabase CLI 3.x, `db push` and `migration list` target
      the local stack unless they get `--remote`; without it, `db push -p` fails with
      `TargetPasswordConflictError`. `$NEW_DATABASE_URL` is the new project's session pooler string.
