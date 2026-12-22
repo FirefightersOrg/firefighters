@@ -66,3 +66,6 @@ está solo en el nombre del guion y define el orden.
 | `pagos`           | ~29 s    | 0,6 MB |
 | `rendicion`       | ~25 s    | 0,6 MB |
 | `transferencia`   | ~35 s    | 1,0 MB |
+| `sorteo`          | ~30 s    | 0,6 MB |
+| `padron`          | ~27 s    | 0,7 MB |
+| `ganadores`       | ~34 s    | 1,2 MB |

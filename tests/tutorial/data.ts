@@ -59,3 +59,12 @@ export const SOLD_BOND = DELIVERY.from;
 
 /** The transfer loaded by hand: the second installment of SOLD_BOND. */
 export const TRANSFER = { amount: '3000', operationNumber: '00012345', concept: 'Pago de la rifa' };
+
+export const DRAW = {
+	name: 'Sorteo mensual de ejemplo',
+	date: () => baDay(1),
+	/** Today's payments still count. */
+	cutoff: () => `${baDay(0)}T23:59`,
+	requiredInstallment: '1',
+	prize: 'Bicicleta'
+};
