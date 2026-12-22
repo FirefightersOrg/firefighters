@@ -91,39 +91,6 @@ export function rankMatches<M extends MatchableMovement>(
 	return matches.sort((a, b) => order(a) - order(b) || distance(a) - distance(b));
 }
 
-export interface BatchMatch<M extends MatchableMovement = MatchableMovement> {
-	/** Best first; empty when nothing matches or the receipt could not be read. */
-	matches: RankedMatch<M>[];
-	/** More than one movement ties for first place: a person has to choose. */
-	ambiguous: boolean;
-	/** Positions of the other receipts whose best match is the same movement (possible duplicate). */
-	sharedWith: number[];
-}
-
-/** Ranks every receipt of a batch; `null` stands for a file that could not be read. */
-export function rankBatch<M extends MatchableMovement>(
-	extractions: readonly (ReceiptExtraction | null)[],
-	movements: readonly M[],
-	options: MatchOptions
-): BatchMatch<M>[] {
-	const ranked = extractions.map((e) => (e ? rankMatches(e, movements, options) : []));
-	return ranked.map((matches, index) => {
-		const [best, second] = matches;
-		return {
-			matches,
-			ambiguous:
-				!!second &&
-				second.strength === best.strength &&
-				(best.strength === 'exact' || second.minutesApart === best.minutesApart),
-			sharedWith: best
-				? ranked.flatMap((other, i) =>
-						i !== index && other[0]?.movement.id === best.movement.id ? [i] : []
-					)
-				: []
-		};
-	});
-}
-
 /**
  * True when the receipt names a destination that is not our receiving account. Only what both sides
  * know is compared, so false does not prove the destination is right.

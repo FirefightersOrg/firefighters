@@ -1,6 +1,6 @@
 /**
  * Receipt reader contract (docs/receipt-reader.md). Provider-neutral and entry-point neutral: it
- * knows nothing about who uploaded the file (a collector one at a time, staff in bulk).
+ * knows nothing about who uploaded the file (a collector or staff).
  */
 import type { ReceiptExtraction } from './schema';
 

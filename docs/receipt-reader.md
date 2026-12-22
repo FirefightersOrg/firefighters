@@ -4,19 +4,16 @@ Reads a bank-transfer receipt (photo or PDF) to pre-fill data that a person chec
 
 Code: `src/lib/server/receipt-reader/`.
 
-## Two entry points
+## Entry points
 
-The core knows nothing about who uploads the file. Both are planned on top of it (no UI or route exists yet):
-
-- **Collector, portal:** one receipt at a time, pre-fills a transfer claim.
-- **Administration / operator, bulk:** many receipts at once (e.g. a day's 20), each one read and matched against received movements (`readReceipts` + `rankBatch`).
+One receipt at a time, since a person has to tie each one to a bond: a collector from the portal, or an operator in administration. The core knows nothing about who uploads the file; no UI or route exists yet.
 
 ## Interface
 
-- `ReceiptReader.read({ bytes, mediaType })` → `{ extraction, warnings, usage? }` (`types.ts`). Media types: JPEG, PNG, WebP, PDF. `checkReceiptFile` (`file-guard.ts`) enforces them and the 5 MB limit; run it before any bytes reach a provider (`readReceipts` does).
+- `ReceiptReader.read({ bytes, mediaType })` → `{ extraction, warnings, usage? }` (`types.ts`). Media types: JPEG, PNG, WebP, PDF. `checkReceiptFile` (`file-guard.ts`) enforces them and the 5 MB limit; run it before any bytes reach a provider (`readReceipt` does).
 - `ReceiptExtraction` (`schema.ts`): every field is nullable. One Zod schema gives the type, the parser and `receiptExtractionJsonSchema`.
 - `RECEIPT_READER` selects the adapter (`registry.ts`); default `null`, which returns every field null. The caller reads the variable and passes it to `createReceiptReader`.
-- `readReceipts(reader, files, { concurrency })` (`batch.ts`): default 4 in flight, results in input order, a failing file gives its own error (`unsupported_media_type`, `empty_file`, `file_too_large`, `read_failed`) and never aborts the batch.
+- `readReceipt(reader, file)` (`read.ts`): guard, reader and normalization in one call. It never throws: it returns `unsupported_media_type`, `empty_file`, `file_too_large` or `read_failed`.
 
 ## Privacy and trust
 
@@ -35,7 +32,7 @@ The core knows nothing about who uploads the file. Both are planned on top of it
 | `candidate` | Same amount and within `windowMinutes` (callers use the movement settings' window); same Buenos Aires day when the receipt or the movement has no time |
 | `none`      | Anything else                                                                                                                                          |
 
-- `rankMatches` orders them (exact, then closest in time). `rankBatch` also marks `ambiguous` (tie for first place) and `sharedWith` (another receipt of the batch has the same best movement: possible duplicate).
+- `rankMatches` orders the candidates for one receipt (exact, then closest in time).
 - `destinationMismatch` flags a receipt whose destination account or tax id is not ours. False only means nothing comparable differed.
 - An `exact` match does not check the amount: whoever applies it must show both amounts.
 

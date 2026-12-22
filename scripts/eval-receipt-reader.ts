@@ -10,12 +10,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { readReceipts } from '../src/lib/server/receipt-reader/batch';
 import {
 	expectedSetSchema,
 	formatReport,
 	scoreReceipt
 } from '../src/lib/server/receipt-reader/eval';
+import { readReceipt } from '../src/lib/server/receipt-reader/read';
 import { createReceiptReader } from '../src/lib/server/receipt-reader/registry';
 
 function fail(message: string): never {
@@ -47,9 +47,9 @@ for (const receipt of loadSet().receipts) {
 		// reported as file_not_found
 	}
 	const started = performance.now();
-	const [item] = bytes
-		? await readReceipts(reader, [{ bytes, mediaType: receipt.mediaType }])
-		: [{ ok: false as const, error: 'file_not_found' }];
+	const item = bytes
+		? await readReceipt(reader, { bytes, mediaType: receipt.mediaType })
+		: { ok: false as const, error: 'file_not_found' };
 	rows.push(scoreReceipt(receipt, item, performance.now() - started));
 }
 

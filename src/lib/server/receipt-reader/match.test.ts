@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extraction, FAKE_CBU, FAKE_TAX_ID_DESTINATION, movement } from './fixtures';
-import { destinationMismatch, matchStrength, rankBatch, rankMatches } from './match';
+import { destinationMismatch, matchStrength, rankMatches } from './match';
 
 const options = { windowMinutes: 30 };
 const paid = (time: string, amount = '100.00') =>
@@ -53,21 +53,6 @@ describe('ranking', () => {
 			'far'
 		]);
 		expect(rankMatches(paid('08:00'), movements, options)).toEqual([]);
-	});
-
-	it('flags receipts that share their best movement', () => {
-		const batch = rankBatch(
-			[paid('12:00'), null, paid('12:02'), paid('12:25'), paid('08:00')],
-			movements,
-			options
-		);
-		expect(batch.map((b) => b.sharedWith)).toEqual([[2], [], [0], [], []]);
-		expect(batch.map((b) => b.ambiguous)).toEqual([false, false, false, false, false]);
-	});
-
-	it('flags a tie for first place', () => {
-		const dateOnly = extraction({ amount: '100.00', occurredAt: '2026-03-10' });
-		expect(rankBatch([dateOnly], movements, options)[0].ambiguous).toBe(true);
 	});
 });
 
