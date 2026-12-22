@@ -85,24 +85,17 @@ describe('portal new sale route', () => {
 		await expect(load(event())).rejects.toMatchObject({ status: 409 });
 	});
 	it('validates required buyer fields before writes', async () => {
-		for (const missing of [{ phone: '' }, { firstName: '' }]) {
+		for (const missing of [{ phone: '' }, { firstName: '' }, { lastName: '' }]) {
 			const r = await actions.registrar!(event(undefined, { ...fields, ...missing }));
 			expect(r).toMatchObject({ status: 400 });
 		}
 		expect(submitPortalSale).not.toHaveBeenCalled();
 	});
-	it('SAN-200: sends first and last name separately; the last name is optional', async () => {
+	it('SAN-200: sends first and last name separately', async () => {
 		await expect(actions.registrar!(event())).rejects.toMatchObject({ status: 303 });
 		expect(vi.mocked(submitPortalSale).mock.calls[0][1].newBuyer).toMatchObject({
 			firstName: 'Ana',
 			lastName: 'Pérez'
-		});
-		await expect(
-			actions.registrar!(event(undefined, { ...fields, lastName: '' }))
-		).rejects.toMatchObject({ status: 303 });
-		expect(vi.mocked(submitPortalSale).mock.calls[1][1].newBuyer).toMatchObject({
-			firstName: 'Ana',
-			lastName: ''
 		});
 	});
 	it('duplicate warning preserves all input; continuation submits without blocking', async () => {

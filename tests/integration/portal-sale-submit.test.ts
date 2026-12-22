@@ -273,7 +273,7 @@ describe('SAN-177 real RPC flows', () => {
 			p_buyer_id: null,
 			p_payment_mode: 'full_payment',
 			p_request_id: rid,
-			p_new_buyer: { first_name: 'Transferencia', phone: '3511230000' },
+			p_new_buyer: { first_name: 'Transferencia', last_name: 'Prueba', phone: '3511230000' },
 			p_collect_initial: true,
 			p_payment_method: 'transfer'
 		});
@@ -293,7 +293,7 @@ describe('SAN-177 real RPC flows', () => {
 			buyerId: null,
 			newBuyer: {
 				firstName: 'Duplicado',
-				lastName: '',
+				lastName: 'Prueba',
 				phone: '3511234567',
 				document: '',
 				address: ''

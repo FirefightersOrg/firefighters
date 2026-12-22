@@ -27,7 +27,7 @@ select pg_temp.rx(c,format('set role authenticated; set request.jwt.claims=%L',j
 create function pg_temp.run177_race() returns setof text language plpgsql as $$
 declare q text;s text;payment text;settlement text;
 begin
- q:=format('select public.portal_sale_submit(%L,%L,null,''full_payment'',p_request_id=>%L,p_new_buyer=>''{"first_name":"Race","phone":"123"}'',p_collect_initial=>true)::text',pg_temp.rv('campaign'),pg_temp.rv('bond'),'race177-'||pg_temp.rv('bond'));
+ q:=format('select public.portal_sale_submit(%L,%L,null,''full_payment'',p_request_id=>%L,p_new_buyer=>''{"first_name":"Race","last_name":"Prueba","phone":"123"}'',p_collect_initial=>true)::text',pg_temp.rv('campaign'),pg_temp.rv('bond'),'race177-'||pg_temp.rv('bond'));
  perform pg_temp.rx('sale177_a','begin');
  s:=pg_temp.rf('sale177_a',q);
  perform extensions.dblink_send_query('sale177_b',q);

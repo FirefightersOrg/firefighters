@@ -1,7 +1,8 @@
 -- SAN-200: a buyer created from the collector portal is stored like one created by the office.
 -- 1) portal_sale_submit takes the new buyer's first and last name separately (p_new_buyer keys first_name and
---    last_name; the old single "name" key is gone). The first name is required and the last name optional, the
---    same rule as the office buyer form. Body copied from 20270170; only the name handling changes.
+--    last_name; the old single "name" key is gone). Both are required (Santi, review of #270): collectors load
+--    people, and a buyer with only a first name is hard to find later. The office form keeps the last name
+--    optional, to load institutions. Body copied from 20270170; only the name handling changes.
 -- 2) portal_buyer_duplicate_warning compares phones with campaign_search_phone on both sides, the rule the
 --    campaign search uses, so '011 15 2345-6789' and '+54 9 11 2345 6789' are the same phone. Stored phones
 --    keep what was typed: no backfill is needed because the comparison normalizes both ends. Body copied from
@@ -57,10 +58,10 @@ begin
     raise exception 'bond is unavailable or reserved' using errcode='object_not_in_prerequisite_state';
   end if;
   if p_new_buyer is not null then
-    if p_buyer_id is not null or jsonb_typeof(p_new_buyer)<>'object' or v_first is null or v_phone is null
-      or char_length(v_first)>100 or char_length(coalesce(v_last,''))>100 or char_length(v_phone)>50 or char_length(coalesce(v_address,''))>500
+    if p_buyer_id is not null or jsonb_typeof(p_new_buyer)<>'object' or v_first is null or v_last is null or v_phone is null
+      or char_length(v_first)>100 or char_length(v_last)>100 or char_length(v_phone)>50 or char_length(coalesce(v_address,''))>500
       or char_length(coalesce(btrim(p_new_buyer->>'document'),''))>30 then
-      raise exception 'invalid new buyer (first name and phone required)' using errcode='invalid_parameter_value';
+      raise exception 'invalid new buyer (first name, last name and phone required)' using errcode='invalid_parameter_value';
     end if;
     insert into public.buyers(type,first_name,last_name,phone,address,document_number,created_by,created_by_collector)
       values ('individual',v_first,v_last,v_phone,v_address,v_document,v_actor,v_collector) returning id into v_buyer;

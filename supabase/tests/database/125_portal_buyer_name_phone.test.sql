@@ -1,9 +1,9 @@
 -- SAN-200: a buyer created from the collector portal is stored like one created by the office. portal_sale_submit
--- takes first_name and last_name apart (first name required, last name optional), and portal_buyer_duplicate_warning
+-- takes first_name and last_name apart (both required), and portal_buyer_duplicate_warning
 -- compares phones with campaign_search_phone on both sides.
 begin;
 set local timezone = 'America/Argentina/Buenos_Aires';
-select plan(22);
+select plan(23);
 
 insert into auth.users(id, email)
 select ('a1250000-0000-0000-0000-00000000000' || n)::uuid, 'san200-' || n || '@example.com' from generate_series(1, 1) n;
@@ -55,20 +55,23 @@ set local role authenticated;
 select lives_ok($$ insert into ids(k, id) values ('s1', public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b1'), null, 'full_payment',
   p_request_id => '125-both', p_new_buyer => '{"first_name":" Ana ","last_name":" Pérez ","phone":"351 123-4567"}')) $$,
   'a new buyer with first and last name is accepted');
--- The last name is optional, like in the office form.
-select lives_ok($$ insert into ids(k, id) values ('s2', public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b2'), null, 'full_payment',
-  p_request_id => '125-first-only', p_new_buyer => '{"first_name":"Solo","last_name":"  ","phone":"2"}')) $$,
-  'a new buyer without last name is accepted');
+-- The last name is required in the portal (Santi, review of #270); the office form keeps it optional.
+select throws_ok($$ select public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b2'), null, 'full_payment',
+  p_request_id => '125-blank-last', p_new_buyer => '{"first_name":"Solo","last_name":"  ","phone":"2"}') $$,
+  '22023', 'invalid new buyer (first name, last name and phone required)', 'a blank last name is rejected');
+select throws_ok($$ select public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b2'), null, 'full_payment',
+  p_request_id => '125-no-last', p_new_buyer => '{"first_name":"Solo","phone":"2"}') $$,
+  '22023', 'invalid new buyer (first name, last name and phone required)', 'a missing last name is rejected');
 -- The old single "name" key is no longer read: without first_name the call fails before any write.
 select throws_ok($$ select public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b3'), null, 'full_payment',
   p_request_id => '125-old-key', p_new_buyer => '{"name":"Viejo","phone":"3"}') $$,
-  '22023', 'invalid new buyer (first name and phone required)', 'the old name key is rejected');
+  '22023', 'invalid new buyer (first name, last name and phone required)', 'the old name key is rejected');
 select throws_ok($$ select public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b3'), null, 'full_payment',
   p_request_id => '125-last-only', p_new_buyer => '{"last_name":"Apellido","phone":"3"}') $$,
-  '22023', 'invalid new buyer (first name and phone required)', 'a last name alone is rejected');
+  '22023', 'invalid new buyer (first name, last name and phone required)', 'a last name alone is rejected');
 select throws_ok($$ select public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b3'), null, 'full_payment',
   p_request_id => '125-long-last', p_new_buyer => jsonb_build_object('first_name','A','last_name',repeat('🧯',101),'phone','3')) $$,
-  '22023', 'invalid new buyer (first name and phone required)', 'a last name over 100 characters is rejected');
+  '22023', 'invalid new buyer (first name, last name and phone required)', 'a last name over 100 characters is rejected');
 select lives_ok($$ insert into ids(k, id) values ('s4', public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('b4'), null, 'full_payment',
   p_request_id => '125-max', p_new_buyer => jsonb_build_object('first_name',repeat('🧯',100),'last_name',repeat('🧯',100),'phone','4'))) $$,
   'first and last name of 100 characters are accepted');
@@ -76,13 +79,12 @@ reset role;
 
 select is((select array[b.first_name, b.last_name, b.phone] from public.buyers b join public.sales s on s.buyer_id = b.id
   where s.id = pg_temp.id('s1')), array['Ana', 'Pérez', '351 123-4567'], 'names are trimmed and stored apart; the phone keeps what was typed');
-select is((select array[b.first_name, b.last_name] from public.buyers b join public.sales s on s.buyer_id = b.id
-  where s.id = pg_temp.id('s2')), array['Solo', null], 'a blank last name is stored as null');
+select is((select count(*)::int from public.buyers where first_name = 'Solo'), 0, 'no buyer is created without a last name');
 select is((select new_value->>'last_name' from public.audit_log where request_id = '125-both' and action = 'buyer.collector_create'),
   'Pérez', 'the audit row records the last name');
-select is((select count(*)::int from public.audit_log where request_id in ('125-old-key', '125-last-only', '125-long-last')),
+select is((select count(*)::int from public.audit_log where request_id in ('125-blank-last', '125-no-last', '125-old-key', '125-last-only', '125-long-last')),
   0, 'rejected calls write no audit');
-select is((select count(*)::int from public.sales where bond_id = pg_temp.id('b3')), 0, 'rejected calls leave the bond unsold');
+select is((select count(*)::int from public.sales where bond_id in (pg_temp.id('b2'), pg_temp.id('b3'))), 0, 'rejected calls leave the bonds unsold');
 
 -- The duplicate warning compares phones with the campaign search rule.
 select pg_temp.act();

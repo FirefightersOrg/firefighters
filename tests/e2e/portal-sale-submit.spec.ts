@@ -170,7 +170,9 @@ test.describe.serial('SAN-177 portal sales', () => {
 		await expect(p.getByLabel('Medio del cobro inicial')).toHaveCount(0);
 		await expect(p.getByText(/Avisar transferencia/)).toBeVisible();
 		await p.getByLabel('Comprador', { exact: true }).selectOption('new');
-		await p.getByLabel('Nombre', { exact: true }).fill('Comprador desde portal');
+		// SAN-200: first and last name apart; together they still read «Comprador desde portal».
+		await p.getByLabel('Nombre', { exact: true }).fill('Comprador');
+		await p.getByLabel('Apellido', { exact: true }).fill('desde portal');
 		await p.getByLabel('Teléfono', { exact: true }).fill('1'.repeat(50));
 		await p.getByLabel('Dirección', { exact: false }).fill('San Martín 123');
 		await p.getByRole('button', { name: 'Enviar venta', exact: true }).click();
@@ -179,7 +181,8 @@ test.describe.serial('SAN-177 portal sales', () => {
 		await expect(
 			p.getByText('Ya existe un comprador con este dato.', { exact: true })
 		).toBeVisible();
-		await expect(p.getByLabel('Nombre', { exact: true })).toHaveValue('Comprador desde portal');
+		await expect(p.getByLabel('Nombre', { exact: true })).toHaveValue('Comprador');
+		await expect(p.getByLabel('Apellido', { exact: true })).toHaveValue('desde portal');
 		await p.getByRole('button', { name: 'Continuar con comprador nuevo', exact: true }).click();
 		await expect(p).toHaveURL(/\/ventas\/[0-9a-f-]{36}$/);
 		await expect(

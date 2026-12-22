@@ -82,7 +82,7 @@
 			<Field label="Nombre" required
 				><TextInput name="firstName" value={v?.firstName ?? ''} autocomplete="given-name" /></Field
 			>
-			<Field label="Apellido" optional
+			<Field label="Apellido" required
 				><TextInput name="lastName" value={v?.lastName ?? ''} autocomplete="family-name" /></Field
 			>
 			<Field label="Teléfono" required

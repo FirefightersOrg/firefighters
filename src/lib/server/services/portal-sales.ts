@@ -12,7 +12,7 @@ const text = (max: number) =>
 		.refine((s) => [...s].length <= max);
 export const newPortalBuyerSchema = z.object({
 	firstName: text(100).refine((s) => s.length > 0),
-	lastName: text(100),
+	lastName: text(100).refine((s) => s.length > 0),
 	phone: text(50).refine((s) => s.length > 0),
 	address: text(500),
 	document: text(30)
@@ -102,7 +102,7 @@ export async function submitPortalSale(
 		// SAN-200: first and last name stay separate, like a buyer created by the office.
 		p_new_buyer: v.newBuyer && {
 			first_name: v.newBuyer.firstName,
-			last_name: v.newBuyer.lastName || null,
+			last_name: v.newBuyer.lastName,
 			phone: v.newBuyer.phone,
 			address: v.newBuyer.address,
 			document: v.newBuyer.document

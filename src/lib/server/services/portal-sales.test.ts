@@ -69,26 +69,28 @@ describe('portal sales service', () => {
 			p_payment_method: 'cash'
 		});
 	});
-	it('SAN-200: an empty last name goes to the RPC as null', async () => {
+	it('SAN-200: a blank last name is refused before the RPC (required in the portal)', async () => {
 		const { rpc, client } = mock();
-		await submitPortalSale(
-			client,
-			{ ...input, newBuyer: { ...input.newBuyer, lastName: '  ' } },
-			{ permissions: ['sale.create_own'], requestId: 'x' }
-		);
-		expect(rpc.mock.calls[0][1].p_new_buyer).toMatchObject({ first_name: 'Ana', last_name: null });
+		await expect(
+			submitPortalSale(
+				client,
+				{ ...input, newBuyer: { ...input.newBuyer, lastName: '  ' } },
+				{ permissions: ['sale.create_own'], requestId: 'x' }
+			)
+		).rejects.toMatchObject({ status: 400 });
+		expect(rpc).not.toHaveBeenCalled();
 	});
 	it('validates name and phone with code point limits', () => {
 		for (const newBuyer of [
 			{ ...input.newBuyer, firstName: '😀'.repeat(100) },
-			{ ...input.newBuyer, lastName: '😀'.repeat(100) },
-			{ ...input.newBuyer, lastName: '' }
+			{ ...input.newBuyer, lastName: '😀'.repeat(100) }
 		])
 			expect(portalSaleSchema.safeParse({ ...input, newBuyer }).success).toBe(true);
 		for (const newBuyer of [
 			{ ...input.newBuyer, firstName: '😀'.repeat(101) },
 			{ ...input.newBuyer, lastName: '😀'.repeat(101) },
 			{ ...input.newBuyer, firstName: ' ' },
+			{ ...input.newBuyer, lastName: '' },
 			{ ...input.newBuyer, phone: '' }
 		])
 			expect(portalSaleSchema.safeParse({ ...input, newBuyer }).success).toBe(false);
