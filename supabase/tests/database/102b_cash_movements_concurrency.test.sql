@@ -72,9 +72,11 @@ create function pg_temp.submit_on(k text,n numeric,method text,req text) returns
 select format('select public.portal_payment_submit(%L,%s,%L,%L::jsonb,null,%L)::text',pg_temp.v('sale'||$1),$2,$3,
 jsonb_build_array(jsonb_build_object('installment_id',pg_temp.v('installment'||$1),'amount_applied',$2))::text,$4)$$;
 -- SAN-223: transfers reach the database only as notices (portal_transfer_claim_submit, S1-13); portal_payment_submit is cash only.
+-- The paid_at is now(), not now() - 1 hour: the sale is dated today in Buenos Aires, so between 00:00 and 01:00 an hour earlier
+-- is the day before the sale and the notice is refused with "payment date cannot be before the sale date".
 create function pg_temp.notice_on(k text,n numeric,req text) returns text language sql as $$
 select format('select (public.portal_transfer_claim_submit(%L,%s,%L::jsonb,null,%L::timestamptz,%L))::text',pg_temp.v('sale'||$1),$2,
-jsonb_build_array(jsonb_build_object('installment_id',pg_temp.v('installment'||$1),'amount_applied',$2))::text,(now()-interval '1 hour')::text,$3)$$;
+jsonb_build_array(jsonb_build_object('installment_id',pg_temp.v('installment'||$1),'amount_applied',$2))::text,now()::text,$3)$$;
 select pg_temp.exec('cash_a','begin');
 insert into race values('movement',pg_temp.fetch('cash_a',pg_temp.submit(60,'102b-first')));
 select extensions.dblink_send_query('cash_b',pg_temp.submit(60,'102b-second'));
