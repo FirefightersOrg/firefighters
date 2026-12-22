@@ -1,12 +1,19 @@
+import { helpTasksFor } from '$lib/domain/help-tasks';
+
 /** Main navigation of the signed-in app shell: entries depend on the person's permissions. */
-export type MainNavPath = '/campaigns' | '/portal' | '/configuracion/movimientos';
+export type MainNavPath = '/campaigns' | '/portal' | '/configuracion/movimientos' | '/ayuda';
 
 export interface MainNavItem {
 	label: string;
 	path: MainNavPath;
 	/** Permission required to see the entry; a list means any of them. */
-	permission: string | readonly string[];
+	permission?: string | readonly string[];
+	/** Replaces `permission` when one code is not enough to decide. */
+	visible?: (permissions: readonly string[]) => boolean;
 }
+
+/** «Ayuda» is offered to whoever has at least one task in it (office tasks or collector tasks). */
+export const hasHelp = (permissions: readonly string[]) => helpTasksFor(permissions).length > 0;
 
 export const MAIN_NAV: readonly MainNavItem[] = [
 	{ label: 'Campañas', path: '/campaigns', permission: 'campaign.view' },
@@ -15,7 +22,8 @@ export const MAIN_NAV: readonly MainNavItem[] = [
 		label: 'Configuración de movimientos',
 		path: '/configuracion/movimientos',
 		permission: ['movement.view', 'movement.settings']
-	}
+	},
+	{ label: 'Ayuda', path: '/ayuda', visible: hasHelp }
 ];
 
 /** Entries the holder of `permissions` may see; `current` marks the section of `pathname`. */
@@ -23,8 +31,10 @@ export function mainNavItems(
 	permissions: readonly string[],
 	pathname: string
 ): { label: string; path: MainNavPath; current: boolean }[] {
-	return MAIN_NAV.filter((item) =>
-		[item.permission].flat().some((code) => permissions.includes(code))
+	return MAIN_NAV.filter(
+		(item) =>
+			item.visible?.(permissions) ??
+			[item.permission ?? []].flat().some((code) => permissions.includes(code))
 	).map((item) => ({
 		label: item.label,
 		path: item.path,

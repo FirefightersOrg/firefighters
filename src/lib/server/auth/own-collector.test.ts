@@ -93,12 +93,13 @@ describe('defaultLandingPath', () => {
 });
 
 describe('main navigation for the portal', () => {
-	it('shows only "Mi portal" plus campaigns to a collector, and no portal to staff', () => {
+	it('shows "Mi portal", campaigns and help to a collector, and no portal to staff', () => {
 		expect(
 			mainNavItems(['campaign.view', 'bond.view_own'], '/portal').map((i) => [i.label, i.current])
 		).toEqual([
 			['Campañas', false],
-			['Mi portal', true]
+			['Mi portal', true],
+			['Ayuda', false]
 		]);
 		expect(mainNavItems(['campaign.view', 'bond.view'], '/campaigns').map((i) => i.label)).toEqual([
 			'Campañas'

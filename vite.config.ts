@@ -1,9 +1,17 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import adapter from '@sveltejs/adapter-auto';
 import tailwindcss from '@tailwindcss/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vitest/config';
 
+// The videos and posters of the help page (SAN-241). Read at build time: static files cannot be
+// listed from the running server. A dev server needs a restart to see a new one.
+const tutorialDir = fileURLToPath(new URL('./static/tutorial', import.meta.url));
+const tutorialFiles = existsSync(tutorialDir) ? readdirSync(tutorialDir) : [];
+
 export default defineConfig({
+	define: { __TUTORIAL_FILES__: JSON.stringify(tutorialFiles) },
 	plugins: [
 		tailwindcss(),
 		sveltekit({

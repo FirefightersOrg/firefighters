@@ -12,6 +12,9 @@ export interface UserProfile {
 }
 
 declare global {
+	/** File names in `static/tutorial/` at build time (see vite.config.ts). */
+	const __TUTORIAL_FILES__: string[];
+
 	namespace App {
 		interface Error {
 			message: string;
