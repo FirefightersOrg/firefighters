@@ -4,7 +4,7 @@
 -- Fixture from 098.
 begin;
 set local time zone 'America/Argentina/Buenos_Aires';
-select plan(32);
+select plan(35);
 insert into auth.users(id,email)
 select ('a1780000-0000-0000-0000-00000000000'||n)::uuid,'san178-'||n||'@example.com' from generate_series(1,4)n;
 insert into public.profiles(id,auth_user_id,full_name,email,status)
@@ -26,7 +26,7 @@ create temp table ids(k text primary key,id uuid not null);
 create function pg_temp.id(k text) returns uuid language sql stable as $$select id from ids where k=$1$$;
 grant execute on function pg_temp.id(text),pg_temp.act_as(int),pg_temp.today() to authenticated,anon,service_role;
 grant select,insert on ids to authenticated;
-insert into ids select k,gen_random_uuid() from unnest(array['c','collector','buyer','past_draw','future_draw','late_only','set'])k;
+insert into ids select k,gen_random_uuid() from unnest(array['c','collector','buyer','past_draw','future_draw','late_only','set','c2','today_draw'])k;
 insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode)
 values(pg_temp.id('c'),'SAN178',100,2,50,'base_number');
 insert into public.collectors(id,display_name) values(pg_temp.id('collector'),'Late collector');
@@ -75,6 +75,12 @@ insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_
 select pg_temp.id(k),pg_temp.id('c'),'monthly',k,pg_temp.today()+d,
  (pg_temp.today()+c)+time '23:59:59' at time zone 'America/Argentina/Buenos_Aires',1,'b1780000-0000-0000-0000-000000000001'
 from (values('past_draw',-1,-1),('future_draw',1,1),('late_only',1,-1))v(k,d,c);
+-- A second campaign with no payments and a draw dated today: the draw day alone needs a reason (review of #271).
+insert into public.campaigns(id,name,simple_bond_value,installment_count,installment_value,barcode_mode)
+values(pg_temp.id('c2'),'SAN178 today',100,1,100,'base_number');
+insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,required_installment_number,created_by)
+values(pg_temp.id('today_draw'),pg_temp.id('c2'),'monthly','today_draw',pg_temp.today(),
+  pg_temp.today()+time '23:59:59' at time zone 'America/Argentina/Buenos_Aires',1,'b1780000-0000-0000-0000-000000000001');
 create function pg_temp.late(k text) returns jsonb language sql as $$ select public.draw_late_reported_payments(pg_temp.id(k)) $$;
 grant execute on function pg_temp.late(text) to authenticated;
 
@@ -142,6 +148,15 @@ select lives_ok($$select public.draw_freeze_roster(pg_temp.id('late_only'),'178-
   'with a reason it freezes');
 select is((select array[new_value->>'on_or_after_draw_day',new_value->>'late_reported'] from public.audit_log
   where request_id='178-late-only'),array['false','2'],'the audit row says it was before the draw day, with late cash');
+
+-- On the draw day itself, with nothing late, a reason is still required (00:00 Buenos Aires on).
+insert into ids values('r-today',public.draw_generate_roster(pg_temp.id('today_draw'),'178-gen-today'));
+select is((pg_temp.late('today_draw')->>'payments')::int,0,'nothing is late for the draw of today');
+select throws_ok($$select public.draw_freeze_roster(pg_temp.id('today_draw'),'178-today-no-reason')$$,
+  '22023','a reason is required to freeze a roster on or after the draw day or with late reported cash',
+  'on the draw day a reason is required even with nothing late');
+select is((select array[new_value->>'on_or_after_draw_day',new_value->>'late_reported'] from public.audit_log
+  where request_id='178-today-no-reason'),null::text[],'the rejected call writes no audit');
 
 -- Before the draw day, with nothing late, freezing needs no reason.
 insert into ids values('r-future',public.draw_generate_roster(pg_temp.id('future_draw'),'178-gen-future'));
