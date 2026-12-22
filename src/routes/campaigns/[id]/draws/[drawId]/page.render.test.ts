@@ -202,4 +202,105 @@ describe('draw detail render', () => {
 			expect(body).not.toContain('data-stale-freeze');
 		});
 	});
+	describe('SAN-178', () => {
+		const late = (payments: number) => ({
+			payments,
+			unconfirmed: 0,
+			detail: true,
+			amount: 500 * payments,
+			items: [
+				{
+					paymentId: 'p1',
+					movementId: 'm1',
+					paymentDate: '2026-11-29',
+					countsFromDate: '2026-12-02',
+					amount: 500,
+					collector: 'Ana',
+					bond: '0068',
+					confirmed: true,
+					salePending: false
+				}
+			]
+		});
+		it('lists cash reported after the cutoff, with a link when movements can be opened', () => {
+			const value: any = data('roster_generated');
+			value.lateReported = late(1);
+			value.canOpenMovements = true;
+			const body = render(Page, { props: { data: value, form: null } as any }).body;
+			expect(body).toContain('Cobros informados después del corte');
+			expect(body).toMatch(
+				/1 cobro en efectivo, por \$\s500, tiene fecha de pago anterior al corte pero se informó después\./
+			);
+			expect(body).toMatch(/pagado el 29\/11\/2026,\s+informado el\s+02\/12\/2026/);
+			expect(body).toContain('href="/campaigns/c/movimientos/m1"');
+			expect(body).not.toContain('Se muestran los primeros');
+		});
+		it('names the bond, and marks what the office has not confirmed yet', () => {
+			const value: any = data('roster_generated');
+			value.lateReported = {
+				...late(2),
+				unconfirmed: 2,
+				items: [
+					{ ...late(1).items[0], paymentId: null, movementId: 'm2', confirmed: false },
+					{
+						...late(1).items[0],
+						paymentId: null,
+						movementId: 'm3',
+						bond: '0070 / 0071',
+						confirmed: false,
+						salePending: true
+					}
+				]
+			};
+			value.canOpenMovements = true;
+			const body = render(Page, { props: { data: value, form: null } as any }).body;
+			expect(body).toMatch(/Bono 0068,\s+Ana:/);
+			expect(body).toContain('Bono 0070 / 0071');
+			expect(body).toMatch(/Sin confirmar\./);
+			expect(body).toContain('Sin confirmar: primero hay que confirmar la venta.');
+			expect(body).toContain('data-late-item="unconfirmed"');
+			expect(body).toContain('Con el padrón congelado ya no se pueden habilitar.');
+		});
+		it('a reader without financial or movement access sees only the counts', () => {
+			const value: any = data('roster_generated');
+			value.lateReported = { payments: 3, unconfirmed: 1, detail: false, amount: null, items: [] };
+			const body = render(Page, { props: { data: value, form: null } as any }).body;
+			expect(body).toContain(
+				'3 cobros en efectivo tienen fecha de pago anterior al corte pero se informaron después.'
+			);
+			expect(body).toContain('1 todavía no está confirmado.');
+			expect(body).toContain(
+				'El detalle de cada cobro lo ven quienes pueden consultar movimientos'
+			);
+			expect(body).not.toContain('Ver movimiento');
+			expect(body).not.toMatch(/\$\s?\d/);
+		});
+		it('says when the list is cut and hides the link without movement.view', () => {
+			const value: any = data('roster_generated');
+			value.lateReported = late(60);
+			value.canOpenMovements = false;
+			const body = render(Page, { props: { data: value, form: null } as any }).body;
+			expect(body).toMatch(/60 cobros en efectivo, por \$\s30\.000, tienen fecha/);
+			expect(body).toContain('Se muestran los primeros 1.');
+			expect(body).not.toContain('Ver movimiento');
+		});
+		it('asks for a reason in the freeze form only when the page says it is needed', () => {
+			const after: any = data('roster_generated');
+			after.freezeNeedsReason = true;
+			const body = render(Page, {
+				props: {
+					data: after,
+					form: { form: 'freeze', values: { reason: 'Atraso' }, errors: { reason: ['Falta'] } }
+				} as any
+			}).body;
+			expect(body).toContain('Motivo para congelar');
+			expect(body).toContain('Hace falta desde el día del sorteo');
+			expect(body).toContain('Atraso');
+			expect(body).toContain('Falta');
+			const before = render(Page, {
+				props: { data: data('roster_generated'), form: null } as any
+			}).body;
+			expect(before).not.toContain('Motivo para congelar');
+		});
+	});
 });

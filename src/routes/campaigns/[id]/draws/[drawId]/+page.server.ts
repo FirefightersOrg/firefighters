@@ -11,16 +11,24 @@ import { getCampaignById } from '$lib/server/repositories/campaigns';
 import {
 	getCurrentDrawRoster,
 	getDrawRosterStaleness,
+	getDrawLateReportedPayments,
 	getDraw,
 	rosterHasLegacyExtras
 } from '$lib/server/repositories/draws';
 import { listDrawPrizes } from '$lib/server/repositories/prizes';
 import { annulDraw, completeDraw, DrawServiceError, updateDraw } from '$lib/server/services/draws';
-import { freezeDrawRoster, generateDrawRoster } from '$lib/server/services/draw-rosters';
+import {
+	DrawRosterServiceError,
+	freezeDrawRoster,
+	generateDrawRoster
+} from '$lib/server/services/draw-rosters';
 import { canTransitionDraw, DRAW_REASON_MAX } from '$lib/domain/draws';
 import { countDrawPrizes } from '$lib/domain/draw-steps';
 import { field, readDrawFields, uuid, validateDrawFields } from '$lib/server/draws/route-helpers';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
+import { buenosAiresToday } from '$lib/portal/labels';
+/** SAN-178: from 00:00 of the draw day in Buenos Aires the winning number may be public. */
+const onOrAfterDrawDay = (drawDate: string) => buenosAiresToday() >= drawDate;
 
 const canRead = (permissions: readonly string[] | null | undefined) =>
 	[
@@ -32,7 +40,8 @@ const canRead = (permissions: readonly string[] | null | undefined) =>
 		'draw.load_winner'
 	].some((permission) => hasPermissionIn(permissions, permission as never));
 const serviceFailure = (cause: unknown, form: string, values: Record<string, string> = {}) => {
-	const serviceError = cause instanceof DrawServiceError ? cause : null;
+	const serviceError =
+		cause instanceof DrawServiceError || cause instanceof DrawRosterServiceError ? cause : null;
 	return fail(serviceError?.status ?? 500, {
 		form,
 		values,
@@ -104,6 +113,18 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (pending.error) error(500, { message: 'No se pudieron cargar las ventas pendientes.' });
 	const scheduled = draw.data.status === 'scheduled';
 	const generated = draw.data.status === 'roster_generated';
+	// SAN-178: cash reported after the cutoff with an earlier declared date. Only useful before freezing (a
+	// frozen roster is never recalculated), and advisory: a failure leaves it unknown.
+	const late =
+		scheduled || generated
+			? await getDrawLateReportedPayments(locals.supabase, draw.data.id)
+			: null;
+	if (late?.error)
+		console.error('[draws] late reported payments check failed', {
+			requestId: locals.requestId,
+			drawId: draw.data.id,
+			error: late.error
+		});
 	return {
 		pendingSales: pending.data ?? 0,
 		canConfirmSales: hasPermissionIn(locals.permissions, 'sale.create'),
@@ -111,6 +132,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		draw: draw.data,
 		roster: roster.data,
 		staleRoster: stale?.data && stale.data.changedBonds > 0 ? stale.data : null,
+		lateReported: late?.data && late.data.payments > 0 ? late.data : null,
+		canOpenMovements: hasPermissionIn(locals.permissions, 'movement.view'),
+		/** SAN-178: from the draw day, or with late reported cash unresolved, freezing needs a reason. */
+		freezeNeedsReason: onOrAfterDrawDay(draw.data.drawDate) || (late?.data?.payments ?? 0) > 0,
 		hasLegacyExtras: legacy?.data ?? false,
 		prizes: prizes.error || !prizes.data ? null : countDrawPrizes(prizes.data),
 		reasonMax: DRAW_REASON_MAX,
@@ -231,16 +256,35 @@ export const actions: Actions = {
 		requireCampaignViewer(locals, url);
 		const scoped = await scopedDraw(locals, params, 'freeze');
 		if ('failure' in scoped) return scoped.failure;
-		if (field(await request.formData(), 'confirm') !== 'yes')
+		const formData = await request.formData();
+		const reason = field(formData, 'reason');
+		if (field(formData, 'confirm') !== 'yes')
 			return fail(400, {
 				form: 'freeze',
+				values: { reason },
 				errors: { confirm: ['Confirmar que este padrón debe quedar congelado.'] },
 				message: 'Hace falta confirmar.'
+			});
+		// SAN-178: the database enforces it too (also with late reported cash unresolved); checked here to answer
+		// next to the field.
+		if (onOrAfterDrawDay(scoped.draw.drawDate) && !reason)
+			return fail(400, {
+				form: 'freeze',
+				values: { reason },
+				errors: { reason: ['Escribir por qué se congela desde el día del sorteo.'] },
+				message: 'Falta el motivo.'
+			});
+		if ([...reason].length > DRAW_REASON_MAX)
+			return fail(400, {
+				form: 'freeze',
+				values: { reason },
+				errors: { reason: [`Usar hasta ${DRAW_REASON_MAX} caracteres.`] },
+				message: 'El motivo es demasiado largo.'
 			});
 		try {
 			await freezeDrawRoster(
 				locals.supabase,
-				{ drawId: params.drawId },
+				{ drawId: params.drawId, reason: reason || undefined },
 				{
 					requestId: locals.requestId ?? null,
 					permissions: locals.permissions ?? null
@@ -248,7 +292,7 @@ export const actions: Actions = {
 			);
 			return { form: 'freeze', success: true, errors: {}, message: 'Padrón congelado.' };
 		} catch (cause) {
-			return serviceFailure(cause, 'freeze');
+			return serviceFailure(cause, 'freeze', { reason });
 		}
 	}
 };

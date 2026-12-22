@@ -377,7 +377,11 @@ beforeAll(async () => {
 		svc('draw')
 	);
 	await generateDrawRoster(users.admin.client, { drawId }, svc('roster'));
-	await freezeDrawRoster(users.admin.client, { drawId }, svc('freeze'));
+	await freezeDrawRoster(
+		users.admin.client,
+		{ drawId, reason: 'SAN-178: motivo de prueba' },
+		svc('freeze')
+	);
 	const prizeId = await createPrize(
 		users.admin.client,
 		{ drawId, name: 'Premio P13', description: null, position: 1 },

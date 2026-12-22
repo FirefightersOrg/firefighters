@@ -160,7 +160,7 @@ async function fixture() {
 		);
 	const drawId = await draw();
 	const rosterId = await generateDrawRoster(admin, { drawId }, ctx());
-	await freezeDrawRoster(admin, { drawId }, ctx());
+	await freezeDrawRoster(admin, { drawId, reason: 'SAN-178: motivo de prueba' }, ctx());
 	const prize = (position = 1, excludesFromConsolation = true) =>
 		createPrize(
 			admin,
@@ -298,7 +298,11 @@ describe('audited prize services with real users', () => {
 		await rpc('settlement_close', { p_settlement_id: settlement, p_request_id: ctx().requestId });
 		const sourceDraw = await f.draw();
 		await generateDrawRoster(admin, { drawId: sourceDraw }, ctx());
-		await freezeDrawRoster(admin, { drawId: sourceDraw }, ctx());
+		await freezeDrawRoster(
+			admin,
+			{ drawId: sourceDraw, reason: 'SAN-178: motivo de prueba' },
+			ctx()
+		);
 		const prizeId = await createPrize(
 			admin,
 			{
@@ -516,14 +520,16 @@ describe('audited prize services with real users', () => {
 		await generateDrawRoster(admin, { drawId }, ctx());
 		const latePrize = await f.prize(2);
 		const deniedFreeze = ctx();
-		await expect(freezeDrawRoster(admin, { drawId }, deniedFreeze)).rejects.toMatchObject({
+		await expect(
+			freezeDrawRoster(admin, { drawId, reason: 'SAN-178: motivo de prueba' }, deniedFreeze)
+		).rejects.toMatchObject({
 			status: 409,
 			message: 'previous draws of the campaign have unresolved prizes that exclude from consolation'
 		});
 		expect(await audits(deniedFreeze.requestId)).toEqual([]);
 		expect((await row('draws', drawId)).status).toBe('roster_generated');
 		await annulPrize(admin, { prizeId: latePrize, reason: 'Incorrect configuration' }, ctx());
-		await freezeDrawRoster(admin, { drawId }, ctx());
+		await freezeDrawRoster(admin, { drawId, reason: 'SAN-178: motivo de prueba' }, ctx());
 		expect((await row('draws', drawId)).status).toBe('roster_frozen');
 	});
 	it('requires the dedicated annul permission even when resolution is allowed in TS', async () => {

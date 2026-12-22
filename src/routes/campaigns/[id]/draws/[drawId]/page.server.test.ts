@@ -5,6 +5,7 @@ vi.mock('$lib/server/repositories/draws', () => ({
 	getDraw: vi.fn(),
 	getCurrentDrawRoster: vi.fn(),
 	getDrawRosterStaleness: vi.fn(),
+	getDrawLateReportedPayments: vi.fn(),
 	rosterHasLegacyExtras: vi.fn()
 }));
 vi.mock('$lib/server/repositories/prizes', () => ({ listDrawPrizes: vi.fn() }));
@@ -25,6 +26,7 @@ import {
 	getCurrentDrawRoster,
 	getDraw,
 	getDrawRosterStaleness,
+	getDrawLateReportedPayments,
 	rosterHasLegacyExtras
 } from '$lib/server/repositories/draws';
 import { listDrawPrizes } from '$lib/server/repositories/prizes';
@@ -68,6 +70,12 @@ beforeEach(() => {
 	vi.mocked(getCurrentDrawRoster).mockResolvedValue({ data: null, error: null });
 	vi.mocked(rosterHasLegacyExtras).mockResolvedValue({ data: false, error: null });
 	vi.mocked(listDrawPrizes).mockResolvedValue({ data: [], error: null });
+	vi.mocked(getDrawLateReportedPayments).mockReset();
+	vi.mocked(getDrawLateReportedPayments).mockResolvedValue({
+		data: { payments: 0, unconfirmed: 0, detail: true, amount: 0, items: [] },
+		error: null
+	});
+	vi.mocked(freezeDrawRoster).mockReset();
 });
 describe('draw detail', () => {
 	it('counts the prizes for the next step, and leaves them unknown when they cannot be read', async () => {
@@ -228,6 +236,132 @@ describe('draw detail', () => {
 		).toMatchObject({ status: 400 });
 		expect(await run('freeze', ['campaign.view', 'draw.freeze_roster'])).toMatchObject({
 			status: 400
+		});
+	});
+	describe('SAN-178', () => {
+		const freezePerms = ['campaign.view', 'draw.freeze_roster'];
+		const generated = (drawDate: string) =>
+			vi.mocked(getDraw).mockResolvedValue({
+				data: { ...draw, drawDate, status: 'roster_generated' },
+				error: null
+			} as never);
+		it('from the draw day, freezing needs a reason and sends it', async () => {
+			generated('2026-12-10');
+			expect(await run('freeze', freezePerms, { confirm: 'yes' })).toMatchObject({
+				status: 400,
+				data: { errors: { reason: [expect.any(String)] } }
+			});
+			expect(freezeDrawRoster).not.toHaveBeenCalled();
+			expect(
+				await run('freeze', freezePerms, { confirm: 'yes', reason: ' La oficina se atrasó ' })
+			).toMatchObject({ form: 'freeze', success: true });
+			expect(freezeDrawRoster).toHaveBeenCalledWith(
+				expect.anything(),
+				{ drawId: DRAW_ID, reason: 'La oficina se atrasó' },
+				expect.anything()
+			);
+		});
+		it('before the draw day, the page asks no reason (the database still does with late cash)', async () => {
+			generated('2999-01-01');
+			expect(await run('freeze', freezePerms, { confirm: 'yes' })).toMatchObject({
+				success: true
+			});
+			expect(freezeDrawRoster).toHaveBeenCalledWith(
+				expect.anything(),
+				{ drawId: DRAW_ID, reason: undefined },
+				expect.anything()
+			);
+		});
+		it('a reason over the limit is rejected before the service', async () => {
+			generated('2026-12-10');
+			expect(
+				await run('freeze', freezePerms, { confirm: 'yes', reason: '🧯'.repeat(1001) })
+			).toMatchObject({ status: 400 });
+			expect(freezeDrawRoster).not.toHaveBeenCalled();
+		});
+		it('a roster service error keeps its message and status', async () => {
+			generated('2999-01-01');
+			const { DrawRosterServiceError } = await import('$lib/server/services/draw-rosters');
+			vi.mocked(freezeDrawRoster).mockRejectedValueOnce(
+				new DrawRosterServiceError('conflict', 'Estado inválido.')
+			);
+			expect(await run('freeze', freezePerms, { confirm: 'yes' })).toMatchObject({
+				status: 409,
+				data: { message: 'Estado inválido.' }
+			});
+		});
+		it('lists late reported cash before freezing only, and says when a reason is needed', async () => {
+			const event = {
+				locals: makeLocals({ permissions: ['campaign.view', 'draw.view', 'movement.view'] }),
+				params: { id: CAMPAIGN_ID, drawId: DRAW_ID },
+				url: new URL(url)
+			} as never;
+			const late = {
+				payments: 1,
+				unconfirmed: 0,
+				detail: true,
+				amount: 500,
+				items: [
+					{
+						paymentId: 'p',
+						movementId: 'm',
+						paymentDate: '2026-11-30',
+						countsFromDate: '2026-12-02',
+						amount: 500,
+						collector: 'Ana',
+						bond: '0068',
+						confirmed: true,
+						salePending: false
+					}
+				]
+			};
+			vi.mocked(getDrawLateReportedPayments).mockResolvedValue({ data: late, error: null });
+			const loaded = (await load(event)) as any;
+			expect(loaded).toMatchObject({
+				lateReported: late,
+				canOpenMovements: true,
+				freezeNeedsReason: true
+			});
+			vi.mocked(getDraw).mockResolvedValue({
+				data: { ...draw, status: 'roster_frozen' },
+				error: null
+			} as never);
+			vi.mocked(getDrawLateReportedPayments).mockClear();
+			expect(((await load(event)) as any).lateReported).toBeNull();
+			expect(getDrawLateReportedPayments).not.toHaveBeenCalled();
+		});
+		it('before the draw day, late reported cash alone makes the page ask for a reason', async () => {
+			vi.mocked(getDraw).mockResolvedValue({
+				data: { ...draw, drawDate: '2999-01-01', status: 'roster_generated' },
+				error: null
+			} as never);
+			const event = () =>
+				({
+					locals: makeLocals({ permissions: ['campaign.view', 'draw.view'] }),
+					params: { id: CAMPAIGN_ID, drawId: DRAW_ID },
+					url: new URL(url)
+				}) as never;
+			expect(((await load(event())) as any).freezeNeedsReason).toBe(false);
+			vi.mocked(getDrawLateReportedPayments).mockResolvedValue({
+				data: { payments: 2, unconfirmed: 1, detail: false, amount: null, items: [] },
+				error: null
+			});
+			const loaded = (await load(event())) as any;
+			expect(loaded.freezeNeedsReason).toBe(true);
+			expect(loaded.lateReported).toMatchObject({ payments: 2, detail: false });
+		});
+		it('a failed late check leaves the warning off', async () => {
+			vi.mocked(getDrawLateReportedPayments).mockResolvedValue({
+				data: null,
+				error: new Error('rpc') as never
+			});
+			const loaded = (await load({
+				locals: makeLocals({ permissions: ['campaign.view', 'draw.view'] }),
+				params: { id: CAMPAIGN_ID, drawId: DRAW_ID },
+				url: new URL(url)
+			} as never)) as any;
+			expect(loaded.lateReported).toBeNull();
+			expect(loaded.canOpenMovements).toBe(false);
 		});
 	});
 	it('maps service errors', async () => {

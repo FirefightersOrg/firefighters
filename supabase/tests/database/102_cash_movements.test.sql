@@ -140,7 +140,7 @@ select is((public.payment_override_eligibility_date(pg_temp.pay('cash'),pg_temp.
 select is(public.payment_override_eligibility_date(pg_temp.pay('cash'),pg_temp.day()-2,'Late registration','209-override')->>'counts_from_date',(pg_temp.day()-2)::text,'override replay');
 insert into ids values('roster-after',public.draw_generate_roster(pg_temp.id('draw'),'209-roster-after'));
 select is((select eligible from public.draw_roster_entries where draw_roster_id=pg_temp.id('roster-after') and bond_id=pg_temp.id('b1')),true,'override moves bond inside regenerated roster');
-select public.draw_freeze_roster(pg_temp.id('draw'),'209-freeze');
+select public.draw_freeze_roster(pg_temp.id('draw'),'209-freeze','SAN-178: motivo de prueba');
 select throws_ok($$select public.payment_override_eligibility_date(pg_temp.pay('cash'),pg_temp.day(),'Reason','209-deny-frozen')$$,'55000',null,'frozen affected roster refuses override');
 select is((select old_date::text||'/'||new_date::text||'/'||reason from public.payment_eligibility_date_changes(pg_temp.id('c')) where payment_id=pg_temp.pay('cash')),pg_temp.day()::text||'/'||(pg_temp.day()-2)::text||'/Late registration','report reads real audit fields');
 reset role;

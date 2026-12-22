@@ -63,7 +63,7 @@ insert into ids values('r-extra',public.draw_generate_roster(pg_temp.id('extra')
 select results_eq($$select number_value,eligible from public.draw_roster_entries where draw_roster_id=pg_temp.id('r-monthly') order by number_value$$,$$select * from (values(10,false),(20,true),(30,true))v$$,'monthly roster: late, on-time and legacy');
 select results_eq($$select number_value,eligible from public.draw_roster_entries where draw_roster_id=pg_temp.id('r-final') order by number_value$$,$$select * from (values(10,false),(20,true),(30,true))v$$,'final roster: late, on-time and legacy');
 select results_eq($$select number_value,eligible from public.draw_roster_entries where draw_roster_id=pg_temp.id('r-extra') order by number_value$$,$$select * from (values(10,false),(20,true),(30,true))v$$,'extraordinary roster: late, on-time and legacy');
-select public.draw_freeze_roster(pg_temp.id('monthly'),'220-freeze');
+select public.draw_freeze_roster(pg_temp.id('monthly'),'220-freeze','SAN-178: motivo de prueba');
 insert into ids values('prize1',public.prize_create(pg_temp.id('monthly'),'Late',null,1,true,'220-p1'));
 insert into ids values('prize2',public.prize_create(pg_temp.id('monthly'),'On time',null,2,true,'220-p2'));
 insert into ids values('prize3',public.prize_create(pg_temp.id('monthly'),'Legacy',null,3,true,'220-p3'));

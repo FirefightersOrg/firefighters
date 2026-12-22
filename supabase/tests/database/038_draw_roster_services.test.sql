@@ -112,7 +112,7 @@ select results_eq($$select bond_number_id,eligible,ineligibility_reason from pub
 $$select bond_number_id,eligible,ineligibility_reason from public.draw_roster_entries where draw_roster_id=pg_temp.id('r-extra') order by bond_number_id$$,'regenerated contents stable');
 insert into ids values('r-extra2',public.draw_generate_roster(pg_temp.id('extra2'),'038-extra2'));
 select is((select count(*)::int from public.bond_numbers where campaign_id=pg_temp.id('c') and number_kind='extraordinary'),0,'later extraordinary draws allocate no extras');
-select lives_ok($$select public.draw_freeze_roster(pg_temp.id('monthly'),'038-freeze')$$,'freeze current roster');
+select lives_ok($$select public.draw_freeze_roster(pg_temp.id('monthly'),'038-freeze','SAN-178: motivo de prueba')$$,'freeze current roster');
 select is((select status from public.draws where id=pg_temp.id('monthly')),'roster_frozen','draw frozen');
 select ok((select status='frozen' and frozen_at is not null and frozen_by='b6380000-0000-0000-0000-000000000001'::uuid from public.draw_rosters where id=pg_temp.id('r-monthly')),'freeze metadata');
 select throws_ok($$select public.draw_generate_roster(pg_temp.id('monthly'),'038-after-freeze')$$,'55000',null,'generation after freeze refused');
@@ -140,7 +140,7 @@ from unnest(array['anon','authenticated','service_role'])r
 cross join unnest(array['draws','draw_rosters','draw_roster_entries'])t
 cross join unnest(array['insert','update','delete'])priv;
 select ok(not has_function_privilege(r,'public.draw_generate_roster(uuid,text)','execute')
-  and not has_function_privilege(r,'public.draw_freeze_roster(uuid,text)','execute'),r||' cannot invoke roster RPCs')
+  and not has_function_privilege(r,'public.draw_freeze_roster(uuid,text,text)','execute'),r||' cannot invoke roster RPCs')
 from unnest(array['anon','service_role'])r;
 select ok(not has_function_privilege('authenticated','public.draw_payment_before_cutoff(text,date,timestamptz)','execute'),'cutoff helper is internal');
 -- SAN-152: a fully assigned campaign (no free number left) still generates an extraordinary roster.
@@ -197,7 +197,7 @@ select pg_temp.remote_exec('roster_a',$q$
   values('c6381000-0000-0000-0000-000000000001','Roster race',100,2,50,'base_number');
   insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
   select ('d6381000-0000-0000-0000-00000000000'||n)::uuid,'c6381000-0000-0000-0000-000000000001',
-    'extraordinary_full_payment','Race '||n,date '2026-01-01',now(),'b6381000-0000-0000-0000-000000000001'
+    'extraordinary_full_payment','Race '||n,(now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),'b6381000-0000-0000-0000-000000000001'
     from generate_series(1,2)n;
 $q$);
 select pg_temp.remote_exec(c,$q$set request.jwt.claims='{"sub":"a6381000-0000-0000-0000-000000000001","role":"authenticated"}';set role authenticated$q$)
@@ -206,7 +206,7 @@ create function pg_temp.rpc_races() returns setof text language plpgsql as $$
 declare
   pid_b int := pg_temp.remote_text('roster_b','select pg_backend_pid()::text')::int;
   gen1 text := $q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000001','038-race-generate')::text$q$;
-  freeze1 text := $q$select public.draw_freeze_roster('d6381000-0000-0000-0000-000000000001','038-race-freeze')::text$q$;
+  freeze1 text := $q$select public.draw_freeze_roster('d6381000-0000-0000-0000-000000000001','038-race-freeze','SAN-178: motivo de prueba')::text$q$;
   rid text;
 begin
   perform pg_temp.remote_exec('roster_a','begin');
@@ -219,7 +219,7 @@ begin
   perform pg_temp.remote_exec('roster_a','begin');
   perform pg_temp.remote_text('roster_a',$q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000002','038-race-generate2')::text$q$);
   -- This request waits on the draw, then rechecks the committed frozen state.
-  perform pg_temp.remote_text('roster_a',$q$select public.draw_freeze_roster('d6381000-0000-0000-0000-000000000002','038-race-freeze2')::text$q$);
+  perform pg_temp.remote_text('roster_a',$q$select public.draw_freeze_roster('d6381000-0000-0000-0000-000000000002','038-race-freeze2','SAN-178: motivo de prueba')::text$q$);
   perform extensions.dblink_send_query('roster_b',$q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000002','038-race-denied')::text$q$);
   return next ok(pg_temp.wait_lock(pid_b),'RPC race: generation waits on uncommitted freeze');
   perform pg_temp.remote_exec('roster_a','commit');
@@ -251,7 +251,7 @@ begin
     end $fixture$;
     set role authenticated$q$);
   perform pg_temp.remote_exec('roster_b',$q$reset role;insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
-    select ('d6381000-0000-0000-0000-00000000000'||n)::uuid,'c6381000-0000-0000-0000-000000000001','extraordinary_full_payment','Allocation race',date '2026-01-01',now(),'b6381000-0000-0000-0000-000000000001' from generate_series(3,4)n;set role authenticated$q$);
+    select ('d6381000-0000-0000-0000-00000000000'||n)::uuid,'c6381000-0000-0000-0000-000000000001','extraordinary_full_payment','Allocation race',(now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),'b6381000-0000-0000-0000-000000000001' from generate_series(3,4)n;set role authenticated$q$);
   perform pg_temp.remote_exec('roster_a','begin');
   perform pg_temp.remote_text('roster_a',$q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000003','038-race-allocation-a')::text$q$);
   perform extensions.dblink_send_query('roster_b',$q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000004','038-race-allocation-b')::text$q$);
@@ -388,7 +388,7 @@ select is(public.draw_consolation_required(null,'{}'),null::int,'legacy missing 
 -- Existing generated snapshots may be frozen after campaign closure, but not regenerated.
 insert into ids values('review-edit',gen_random_uuid()),('review-freeze',gen_random_uuid());
 insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
-select pg_temp.id(k),pg_temp.id('closing-campaign'),'extraordinary_full_payment',k,date '2026-01-01',now(),
+select pg_temp.id(k),pg_temp.id('closing-campaign'),'extraordinary_full_payment',k,(now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),
   'b6380000-0000-0000-0000-000000000001' from unnest(array['review-edit','review-freeze'])k;
 -- Privileged fixture: a pre-closure generated empty snapshot, no invented commercial data.
 insert into public.draw_rosters(draw_id,generated_by,created_by)
@@ -402,7 +402,7 @@ update public.campaigns set status='closed' where id=pg_temp.id('closing-campaig
 set local role authenticated;
 select throws_ok($$select public.draw_generate_roster(pg_temp.id('review-freeze'),'038-review-closed-generate')$$,'55000','draws require a draft or active campaign','closed campaign cannot regenerate');
 select throws_ok($$select pg_temp.edit_draw(pg_temp.id('review-edit'),'Changed',null,'{}','038-review-closed-update')$$,'55000','draws require a draft or active campaign','closed campaign cannot edit');
-select lives_ok($$select public.draw_freeze_roster(pg_temp.id('review-freeze'),'038-review-closed-freeze')$$,'closed campaign can freeze existing snapshot');
+select lives_ok($$select public.draw_freeze_roster(pg_temp.id('review-freeze'),'038-review-closed-freeze','SAN-178: motivo de prueba')$$,'closed campaign can freeze existing snapshot');
 reset role;
 select is((select name from public.draws where id=pg_temp.id('review-edit')),'review-edit','campaign refusals preserve configuration');
 select is((select count(*)::int from public.bond_numbers where campaign_id=pg_temp.id('closing-campaign')),0,'campaign refusals allocate no numbers');

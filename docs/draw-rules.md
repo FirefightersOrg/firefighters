@@ -112,6 +112,17 @@ generation through `draw_roster_evaluate`) and warns when bonds would change: «
 desactualizado», with how many would become eligible and how many would drop out. The freeze
 confirmation repeats it. It is a warning: freezing is still allowed. Regenerating turns it off.
 
+**Late reported cash (SAN-178).** Collector cash counts for a draw from the later of its declared day and its
+registration day (SAN-220). Cash declared on or before the cutoff day but reported after it does not count unless
+it is confirmed and enabled with a reason (`payment_override_eligibility_date`), which is impossible once an
+affected roster is frozen. While the draw is scheduled or its roster generated, the draw screen lists that cash
+(`draw_late_reported_payments`): confirmed payments not enabled, and movements the office has not confirmed yet
+(marked when their sale is still pending). Every draw reader sees the counts; the amount, collector, bond and the
+link to each movement need `report.view_financial` or `movement.view` (Santi). Freezing from 00:00 (Buenos Aires)
+of the draw day, when the winning number may be public, or whenever late reported cash is unresolved, needs a
+reason (up to 1000 characters); after the cutoff but before the draw day it needs none. The reason goes to the
+audit row with `on_or_after_draw_day` and `late_reported` (the unresolved count). Freezing is never blocked.
+
 ## Winner loading
 
 ```txt
@@ -176,7 +187,8 @@ Possible results:
 - The new `20261224000000_draw_roster_services.sql` migration leaves SAN-75 unchanged.
   `draw_generate_roster(draw_id, request_id)` returns the new roster UUID; it computes eligibility
   inside the database and never accepts client-supplied entries or eligibility flags.
-  `draw_freeze_roster(draw_id, request_id)` returns void (the SAN-78 UI contract).
+  `draw_freeze_roster(draw_id, request_id)` returns void (the SAN-78 UI contract). Since SAN-178
+  (`20270180000000`) it is `draw_freeze_roster(draw_id, request_id, reason)`; see «Late reported cash».
 - The scope also includes `draw_create` (UUID result), `draw_update` and `draw_annul` (void).
   Create requires `draw.create` and a draft/active campaign. Update requires `draw.update`
   and a draft/active campaign (55000 otherwise),

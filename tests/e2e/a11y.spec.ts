@@ -87,7 +87,7 @@ async function seed(): Promise<Ids> {
 	// not in the roster, so it is unawarded straight away.
 	const draw = await apiDraw(campaignId, `Final ${run}`, null);
 	await rpc('draw_generate_roster', { p_draw_id: draw });
-	await rpc('draw_freeze_roster', { p_draw_id: draw });
+	await rpc('draw_freeze_roster', { p_draw_id: draw, p_reason: 'SAN-178: motivo de prueba' });
 	const prize = await rpc('prize_create', {
 		p_draw_id: draw,
 		p_name: 'Bicicleta',
