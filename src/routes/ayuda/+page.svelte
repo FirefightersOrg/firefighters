@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { Button, Disclosure, EmptyState, PageHeader } from '$lib/components/ui';
+	import { HELP_GROUP_TITLES, type HelpGroup } from '$lib/domain/help-tasks';
 	import { institutionName } from '$lib/institution';
 	import type { PageProps } from './$types';
 
@@ -10,18 +11,29 @@
 	const href = (task: string, step = 1) =>
 		`${resolve('/ayuda')}?tarea=${task}${step > 1 ? `&paso=${step}` : ''}`;
 
-	// «Anterior» and «Siguiente» walk every step of every task, in order.
+	const groups = $derived(
+		(Object.keys(HELP_GROUP_TITLES) as HelpGroup[])
+			.map((id) => ({
+				id,
+				title: HELP_GROUP_TITLES[id],
+				tasks: data.tasks.filter((task) => task.group === id)
+			}))
+			.filter((group) => group.tasks.length > 0)
+	);
+	const siblings = $derived(data.tasks.filter((task) => task.group === current?.group));
+
+	// «Anterior» and «Siguiente» walk every step of every task of the group, in order.
 	const previous = $derived.by(() => {
 		if (!current) return null;
 		if (current.step > 1) return { label: 'Anterior', href: href(current.id, current.step - 1) };
-		const task = data.tasks[data.index - 1];
+		const task = siblings[data.index - 1];
 		return task ? { label: 'Tarea anterior', href: href(task.id, task.stepCount) } : null;
 	});
 	const next = $derived.by(() => {
 		if (!current) return null;
 		if (current.step < current.steps.length)
 			return { label: 'Siguiente', href: href(current.id, current.step + 1) };
-		const task = data.tasks[data.index + 1];
+		const task = siblings[data.index + 1];
 		return task ? { label: 'Siguiente tarea', href: href(task.id) } : null;
 	});
 </script>
@@ -32,18 +44,23 @@
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- every href is built on resolve('/ayuda') -->
 {#snippet taskList()}
-	<ol class="m-0 list-none p-0">
-		{#each data.tasks as task, i (task.id)}
-			<li>
-				<a
-					href={href(task.id)}
-					aria-current={task.id === current?.id ? 'page' : undefined}
-					class="flex min-h-control-md items-center gap-2 rounded-r-md border-l-[3px] border-transparent px-3 py-1 text-label text-muted hover:bg-surface-hover hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-[current=page]:border-accent aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-text pointer-coarse:min-h-touch"
-					><span class="w-6 shrink-0 text-right tabular-nums">{i + 1}.</span>{task.title}</a
-				>
-			</li>
-		{/each}
-	</ol>
+	{#each groups as group (group.id)}
+		{#if groups.length > 1}
+			<p class="m-0 mt-4 mb-1 px-3 text-body-sm text-subtle first:mt-0">{group.title}</p>
+		{/if}
+		<ol class="m-0 list-none p-0" aria-label={group.title}>
+			{#each group.tasks as task, i (task.id)}
+				<li>
+					<a
+						href={href(task.id)}
+						aria-current={task.id === current?.id ? 'page' : undefined}
+						class="flex min-h-control-md items-center gap-2 rounded-r-md border-l-[3px] border-transparent px-3 py-1 text-label text-muted hover:bg-surface-hover hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-[current=page]:border-accent aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-text pointer-coarse:min-h-touch"
+						><span class="w-6 shrink-0 text-right tabular-nums">{i + 1}.</span>{task.title}</a
+					>
+				</li>
+			{/each}
+		</ol>
+	{/each}
 {/snippet}
 
 {#if !current}
@@ -55,7 +72,7 @@
 		<nav aria-label="Elegir tarea" class="lg:hidden">
 			<!-- Keyed: choosing a task closes the list. -->
 			{#key current.id}
-				<Disclosure summary="Tarea {data.index + 1} de {data.tasks.length}">
+				<Disclosure summary="Tarea {data.index + 1} de {siblings.length}">
 					{@render taskList()}
 				</Disclosure>
 			{/key}
@@ -75,7 +92,12 @@
 						poster={current.poster}
 						src={current.video}
 						aria-label="Video: {current.title}"
-						class="aspect-video w-full rounded-lg border border-border bg-surface-sunken"
+						class={[
+							'rounded-lg border border-border bg-surface-sunken',
+							current.group === 'collector'
+								? 'mx-auto aspect-[390/844] h-[min(70vh,640px)] max-w-full'
+								: 'aspect-video w-full'
+						]}
 					></video>
 				{:else}
 					<p

@@ -3,11 +3,12 @@ import { render } from 'svelte/server';
 import Page from './+page.svelte';
 
 const tasks = [
-	{ id: 'crear-campana', title: 'Crear una campaña', stepCount: 2 },
-	{ id: 'venta', title: 'Registrar una venta', stepCount: 2 }
+	{ id: 'crear-campana', group: 'admin', title: 'Crear una campaña', stepCount: 2 },
+	{ id: 'venta', group: 'admin', title: 'Registrar una venta', stepCount: 2 }
 ];
 const current = {
 	id: 'crear-campana',
+	group: 'admin',
 	title: 'Crear una campaña',
 	steps: ['Primer paso.', 'Segundo paso.'],
 	step: 1,
@@ -56,6 +57,31 @@ describe('/ayuda', () => {
 		const body = page({ id: 'venta' }, 1);
 		expect(body).toContain('Tarea anterior');
 		expect(body).toContain('href="/ayuda?tarea=crear-campana&amp;paso=2"');
+	});
+
+	it('keeps the two groups apart and sizes the phone videos as portrait', () => {
+		const body = render(Page, {
+			props: {
+				data: {
+					tasks: [
+						...tasks,
+						{ id: 'cobrador-mis-bonos', group: 'collector', title: 'Ver mis bonos', stepCount: 2 }
+					],
+					index: 0,
+					current: {
+						...current,
+						id: 'cobrador-mis-bonos',
+						group: 'collector',
+						video: '/tutorial/cobrador-mis-bonos.mp4'
+					}
+				}
+			} as never
+		}).body;
+		expect(body).toContain('Administración');
+		expect(body).toContain('Portal del cobrador');
+		expect(body).toContain('aspect-[390/844]');
+		expect(body).toContain('Tarea 1 de 1');
+		expect(body).not.toContain('Tarea anterior');
 	});
 
 	it('has an empty state for someone with no task', () => {

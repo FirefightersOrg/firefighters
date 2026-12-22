@@ -24,13 +24,21 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const requested = tasks.findIndex((task) => task.id === url.searchParams.get('tarea'));
 	const index = Math.max(requested, 0);
 	const task = tasks[index];
+	// Numbering, «Anterior» and «Siguiente» stay inside the group of the open task.
+	const group = tasks.filter((other) => other.group === task?.group);
 
 	return {
-		tasks: tasks.map(({ id, title, steps }) => ({ id, title, stepCount: steps.length })),
-		index,
+		tasks: tasks.map(({ id, group, title, steps }) => ({
+			id,
+			group,
+			title,
+			stepCount: steps.length
+		})),
+		index: group.indexOf(task),
 		current: task
 			? {
 					id: task.id,
+					group: task.group,
 					title: task.title,
 					steps: [...task.steps],
 					step: stepNumber(url.searchParams.get('paso'), task.steps.length),

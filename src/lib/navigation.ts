@@ -12,7 +12,7 @@ export interface MainNavItem {
 	visible?: (permissions: readonly string[]) => boolean;
 }
 
-/** «Ayuda» is offered to whoever has at least one task in it (collectors have none yet). */
+/** «Ayuda» is offered to whoever has at least one task in it (office tasks or collector tasks). */
 export const hasHelp = (permissions: readonly string[]) => helpTasksFor(permissions).length > 0;
 
 export const MAIN_NAV: readonly MainNavItem[] = [

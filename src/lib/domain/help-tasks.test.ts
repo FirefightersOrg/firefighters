@@ -8,7 +8,7 @@ const nav = (permissions: readonly string[]) =>
 	mainNavItems(permissions, '/ayuda').map((item) => item.label);
 
 describe('help tasks', () => {
-	it('lists the administrator tasks in work order', () => {
+	it('lists the office tasks and then the collector ones, in work order', () => {
 		expect(ids(PERMISSIONS)).toEqual([
 			'crear-campana',
 			'activar-campana',
@@ -21,7 +21,12 @@ describe('help tasks', () => {
 			'transferencia',
 			'sorteo',
 			'padron',
-			'ganadores'
+			'ganadores',
+			'cobrador-mis-bonos',
+			'cobrador-vender',
+			'cobrador-cobrar',
+			'cobrador-transferencia',
+			'cobrador-rendir'
 		]);
 	});
 
@@ -39,17 +44,18 @@ describe('help tasks', () => {
 		expect(ids(['draw.freeze_roster'])).toEqual(['padron']);
 	});
 
-	it('gives a collector no task and no navigation entry', () => {
+	it('gives a collector only the portal tasks, and the navigation entry', () => {
 		const collector = [
 			'campaign.view',
 			'bond.view_own',
-			'payment.create_own',
 			'sale.create_own',
-			'movement.claim_own'
+			'payment.create_own',
+			'movement.claim_own',
+			'movement.view_own'
 		];
-		expect(ids(collector)).toEqual([]);
-		expect(nav(collector)).not.toContain('Ayuda');
-		expect(nav(['campaign.view', 'sale.create'])).toContain('Ayuda');
+		expect(helpTasksFor(collector).map((task) => task.group)).toEqual(Array(5).fill('collector'));
+		expect(nav(collector)).toContain('Ayuda');
+		expect(nav(['campaign.view'])).not.toContain('Ayuda');
 	});
 
 	it('points to a video and poster only when the files exist', () => {

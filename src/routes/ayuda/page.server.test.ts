@@ -32,13 +32,19 @@ describe('/ayuda load', () => {
 		expect((await run()).current).toMatchObject({ id: 'crear-campana', step: 1 });
 		const data = await run('?tarea=venta&paso=3');
 		expect(data.current).toMatchObject({ id: 'venta', step: 3 });
-		expect(data.tasks[data.index].id).toBe('venta');
+		expect(data.tasks[data.index].id).toBe('venta'); // first group: same position
 	});
 
 	it('keeps the step inside the task', async () => {
 		expect((await run('?paso=99')).current?.step).toBe(4);
 		expect((await run('?paso=-1')).current?.step).toBe(1);
 		expect((await run('?paso=abc')).current?.step).toBe(1);
+	});
+
+	it('counts inside the group of the open task', async () => {
+		const data = await run('?tarea=cobrador-vender');
+		expect(data.index).toBe(1);
+		expect(data.current?.id).toBe('cobrador-vender');
 	});
 
 	it('only offers the tasks of the permissions, even when another is asked for', async () => {
