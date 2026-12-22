@@ -4,6 +4,8 @@ The received-money core (`movement_ingest`, design: `received-money-design.md` Â
 
 Code: `src/lib/server/movement-sources/`.
 
+Reading a transfer receipt a person uploads is not a movement source; it only helps to find one: [receipt-reader.md](receipt-reader.md).
+
 ## The interface (`types.ts`)
 
 - `MovementSource<Raw>`: `id` (`mercadopago` | `bank_statement` | `email`), `maxVerification`, and a **pure** `normalize(raw)` returning `{ ok: true, movement }` or `{ ok: false, reason, raw }`.
