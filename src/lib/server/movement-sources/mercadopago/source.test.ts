@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createMercadoPagoClient, MercadoPagoApiError, type MpPayment } from './client';
+import { toIngestArgs } from '../ingest';
 import { createMercadoPagoSource, normalizeMercadoPago, toDecimalString } from './source';
 import { buildManifest, verifyMercadoPagoSignature } from './signature';
 
@@ -47,7 +48,7 @@ describe('toDecimalString', () => {
 
 describe('normalizeMercadoPago', () => {
 	it('turns an approved CVU transfer into a movement', () => {
-		const r = normalizeMercadoPago(fetched(payment()), 'CVU-TEST-1');
+		const r = normalizeMercadoPago(fetched(payment()), { receivingAccount: 'CVU-TEST-1' });
 		expect(r.ok).toBe(true);
 		if (!r.ok) return;
 		const m = r.movement;
@@ -73,7 +74,7 @@ describe('normalizeMercadoPago', () => {
 	});
 
 	it('keeps payer data out of the raw copy and never uses top-level payer', () => {
-		const r = normalizeMercadoPago(fetched(payment()), 'A');
+		const r = normalizeMercadoPago(fetched(payment()), { receivingAccount: 'A' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(JSON.stringify(r.movement.raw)).not.toContain('Ana Perez');
 		expect(JSON.stringify(r.movement.raw)).not.toContain('20111111112');
@@ -86,7 +87,7 @@ describe('normalizeMercadoPago', () => {
 			date_approved: null,
 			point_of_interaction: { type: 'PSP_TRANSFER', transaction_data: {} }
 		});
-		const r = normalizeMercadoPago(fetched(p), 'A');
+		const r = normalizeMercadoPago(fetched(p), { receivingAccount: 'A' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.paidAt).toBe('2026-12-01T10:00:00.000-03:00');
 		expect(r.movement.operationNumber).toBe('987654321');
@@ -189,7 +190,7 @@ const mpToMp = (over: Partial<MpPayment> = {}): MpPayment => ({
 
 describe('real-probe cases (synthetic values)', () => {
 	it('bank -> CVU: no payer, no generic concept, e2e id preferred, both ids kept', () => {
-		const r = normalizeMercadoPago(fetched(accountFund()), 'ACC');
+		const r = normalizeMercadoPago(fetched(accountFund()), { receivingAccount: 'ACC' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.payer).toBeUndefined();
 		expect(r.movement.concept).toBeUndefined();
@@ -203,7 +204,7 @@ describe('real-probe cases (synthetic values)', () => {
 	});
 
 	it('MP -> MP: sender CUIT only, digits only, no name', () => {
-		const r = normalizeMercadoPago(fetched(mpToMp()), 'ACC');
+		const r = normalizeMercadoPago(fetched(mpToMp()), { receivingAccount: 'ACC' });
 		if (!r.ok) throw new Error('expected ok');
 		expect(r.movement.payer).toEqual({
 			holderName: null,
@@ -252,6 +253,128 @@ describe('real-probe cases (synthetic values)', () => {
 				fetched(accountFund({ operation_type: 'investment', status: 'authorized' }))
 			).ok
 		).toBe(false);
+	});
+});
+
+const payloadOf = (p: MpPayment) => {
+	const r = normalizeMercadoPago(fetched(p), { receivingAccount: 'ACC' });
+	if (!r.ok) throw new Error(r.reason);
+	return toIngestArgs(r.movement, { requestId: 'r' }, 'mercadopago').p_payload;
+};
+
+describe('stored payload', () => {
+	it('is identical when the same payment is fetched again after it changed', () => {
+		const first = payment({
+			date_last_updated: '2026-12-01T10:00:05.000-03:00',
+			money_release_status: 'pending',
+			status_detail: 'accredited',
+			money_release_date: null
+		});
+		const later = payment({
+			date_last_updated: '2026-12-09T03:00:00.000-03:00',
+			money_release_status: 'released',
+			status_detail: 'other',
+			money_release_date: '2026-12-09T00:00:00.000-03:00',
+			fee_details: [...first.fee_details!].reverse(),
+			external_reference: null
+		});
+		expect(payloadOf(later)).toEqual(payloadOf(first));
+	});
+
+	it('keeps no card, additional_info or third-party payer data', () => {
+		const payload = payloadOf(
+			accountFund({
+				operation_type: 'regular_payment',
+				card: {
+					first_six_digits: '450799',
+					last_four_digits: '4905',
+					cardholder: { name: 'Carlos Gomez', identification: { number: '33333333' } }
+				},
+				additional_info: { payer: { first_name: 'Carlos' }, ip_address: '10.0.0.1' }
+			})
+		);
+		expect(payload).not.toHaveProperty('card');
+		expect(payload).not.toHaveProperty('payer');
+		expect(payload).not.toHaveProperty('additional_info');
+		expect(JSON.stringify(payload)).not.toMatch(/Carlos|33333333|450799|4905|30111111119|example/);
+	});
+});
+
+describe('fee payer', () => {
+	it('sums only what the receiving account pays', () => {
+		const r = normalizeMercadoPago(
+			fetched(
+				payment({
+					fee_details: [
+						{ type: 'mercadopago_fee', amount: 10, fee_payer: 'collector' },
+						{ type: 'financing_fee', amount: 99, fee_payer: 'payer' },
+						{ type: 'other', amount: 0.5 }
+					]
+				})
+			)
+		);
+		expect(r.ok && r.movement.providerFee).toBe('10.50');
+		const onlyPayer = normalizeMercadoPago(
+			fetched(payment({ fee_details: [{ type: 'financing_fee', amount: 99, fee_payer: 'payer' }] }))
+		);
+		expect(onlyPayer.ok && onlyPayer.movement.providerFee).toBeUndefined();
+	});
+});
+
+describe('direction', () => {
+	const purchase = (collector_id: number) =>
+		accountFund({
+			operation_type: 'regular_payment',
+			payment_type_id: 'credit_card',
+			collector_id,
+			payer: { id: 777, identification: { type: 'CUIT', number: '30111111119' } }
+		});
+
+	it('is out when another user collected, with no payer', () => {
+		for (const p of [purchase(999), mpToMp({ collector_id: 999 })]) {
+			const r = normalizeMercadoPago(fetched(p), { accountUserId: '777' });
+			if (!r.ok) throw new Error(r.reason);
+			expect(r.movement.direction).toBe('out');
+			expect(r.movement.payer).toBeUndefined();
+		}
+	});
+
+	it('is in for our own collection, an unknown collector or no accountUserId', () => {
+		for (const [p, accountUserId] of [
+			[purchase(777), '777'],
+			[accountFund({ collector_id: undefined }), '777'],
+			[purchase(999), undefined]
+		] as const) {
+			const r = normalizeMercadoPago(fetched(p), { accountUserId });
+			expect(r.ok && r.movement.direction).toBe('in');
+		}
+	});
+});
+
+describe('list windows', () => {
+	it('splits a long range into non-overlapping days, paginating each', async () => {
+		const calls: string[] = [];
+		const src = createMercadoPagoSource({
+			webhookSecret: 's',
+			pageSize: 1,
+			client: {
+				getPayment: async () => null,
+				searchPayments: async ({ from, to, offset = 0 }) => {
+					calls.push(`${from.toISOString()} ${to.toISOString()} ${offset}`);
+					return { results: [payment({ id: offset })], paging: { total: 2, offset, limit: 1 } };
+				}
+			}
+		});
+		let count = 0;
+		const range = { from: new Date('2026-12-01T00:00:00Z'), to: new Date('2026-12-02T12:00:00Z') };
+		for await (const item of src.list(range)) count += item ? 1 : 0;
+		expect(count).toBe(4);
+		expect(calls).toEqual([
+			'2026-12-01T00:00:00.000Z 2026-12-01T23:59:59.999Z 0',
+			'2026-12-01T00:00:00.000Z 2026-12-01T23:59:59.999Z 1',
+			'2026-12-02T00:00:00.000Z 2026-12-02T12:00:00.000Z 0',
+			'2026-12-02T00:00:00.000Z 2026-12-02T12:00:00.000Z 1'
+		]);
 	});
 });
 

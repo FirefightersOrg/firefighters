@@ -32,11 +32,21 @@ export interface MercadoPagoSourceConfig {
 	 * without it no operation number is sent.
 	 */
 	receivingAccount?: string;
+	/**
+	 * Mercado Pago user id of the receiving account. A payment whose `collector_id` is another user is money
+	 * OUT (the account paid): it gets `direction: 'out'` and the DB stores it as `ignored`. Without this
+	 * setting every payment is taken as money in.
+	 */
+	accountUserId?: string;
 	toleranceSeconds?: number;
 	now?: () => number;
 	/** Page size of `list` (default 50). */
 	pageSize?: number;
+	/** `list` splits its range into windows of this length (default one day): search caps `offset`. */
+	windowMs?: number;
 }
+
+export type NormalizeOptions = Pick<MercadoPagoSourceConfig, 'receivingAccount' | 'accountUserId'>;
 
 export type MercadoPagoSource = MovementSource<MercadoPagoRaw> &
 	FetchableSource<MercadoPagoRaw> &
@@ -107,21 +117,54 @@ function mapPayer(p: MpPayment): NormalizedPayer | undefined {
 	return Object.values(payer).some((v) => v !== null) ? payer : undefined;
 }
 
-/** The stored raw copy: the payer sections are removed (they go to `payer`, never to the payload). */
-function redactedRaw(p: MpPayment): Record<string, unknown> {
-	const raw = structuredClone(p) as Record<string, unknown>;
-	delete raw.payer;
-	const add = raw.additional_info as Record<string, unknown> | null | undefined;
-	if (add && typeof add === 'object') delete add.payer;
-	const bank = (raw.point_of_interaction as MpPayment['point_of_interaction'])?.transaction_data
-		?.bank_info;
-	if (bank && typeof bank === 'object') delete bank.payer;
-	return raw;
+/** Drops `null`, `undefined` and empty objects, so "missing" and "null" give the same stored payload. */
+function compact(o: Record<string, unknown>): Record<string, unknown> | undefined {
+	const entries = Object.entries(o).filter(([, v]) => v !== null && v !== undefined);
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/**
+ * The stored raw copy: an ALLOW-LIST of the fields that define the movement. Two reasons:
+ * - `movement_ingest` hashes the payload, and the same payment changes over time (`date_last_updated`,
+ *   `money_release_status`, `status_detail`...). With the whole object, a webhook followed by a poll would
+ *   fail with "source reference reused with different content".
+ * - Third-party personal data (`payer`, `card.cardholder`, card digits, `additional_info`, `bank_info`)
+ *   never reaches `ingestion_events`, where the payer purge (6.3) could not reach it.
+ * Adding a field here changes the hash of payments already ingested: their next fetch would be refused.
+ */
+function stableRaw(p: MpPayment): Record<string, unknown> {
+	const fees = (p.fee_details ?? [])
+		.map((f) => compact({ type: f?.type, amount: f?.amount, fee_payer: f?.fee_payer }) ?? {})
+		.sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
+	const poi = p.point_of_interaction;
+	return compact({
+		id: str(p.id),
+		operation_type: p.operation_type,
+		payment_type_id: p.payment_type_id,
+		payment_method_id: p.payment_method_id,
+		status: p.status,
+		transaction_amount: p.transaction_amount,
+		currency_id: p.currency_id,
+		date_approved: p.date_approved,
+		date_created: p.date_created,
+		description: p.description,
+		external_reference: p.external_reference,
+		collector_id: str(p.collector_id),
+		fee_details: fees.length > 0 ? fees : undefined,
+		point_of_interaction: compact({
+			type: poi?.type,
+			sub_type: poi?.sub_type,
+			transaction_data: compact({ e2e_id: str(poi?.transaction_data?.e2e_id) })
+		}),
+		transaction_details: compact({
+			bank_transfer_id: str(p.transaction_details?.bank_transfer_id)
+		})
+	})!;
 }
 
 export function normalizeMercadoPago(
 	input: MercadoPagoRaw,
-	receivingAccount?: string
+	{ receivingAccount, accountUserId }: NormalizeOptions = {}
 ): NormalizeResult<MercadoPagoRaw> {
 	const fail = (reason: string): NormalizeResult<MercadoPagoRaw> => ({
 		ok: false,
@@ -150,12 +193,14 @@ export function normalizeMercadoPago(
 	let providerFee: string | undefined;
 	if (Array.isArray(p.fee_details) && p.fee_details.length > 0) {
 		let cents = 0;
-		for (const f of p.fee_details) {
+		// Only what the receiving account pays is discounted: a fee paid by the payer (e.g. financing) is not.
+		const own = p.fee_details.filter((f) => !f?.fee_payer || f.fee_payer === 'collector');
+		for (const f of own) {
 			const d = toDecimalString(f?.amount);
 			if (d === null) return fail('invalid_fee');
 			cents += Math.round(Number(d) * 100);
 		}
-		providerFee = toDecimalString(cents / 100)!;
+		if (own.length > 0) providerFee = toDecimalString(cents / 100)!;
 	}
 
 	// Operation number: `transaction_data.e2e_id` (interbank end-to-end id, the one most likely to match a
@@ -168,7 +213,10 @@ export function normalizeMercadoPago(
 	const description = str(p.description);
 	const concept =
 		description && !GENERIC_DESCRIPTIONS.has(description.toLowerCase()) ? description : undefined;
-	const payer = mapPayer(p);
+	const collectorId = str(p.collector_id);
+	const direction = accountUserId && collectorId && collectorId !== accountUserId ? 'out' : 'in';
+	// On money out the top-level payer is our own account: no payer data at all.
+	const payer = direction === 'in' ? mapPayer(p) : undefined;
 
 	const movement: NormalizedMovement = {
 		sourceRef,
@@ -176,14 +224,12 @@ export function normalizeMercadoPago(
 		currency,
 		paidAt,
 		paidAtPrecision: 'instant',
-		// A payment in a collector's search results is money received. TODO: confirm with the probe how
-		// outgoing money looks (operation_type) before relying on this for a payout-heavy account.
-		direction: 'in',
+		direction,
 		...(operationNumber && receivingAccount ? { operationNumber, receivingAccount } : {}),
 		...(providerFee !== undefined ? { providerFee } : {}),
 		...(concept ? { concept } : {}),
 		...(payer ? { payer } : {}),
-		raw: redactedRaw(p),
+		raw: stableRaw(p),
 		verification: 'provider_confirmed',
 		verificationResult: {
 			check: 'fetched_from_provider_by_id',
@@ -200,11 +246,12 @@ export function normalizeMercadoPago(
 
 export function createMercadoPagoSource(config: MercadoPagoSourceConfig): MercadoPagoSource {
 	const pageSize = config.pageSize ?? 50;
+	const windowMs = config.windowMs ?? 86_400_000;
 	return {
 		id: 'mercadopago',
 		maxVerification: 'provider_confirmed',
 
-		normalize: (raw) => normalizeMercadoPago(raw, config.receivingAccount),
+		normalize: (raw) => normalizeMercadoPago(raw, config),
 
 		async fetchByRef(ref) {
 			const payment = await config.client.getPayment(ref);
@@ -212,12 +259,19 @@ export function createMercadoPagoSource(config: MercadoPagoSourceConfig): Mercad
 		},
 
 		async *list({ from, to }) {
-			let offset = 0;
-			for (;;) {
-				const page = await config.client.searchPayments({ from, to, offset, limit: pageSize });
-				for (const payment of page.results) yield { payment, provenance: 'fetched' as const };
-				offset = page.paging.offset + page.results.length;
-				if (page.results.length === 0 || offset >= page.paging.total) return;
+			// Both ends are inclusive, so each window ends 1 ms before the next one starts.
+			for (let start = from.getTime(); start <= to.getTime(); start += windowMs) {
+				const window = {
+					from: new Date(start),
+					to: new Date(Math.min(start + windowMs - 1, to.getTime()))
+				};
+				let offset = 0;
+				for (;;) {
+					const page = await config.client.searchPayments({ ...window, offset, limit: pageSize });
+					for (const payment of page.results) yield { payment, provenance: 'fetched' as const };
+					offset = page.paging.offset + page.results.length;
+					if (page.results.length === 0 || offset >= page.paging.total) break;
+				}
 			}
 		},
 

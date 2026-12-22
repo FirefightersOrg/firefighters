@@ -66,7 +66,7 @@ export function collectPersonalFields(p: MpPayment): [string, string][] {
 	return out;
 }
 
-function describePayment(p: MpPayment, receivingAccount?: string) {
+function describePayment(p: MpPayment, receivingAccount?: string, accountUserId?: string) {
 	const n = (v: unknown) => (v === undefined || v === null ? 'missing' : String(v));
 	console.log(`\n=== payment ${n(p.id)} ===`);
 	console.log(
@@ -99,13 +99,14 @@ function describePayment(p: MpPayment, receivingAccount?: string) {
 			searchPayments: async () => ({ results: [], paging: { total: 0, offset: 0, limit: 0 } })
 		},
 		webhookSecret: 'unused-in-probe',
-		receivingAccount
+		receivingAccount,
+		accountUserId
 	});
 	const r = source.normalize({ payment: p, provenance: 'fetched' });
 	if (r.ok) {
 		const m = r.movement;
 		console.log(
-			`normalize: OK ref=${m.sourceRef} gross=${m.grossAmount} ${m.currency} fee=${m.providerFee ?? '-'} paidAt=${m.paidAt} ` +
+			`normalize: OK ref=${m.sourceRef} direction=${m.direction} gross=${m.grossAmount} ${m.currency} fee=${m.providerFee ?? '-'} paidAt=${m.paidAt} ` +
 				`op=${m.operationNumber ? maskValue('number', m.operationNumber) : '-'} verification=${m.verification} ` +
 				`payer=${
 					m.payer
@@ -127,7 +128,8 @@ async function main() {
 			to: { type: 'string' },
 			id: { type: 'string' },
 			'raw-out': { type: 'string' },
-			'receiving-account': { type: 'string' }
+			'receiving-account': { type: 'string' },
+			'account-user-id': { type: 'string' }
 		}
 	});
 	const envFile = join(homedir(), '.config/firefighters/mercadopago.env');
@@ -155,7 +157,8 @@ async function main() {
 		}
 	}
 	console.log(`${payments.length} payment(s). READ-ONLY: nothing is written to any database.`);
-	for (const p of payments) describePayment(p, values['receiving-account']);
+	for (const p of payments)
+		describePayment(p, values['receiving-account'], values['account-user-id']);
 	if (values['raw-out']) {
 		writeFileSync(values['raw-out'], JSON.stringify(payments, null, 2), { mode: 0o600 });
 		console.warn(
