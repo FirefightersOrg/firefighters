@@ -12,7 +12,7 @@
 		Textarea,
 		TextInput
 	} from '$lib/components/ui';
-	import { DRAW_TYPE_LABELS, staleRosterDetail } from '$lib/domain/draws';
+	import { DRAW_TYPE_LABELS, requiresFullPayment, staleRosterDetail } from '$lib/domain/draws';
 	import { drawProgress, type DrawStep } from '$lib/domain/draw-steps';
 	import { buenosAiresDateTimeLocal } from '$lib/domain/draws-datetime';
 	import { formatDate, formatDateTime, formatMoney } from '$lib/format';
@@ -174,7 +174,7 @@
 				<dd class="m-0">{cutoffDisplay} (hora de Buenos Aires)</dd>
 			</div>
 			<div>
-				{#if draw.drawType === 'final'}
+				{#if requiresFullPayment(draw.drawType)}
 					<dt class="text-body-sm text-muted">Quién participa</dt>
 					<dd class="m-0">Solo participan los bonos pagados en su totalidad.</dd>
 				{:else}
@@ -339,7 +339,7 @@
 						>
 							<TextInput name="paymentCutoffLocal" type="datetime-local" value={localCutoff} />
 						</Field>
-						{#if draw.drawType !== 'final'}
+						{#if !requiresFullPayment(draw.drawType)}
 							<Field
 								label="Cuota requerida"
 								id="requiredInstallmentNumber"

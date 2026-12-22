@@ -64,18 +64,21 @@ describe('draw detail render', () => {
 		expect(body).toMatch(/libera los\s+números/);
 		expect(body).toContain('anterior al cambio');
 	});
-	it('shows the full payment rule instead of an installment on a final draw (SAN-246)', () => {
-		const final = render(Page, {
-			props: { data: data('scheduled', 'final'), form: null } as any
-		}).body;
-		expect(final).toContain('Solo participan los bonos pagados en su totalidad.');
-		expect(final).not.toContain('Cuota requerida</dt>');
-		expect(final).not.toContain('name="requiredInstallmentNumber"');
-		expect(final).toContain('name="consolationRequiredInstallmentNumber"');
-		const monthly = render(Page, { props: { data: data('scheduled'), form: null } as any }).body;
-		expect(monthly).not.toContain('Solo participan los bonos pagados en su totalidad.');
-		expect(monthly).toContain('name="requiredInstallmentNumber"');
-	});
+	it.each(['final', 'extraordinary_full_payment'])(
+		'shows the full payment rule on a %s draw (SAN-246)',
+		(type) => {
+			const final = render(Page, {
+				props: { data: data('scheduled', type), form: null } as any
+			}).body;
+			expect(final).toContain('Solo participan los bonos pagados en su totalidad.');
+			expect(final).not.toContain('Cuota requerida</dt>');
+			expect(final).not.toContain('name="requiredInstallmentNumber"');
+			expect(final).toContain('name="consolationRequiredInstallmentNumber"');
+			const monthly = render(Page, { props: { data: data('scheduled'), form: null } as any }).body;
+			expect(monthly).not.toContain('Solo participan los bonos pagados en su totalidad.');
+			expect(monthly).toContain('name="requiredInstallmentNumber"');
+		}
+	);
 	it('renders scheduled actions', () => {
 		const body = render(Page, { props: { data: data('scheduled'), form: null } as any }).body;
 		expect(body).toContain('Editar sorteo programado');

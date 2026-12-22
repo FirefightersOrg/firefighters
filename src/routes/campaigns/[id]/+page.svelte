@@ -18,7 +18,7 @@
 		wholePesos,
 		type HomeTaskTarget
 	} from '$lib/domain/campaign-home';
-	import { DRAW_TYPE_LABELS, type DrawType } from '$lib/domain/draws';
+	import { DRAW_TYPE_LABELS, requiresFullPayment, type DrawType } from '$lib/domain/draws';
 	import { formatDate, formatDateTime, formatMoney, formatNumber } from '$lib/format';
 	import type { PageProps } from './$types';
 
@@ -472,8 +472,9 @@
 									{/if}
 								</p>
 								<p class="m-0 text-body-sm text-muted">
-									{DRAW_TYPE_LABELS[nextDraw.type as DrawType] ?? 'Sorteo'}, {nextDraw.type !==
-										'final' && nextDraw.requiredInstallmentNumber
+									{DRAW_TYPE_LABELS[nextDraw.type as DrawType] ?? 'Sorteo'}, {!requiresFullPayment(
+										nextDraw.type
+									) && nextDraw.requiredInstallmentNumber
 										? `exige la cuota ${nextDraw.requiredInstallmentNumber} paga`
 										: 'exige el pago total'}
 								</p>

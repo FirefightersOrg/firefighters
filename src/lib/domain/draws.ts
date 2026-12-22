@@ -14,6 +14,9 @@ export const DRAW_TYPE_LABELS: Record<DrawType, string> = {
 	final: 'Final',
 	consolation: 'Consuelo'
 };
+/** Draws that take only fully paid bonds: any stored required installment is ignored (SAN-246). */
+export const requiresFullPayment = (type: string) =>
+	type === 'final' || type === 'extraordinary_full_payment';
 export const DRAW_STATUSES = [
 	'scheduled',
 	'roster_generated',

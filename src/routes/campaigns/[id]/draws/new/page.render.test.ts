@@ -28,15 +28,18 @@ describe('new draw render (SAN-246)', () => {
 			} as any
 		}).body;
 
-	it('replaces the required installment with the full payment rule on a final draw', () => {
-		const final = body('final');
-		expect(final).toContain('Solo participan los bonos pagados en su totalidad.');
-		expect(final).not.toContain('name="requiredInstallmentNumber"');
-		expect(final).toContain('name="consolationRequiredInstallmentNumber"');
-		const monthly = body('monthly');
-		expect(monthly).not.toContain('Solo participan los bonos pagados en su totalidad.');
-		expect(monthly).toContain('name="requiredInstallmentNumber"');
-	});
+	it.each(['final', 'extraordinary_full_payment'])(
+		'shows the full payment rule on a %s draw',
+		(type) => {
+			const final = body(type);
+			expect(final).toContain('Solo participan los bonos pagados en su totalidad.');
+			expect(final).not.toContain('name="requiredInstallmentNumber"');
+			expect(final).toContain('name="consolationRequiredInstallmentNumber"');
+			const monthly = body('monthly');
+			expect(monthly).not.toContain('Solo participan los bonos pagados en su totalidad.');
+			expect(monthly).toContain('name="requiredInstallmentNumber"');
+		}
+	);
 });
 
 describe('new draw render (SAN-183)', () => {

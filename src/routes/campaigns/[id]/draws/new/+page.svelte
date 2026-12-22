@@ -9,7 +9,7 @@
 		Select,
 		TextInput
 	} from '$lib/components/ui';
-	import { DRAW_TYPES, DRAW_TYPE_LABELS } from '$lib/domain/draws';
+	import { DRAW_TYPES, DRAW_TYPE_LABELS, requiresFullPayment } from '$lib/domain/draws';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -76,8 +76,8 @@
 					value={values.paymentCutoffLocal ?? ''}
 				/>
 			</Field>
-			{#if drawType === 'final'}
-				<p class="m-0 text-body-sm text-muted" data-final-requirement>
+			{#if requiresFullPayment(drawType)}
+				<p class="m-0 text-body-sm text-muted" data-full-payment-requirement>
 					Solo participan los bonos pagados en su totalidad.
 				</p>
 			{:else}
