@@ -31,8 +31,8 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		steps: [
 			'En «Campañas», elegir «Nueva campaña».',
 			'Completar «Nombre», «Fecha de inicio» y «Fecha de fin».',
-			'En «Reglas», definir la numeración, el código de barras, el valor del bono y las cuotas.',
-			'Elegir «Crear campaña». Hasta activarla, las reglas se cambian en «Datos y reglas».'
+			'En «Reglas», definir el valor del bono, las cuotas, la numeración y el código de barras.',
+			'Elegir «Crear campaña». Las reglas se cambian en «Datos y reglas» hasta activarla o cargar el primer bono.'
 		]
 	},
 	{
@@ -55,7 +55,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		steps: [
 			'Entrar en «Bonos» y elegir «Cargar bono».',
 			'Escribir el «Número base» y, si hace falta, el código de barras.',
-			'Elegir «Guardar» y seguir con el próximo. Al terminar, «Listo».',
+			'Elegir «Guardar y cargar otro» y seguir con el próximo. Al terminar, «Listo».',
 			'Para muchos a la vez: «Escanear bonos» o «Importar archivo».'
 		]
 	},
@@ -68,6 +68,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 			'Entrar en «Cobradores».',
 			'Elegir «Nuevo cobrador».',
 			'Completar el nombre y el teléfono.',
+			'Si tiene usuario, elegirlo en «Usuario vinculado».',
 			'Elegir «Guardar cobrador».'
 		]
 	},
@@ -81,7 +82,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 			'Elegir el cobrador.',
 			'Agregar los bonos por número o por rango.',
 			'Elegir «Entregar … bonos a …».',
-			'Imprimir el remito.'
+			'Elegir «Imprimir» para sacar el remito.'
 		]
 	},
 	{
