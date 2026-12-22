@@ -15,6 +15,8 @@ import { getSafeRedirectPath } from './redirect';
  * - `/manifest.webmanifest`, `/service-worker.js`, `/offline.html`, `/icons/*`: PWA files the browser fetches without a
  *   session; they must never redirect to `/login`.
  * - `/_app/version.json`, `/_app/env.js`: SvelteKit runtime files the login page also needs.
+ * - `/api/webhooks/mercadopago`: called by Mercado Pago, which has no session. The route itself
+ *   rejects any request without a valid `x-signature` (SAN-232).
  *
  * There are no auth callback routes (no OAuth, magic links or email confirmation: users are
  * created by an admin and sign in with a password). Add them here if that changes.
@@ -29,7 +31,8 @@ export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
 	'/service-worker.js',
 	'/offline.html',
 	'/_app/version.json',
-	'/_app/env.js'
+	'/_app/env.js',
+	'/api/webhooks/mercadopago'
 ]);
 
 /**
