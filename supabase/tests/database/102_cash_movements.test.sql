@@ -101,8 +101,8 @@ select is((select note from public.portal_my_sale_submissions(pg_temp.id('s2')))
 select is((select pending_amount from public.portal_my_sale_installments(pg_temp.id('s2'))),60::numeric,'open claim pending');
 select is((select submitted_amount from public.portal_my_sale_reserved(pg_temp.id('s2'))),60::numeric,'form reserves open claim');
 select throws_ok($$select public.portal_payment_submit(pg_temp.id('s2'),41,'cash',pg_temp.apps('i2',41),pg_temp.day(),'209-deny-claim-over')$$,'23514',null,'open claims reduce cash open balance');
-insert into ids values('pending',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free1'),null,'full_payment',p_request_id=>'209-initial',p_new_buyer=>'{"name":"Pending","phone":"123"}',p_collect_initial=>true));
-insert into ids values('pending-transfer',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free2'),null,'full_payment',p_request_id=>'209-initial-transfer',p_new_buyer=>'{"name":"Transfer","phone":"321"}'));
+insert into ids values('pending',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free1'),null,'full_payment',p_request_id=>'209-initial',p_new_buyer=>'{"first_name":"Pending","last_name":"Prueba","phone":"123"}',p_collect_initial=>true));
+insert into ids values('pending-transfer',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free2'),null,'full_payment',p_request_id=>'209-initial-transfer',p_new_buyer=>'{"first_name":"Transfer","last_name":"Prueba","phone":"321"}'));
 reset role;
 insert into ids select 'initial-cash',m.id from public.received_movements m join public.movement_allocations a on a.movement_id=m.id where a.sale_id=pg_temp.id('pending');
 select is((select status from public.sales where id=pg_temp.id('pending')),'pending','initial payment leaves sale pending');
@@ -240,7 +240,7 @@ select lives_ok($$select public.payment_override_eligibility_date(pg_temp.pay('i
 select throws_ok($$select public.payment_override_eligibility_date(gen_random_uuid(),pg_temp.day(),'Missing','209-deny-missing')$$,'P0002',null,'unknown payment fails closed');
 select throws_ok($$select public.payment_override_eligibility_date(pg_temp.pay('transfer-movement'),pg_temp.day()-2,'Transfer','209-deny-transfer-override')$$,'55000',null,'transfer cannot receive cash override');
 select pg_temp.act(4);
-insert into ids values('reject-pending',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free3'),null,'full_payment',p_request_id=>'209-reject-pending',p_new_buyer=>'{"name":"Reject pending","phone":"123"}',p_collect_initial=>true));
+insert into ids values('reject-pending',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free3'),null,'full_payment',p_request_id=>'209-reject-pending',p_new_buyer=>'{"first_name":"Reject pending","last_name":"Prueba","phone":"123"}',p_collect_initial=>true));
 -- Santi (#236): whoever may reject the sale (sale.create) rejects it with its declared cash, without movement.reject.
 select pg_temp.act(3);
 select lives_ok($$select public.sale_reject_collector_submission(pg_temp.id('reject-pending'),'No recibido','209-sale-reject-cash')$$,'sale.create rejects a pending sale and its declared cash atomically');
@@ -275,7 +275,7 @@ select is((select status from public.received_movements where id=pg_temp.id('mat
 select is((select count(*)::int from public.audit_log where request_id='209-sale-reject-matched' and action='movement_claim.withdraw'),1,'claim withdrawal audited');
 -- A claim in conflict is withdrawn the same way.
 select pg_temp.act(4); set local role authenticated;
-insert into ids values('pending-conflict',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free4'),null,'full_payment',p_request_id=>'209-initial-conflict',p_new_buyer=>'{"name":"Conflict","phone":"322"}'));
+insert into ids values('pending-conflict',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('free4'),null,'full_payment',p_request_id=>'209-initial-conflict',p_new_buyer=>'{"first_name":"Conflict","last_name":"Prueba","phone":"322"}'));
 reset role;
 select pg_temp.legacy_initial_claim('pending-conflict','209-initial-conflict');
 insert into public.received_movements(source,source_ref,method,gross_amount,paid_at,paid_at_precision)

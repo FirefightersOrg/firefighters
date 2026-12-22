@@ -61,7 +61,8 @@ export const actions: Actions = {
 			[
 				'buyerId',
 				'buyerMode',
-				'name',
+				'firstName',
+				'lastName',
 				'phone',
 				'address',
 				'document',
@@ -78,7 +79,8 @@ export const actions: Actions = {
 			newBuyer:
 				values.buyerMode === 'new'
 					? {
-							name: values.name,
+							firstName: values.firstName,
+							lastName: values.lastName,
 							phone: values.phone,
 							address: values.address,
 							document: values.document
@@ -95,7 +97,7 @@ export const actions: Actions = {
 			return fail(400, {
 				...state,
 				message:
-					'Revisar los campos de la venta. El nombre y el teléfono son obligatorios para un comprador nuevo.',
+					'Revisar los campos de la venta. El nombre, el apellido y el teléfono son obligatorios para un comprador nuevo.',
 				duplicate: false
 			});
 		const campaign = await getCampaignById(locals.supabase, campaignId);

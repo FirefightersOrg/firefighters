@@ -12,7 +12,7 @@ const input = {
 	campaignId: uuid,
 	bondId: uuid,
 	buyerId: null,
-	newBuyer: { name: 'Ana', phone: '1234', address: '', document: '' },
+	newBuyer: { firstName: 'Ana', lastName: 'Pérez', phone: '1234', address: '', document: '' },
 	paymentMode: 'full_payment' as const,
 	collectInitial: true
 };
@@ -58,20 +58,39 @@ describe('portal sales service', () => {
 			p_first_due_date: null,
 			p_sale_date: null,
 			p_request_id: 'retry',
-			p_new_buyer: input.newBuyer,
+			p_new_buyer: {
+				first_name: 'Ana',
+				last_name: 'Pérez',
+				phone: '1234',
+				address: '',
+				document: ''
+			},
 			p_collect_initial: true,
 			p_payment_method: 'cash'
 		});
 	});
+	it('SAN-200: a blank last name is refused before the RPC (required in the portal)', async () => {
+		const { rpc, client } = mock();
+		await expect(
+			submitPortalSale(
+				client,
+				{ ...input, newBuyer: { ...input.newBuyer, lastName: '  ' } },
+				{ permissions: ['sale.create_own'], requestId: 'x' }
+			)
+		).rejects.toMatchObject({ status: 400 });
+		expect(rpc).not.toHaveBeenCalled();
+	});
 	it('validates name and phone with code point limits', () => {
-		expect(
-			portalSaleSchema.safeParse({
-				...input,
-				newBuyer: { ...input.newBuyer, name: '😀'.repeat(100) }
-			}).success
-		).toBe(true);
 		for (const newBuyer of [
-			{ ...input.newBuyer, name: '😀'.repeat(101) },
+			{ ...input.newBuyer, firstName: '😀'.repeat(100) },
+			{ ...input.newBuyer, lastName: '😀'.repeat(100) }
+		])
+			expect(portalSaleSchema.safeParse({ ...input, newBuyer }).success).toBe(true);
+		for (const newBuyer of [
+			{ ...input.newBuyer, firstName: '😀'.repeat(101) },
+			{ ...input.newBuyer, lastName: '😀'.repeat(101) },
+			{ ...input.newBuyer, firstName: ' ' },
+			{ ...input.newBuyer, lastName: '' },
 			{ ...input.newBuyer, phone: '' }
 		])
 			expect(portalSaleSchema.safeParse({ ...input, newBuyer }).success).toBe(false);

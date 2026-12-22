@@ -62,7 +62,7 @@ select is((select count(*)::int from pg_proc p where p.oid in ('public.portal_sa
 select pg_temp.act(1);
 set local role authenticated;
 select throws_ok($$ select public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('bond_t'), null, 'full_payment',
-  p_request_id => '116-transfer', p_new_buyer => '{"name":"Transfer","phone":"321"}', p_collect_initial => true, p_payment_method => 'transfer') $$,
+  p_request_id => '116-transfer', p_new_buyer => '{"first_name":"Transfer","last_name":"Prueba","phone":"321"}', p_collect_initial => true, p_payment_method => 'transfer') $$,
   '22023', 'initial collection must be cash; notify transfers with portal_transfer_claim_submit once the sale is approved',
   'a transfer initial collection is rejected with 22023');
 reset role;
@@ -77,9 +77,9 @@ select is((select commercial_status from public.bonds where id = pg_temp.id('bon
 select pg_temp.act(1);
 set local role authenticated;
 select lives_ok($$ insert into ids(k, id) values ('sale_plain', public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('bond_t'), null, 'full_payment',
-  p_request_id => '116-plain', p_new_buyer => '{"name":"Plain","phone":"1"}')) $$, 'a sale without initial collection is accepted');
+  p_request_id => '116-plain', p_new_buyer => '{"first_name":"Plain","last_name":"Prueba","phone":"1"}')) $$, 'a sale without initial collection is accepted');
 select lives_ok($$ insert into ids(k, id) values ('sale_c', public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('bond_c'), null, 'full_payment',
-  p_request_id => '116-cash', p_new_buyer => '{"name":"Cash","phone":"2"}', p_collect_initial => true, p_payment_method => 'cash')) $$,
+  p_request_id => '116-cash', p_new_buyer => '{"first_name":"Cash","last_name":"Prueba","phone":"2"}', p_collect_initial => true, p_payment_method => 'cash')) $$,
   'a cash initial collection is accepted');
 reset role;
 select is((select status from public.sales where id = pg_temp.id('sale_c')), 'pending', 'the sale stays pending');
@@ -106,7 +106,7 @@ select lives_ok($$ select public.portal_payment_submit_internal(pg_temp.id('sale
 select pg_temp.act(1);
 set local role authenticated;
 select lives_ok($$ insert into ids(k, id) values ('sale_l', public.portal_sale_submit(pg_temp.id('camp'), pg_temp.id('bond_l'), null, 'full_payment',
-  p_request_id => '116-legacy', p_new_buyer => '{"name":"Legacy","phone":"3"}')) $$, 'legacy pending sale');
+  p_request_id => '116-legacy', p_new_buyer => '{"first_name":"Legacy","last_name":"Prueba","phone":"3"}')) $$, 'legacy pending sale');
 reset role;
 insert into public.movement_claims(claimed_by, collector_id, claimed_amount, claimed_paid_at, sale_id, installments, request_id)
 select 'b1160000-0000-0000-0000-000000000001'::uuid, pg_temp.id('col'), i.amount, now(), pg_temp.id('sale_l'),

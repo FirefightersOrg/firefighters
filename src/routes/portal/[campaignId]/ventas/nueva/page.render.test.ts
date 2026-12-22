@@ -30,12 +30,17 @@ describe('portal submit rendering', () => {
 	it('renders new buyer and duplicate warning without blocking continuation', () => {
 		const html = render(Page, {
 			props: props({
-				values: { buyerMode: 'new', name: 'Ana', phone: '1234' },
+				values: { buyerMode: 'new', firstName: 'Ana', lastName: 'Pérez', phone: '1234' },
 				duplicate: true,
 				message: 'Ya existe otro comprador.'
 			})
 		}).body;
-		expect(html).toContain('name="name"');
+		// SAN-200: first and last name are separate fields, like the office buyer form.
+		expect(html).toContain('name="firstName"');
+		expect(html).toContain('value="Ana"');
+		expect(html).toContain('name="lastName"');
+		expect(html).toContain('value="Pérez"');
+		expect(html).toContain('Apellido');
 		expect(html).toContain('name="phone"');
 		expect(html).toContain('name="address"');
 		expect(html).toContain('name="document"');

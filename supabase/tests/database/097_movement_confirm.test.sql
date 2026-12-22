@@ -87,7 +87,7 @@ insert into public.bond_numbers(campaign_id,bond_id,number_value,number_kind) va
 select pg_temp.act(1);
 select public.bond_deliver(pg_temp.id('c'),pg_temp.id('collector'),array[pg_temp.id('b4')]);
 select pg_temp.act(3);
-insert into ids(k,id) values('pending_sale',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('b4'),null,'full_payment',p_request_id=>'pending-sale',p_new_buyer=>'{"name":"Pending Buyer","phone":"1234"}'));
+insert into ids(k,id) values('pending_sale',public.portal_sale_submit(pg_temp.id('c'),pg_temp.id('b4'),null,'full_payment',p_request_id=>'pending-sale',p_new_buyer=>'{"first_name":"Pending Buyer","last_name":"Prueba","phone":"1234"}'));
 insert into public.received_movements(id,source,source_ref,method,gross_amount,paid_at,paid_at_precision) values(pg_temp.id('pending_movement'),'manual','san207-pending','transfer',100,now(),'instant');
 insert into public.movement_allocations(movement_id,kind,sale_id,installment_id,payment_plan_id,amount,status,method)
 select pg_temp.id('pending_movement'),'installment',pg_temp.id('pending_sale'),i.id,p.id,100,'proposed','manual' from public.payment_plans p join public.installments i on i.payment_plan_id=p.id where p.sale_id=pg_temp.id('pending_sale');

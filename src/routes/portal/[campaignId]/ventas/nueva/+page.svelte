@@ -80,7 +80,10 @@
 		>
 		{#if buyerMode === 'new'}
 			<Field label="Nombre" required
-				><TextInput name="name" value={v?.name ?? ''} autocomplete="name" /></Field
+				><TextInput name="firstName" value={v?.firstName ?? ''} autocomplete="given-name" /></Field
+			>
+			<Field label="Apellido" required
+				><TextInput name="lastName" value={v?.lastName ?? ''} autocomplete="family-name" /></Field
 			>
 			<Field label="Teléfono" required
 				><TextInput name="phone" type="tel" value={v?.phone ?? ''} autocomplete="tel" /></Field
