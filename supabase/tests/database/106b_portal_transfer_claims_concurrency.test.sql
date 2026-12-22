@@ -65,10 +65,12 @@ from unnest(array['cash_a','cash_b','cash_c'])n;
 select pg_temp.exec('cash_c','set statement_timeout=''8s''');
 select pg_temp.exec(n,'set role authenticated; set statement_timeout=''8s''') from unnest(array['cash_a','cash_b'])n;
 insert into race values('pid_b',pg_temp.fetch('cash_b','select pg_backend_pid()::text'));
+-- The paid_at is now(), not now() - 1 hour: the sale is dated today in Buenos Aires, so between 00:00 and 01:00 an hour earlier
+-- is the day before the sale and the notice is refused with "payment date cannot be before the sale date".
 create function pg_temp.notice(k text,n numeric,op text,req text) returns text language sql as $$
 select format('select (public.portal_transfer_claim_submit(%L,%s,%L::jsonb,%L,%L::timestamptz,%L))::text',pg_temp.v('sale'||$1),$2,
 jsonb_build_array(jsonb_build_object('installment_id',pg_temp.v('installment'||$1),'amount_applied',$2))::text,$3,
-case when $3 is null then (now()-interval '1 hour')::text end,$4)$$;
+case when $3 is null then now()::text end,$4)$$;
 create function pg_temp.cash(k text,n numeric,req text) returns text language sql as $$
 select format('select public.portal_payment_submit(%L,%s,''cash'',%L::jsonb,null,%L)::text',pg_temp.v('sale'||$1),$2,
 jsonb_build_array(jsonb_build_object('installment_id',pg_temp.v('installment'||$1),'amount_applied',$2))::text,$3)$$;
