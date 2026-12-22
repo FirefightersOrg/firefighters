@@ -642,7 +642,10 @@ describe('bond sale sections', () => {
 		const next = { deliver: true, sell: true, pay: true };
 		const available = renderPage(record(), null, { next });
 		expect(available).toContain('Entregar a un cobrador');
-		expect(available).toContain(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new"`);
+		// The delivery arrives with this bond already added.
+		expect(available).toMatch(
+			new RegExp(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new\\?bond=[0-9a-f-]+"`)
+		);
 		expect(available).not.toContain('Registrar venta');
 
 		const delivered = record();

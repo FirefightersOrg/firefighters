@@ -140,7 +140,8 @@
 		if (summary.nextStep === 'deliver' && data.next.deliver)
 			return {
 				label: 'Entregar a un cobrador',
-				href: resolve('/campaigns/[id]/deliveries/new', { id: campaign.id })
+				// The delivery arrives with this bond already added.
+				href: `${resolve('/campaigns/[id]/deliveries/new', { id: campaign.id })}?bond=${record.group?.memberOf?.pataId ?? general.id}`
 			};
 		if (summary.nextStep === 'sell' && data.next.sell)
 			return {

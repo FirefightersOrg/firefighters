@@ -43,15 +43,21 @@
 	const numbering = $derived(campaignNumberingConfig(campaign));
 	const fmt = (value: number) => formatCampaignNumber(value, numbering);
 
-	let selected = $state<DeliveryBondOption[]>([]);
-	let lookupMessage = $state<string | null>(null);
+	// The bond page opens the delivery with its bond already added (and the collector page with its
+	// collector chosen), so it is not looked up again.
+	// svelte-ignore state_referenced_locally
+	let selected = $state<DeliveryBondOption[]>(data.preselected ?? []);
+	// svelte-ignore state_referenced_locally
+	let lookupMessage = $state<string | null>(
+		data.preselectedMissing ? 'Ese bono ya no está disponible para entregar.' : null
+	);
 	let busy = $state(false);
 	let sending = $state(false);
 	// The initial value is intentional: a rejected delivery comes back with its collector.
 	// svelte-ignore state_referenced_locally
-	let collectorId = $state(form?.values?.collectorId ?? '');
+	let collectorId = $state(form?.values?.collectorId ?? data.preselectedCollectorId ?? '');
 	onMount(() => {
-		if (form?.values?.collectorId === undefined)
+		if (form?.values?.collectorId === undefined && !data.preselectedCollectorId)
 			collectorId =
 				readChoices(
 					data.user?.id ?? '',

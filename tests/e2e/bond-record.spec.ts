@@ -63,7 +63,11 @@ test.describe.serial('bond record', () => {
 		// Nothing left of how the system was built.
 		await expect(page.locator('main')).not.toContainText(/fase/i);
 		await next.click();
-		await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/deliveries/new$`));
+		// The delivery arrives with this bond already added, so it is not looked up again.
+		await expect(page).toHaveURL(
+			new RegExp(`/campaigns/${campaignId}/deliveries/new\\?bond=[0-9a-f-]{36}$`)
+		);
+		await expect(page.locator('[data-delivery-ranges]')).toContainText(String(AVAILABLE));
 		await page.close();
 	});
 

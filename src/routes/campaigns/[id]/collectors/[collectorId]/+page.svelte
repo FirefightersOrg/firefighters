@@ -82,7 +82,7 @@
 	const openSettlement = $derived(settlements.find((settlement) => settlement.status === 'open'));
 	const deliverHref = $derived(
 		data.can.deliver && collector.status === 'active'
-			? resolve('/campaigns/[id]/deliveries/new', { id: campaign.id })
+			? `${resolve('/campaigns/[id]/deliveries/new', { id: campaign.id })}?collector=${collector.id}`
 			: null
 	);
 	/** The one next step that fits the state, when the role may take it. */
@@ -409,10 +409,12 @@
 				>
 			{/if}
 			{#if deliverHref && nextStep?.href !== deliverHref}
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- deliverHref is resolve() plus ?collector= -->
 				<a
 					class="inline-flex min-h-touch items-center rounded-sm text-body-sm text-primary-text underline underline-offset-2"
 					href={deliverHref}>Entregar bonos</a
 				>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{/if}
 		</div>
 		{#if data.bonds.length === 0}

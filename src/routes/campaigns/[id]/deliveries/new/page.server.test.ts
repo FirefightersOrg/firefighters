@@ -126,4 +126,78 @@ describe('/campaigns/[id]/deliveries/new', () => {
 		await act('lookup', locals(), { query: 'ABC-1' });
 		expect(vi.mocked(findAvailableBonds).mock.calls[1][2]).toEqual({ code: 'ABC-1' });
 	});
+
+	describe('opened from a bond or a collector', () => {
+		const entry = {
+			id: BOND,
+			campaignId: CAMPAIGN_ID,
+			kind: 'simple' as const,
+			origin: 'printed' as const,
+			internalCode: null,
+			barcode: null,
+			commercialStatus: 'available' as const,
+			financialStatus: 'no_payments' as const,
+			commercialUnitCount: 1,
+			totalValue: '100',
+			createdAt: '2026-12-01T00:00:00Z',
+			baseNumbers: [68],
+			associatedNumbers: [168],
+			groupPataId: null
+		};
+		function withCollectors(status = 'active') {
+			const { supabase } = mockSupabase({
+				tables: {
+					campaigns: { data: campaignRow({ status: status as never }), error: null },
+					collectors: { data: [{ id: COLLECTOR, display_name: 'Ana' }], error: null }
+				}
+			});
+			return makeLocals({ supabase, permissions: OPERATOR });
+		}
+		const open = (l: App.Locals, query: string) =>
+			load({
+				locals: l,
+				params: { id: CAMPAIGN_ID },
+				url: new URL(`${PAGE}?${query}`)
+			} as never) as Promise<Record<string, unknown>>;
+		it('?bond= adds the available bond so it is not looked up again', async () => {
+			vi.mocked(findAvailableBonds).mockResolvedValue({
+				data: { items: [entry], truncated: false },
+				error: null
+			});
+			const data = await open(withCollectors(), `bond=${BOND}`);
+			expect(vi.mocked(findAvailableBonds).mock.calls[0][2]).toEqual({ id: BOND });
+			expect(data.preselected).toMatchObject([{ id: BOND, baseNumbers: [68] }]);
+			expect(data.preselectedMissing).toBe(false);
+		});
+		it('a bond that is no longer available is not added, and the page says so', async () => {
+			vi.mocked(findAvailableBonds).mockResolvedValue({
+				data: { items: [], truncated: false },
+				error: null
+			});
+			const data = await open(withCollectors(), `bond=${BOND}`);
+			expect(data).toMatchObject({ preselected: [], preselectedMissing: true });
+		});
+		it('ignores an invalid bond id and does not look it up', async () => {
+			const data = await open(withCollectors(), 'bond=nope');
+			expect(findAvailableBonds).not.toHaveBeenCalled();
+			expect(data).toMatchObject({ preselected: [], preselectedMissing: false });
+		});
+		it('a failed lookup leaves the delivery empty without an error page', async () => {
+			vi.mocked(findAvailableBonds).mockResolvedValue({
+				data: null,
+				error: new Error('rls') as never
+			});
+			const data = await open(withCollectors(), `bond=${BOND}`);
+			expect(data).toMatchObject({ preselected: [], preselectedMissing: false });
+		});
+		it('?collector= chooses an active collector; an unknown one is ignored', async () => {
+			expect((await open(withCollectors(), `collector=${COLLECTOR}`)).preselectedCollectorId).toBe(
+				COLLECTOR
+			);
+			expect(
+				(await open(withCollectors(), 'collector=c0000000-0000-0000-0000-000000000099'))
+					.preselectedCollectorId
+			).toBeNull();
+		});
+	});
 });
