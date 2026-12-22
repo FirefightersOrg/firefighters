@@ -29,6 +29,13 @@ export function installOverlay() {
 				text-align: center; box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
 			}
 			#tutorial-caption:empty { display: none; }
+			/* A phone: the tab bar and the dialog buttons are at the bottom, so the text goes on top. */
+			@media (max-width: 500px) {
+				#tutorial-caption {
+					top: 8px; bottom: auto; width: calc(100vw - 24px); max-width: none;
+					box-sizing: border-box; padding: 10px 14px; font-size: 18px;
+				}
+			}
 		`;
 		const cursor = document.createElement('div');
 		cursor.id = 'tutorial-cursor';
@@ -51,7 +58,9 @@ export function installOverlay() {
 			cursor.style.transform = `translate(${x - 5}px, ${y - 2}px)`;
 			sessionStorage.setItem('tutorial-cursor', JSON.stringify([x, y]));
 		};
-		const [x, y] = JSON.parse(sessionStorage.getItem('tutorial-cursor') ?? '[640, 360]');
+		const [x, y] = JSON.parse(
+			sessionStorage.getItem('tutorial-cursor') ?? JSON.stringify([innerWidth / 2, innerHeight / 2])
+		);
 		place(x, y);
 		caption.textContent = sessionStorage.getItem('tutorial-caption') ?? '';
 		raise();

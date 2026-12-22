@@ -68,3 +68,8 @@ export const DRAW = {
 	requiredInstallment: '1',
 	prize: 'Bicicleta'
 };
+
+/** The buyer of the sale the collector sends from the portal: the bond after SOLD_BOND. */
+export const PORTAL_BUYER = { firstName: 'Diego', lastName: 'Sosa', phone: '11 5555-0202' };
+export const PORTAL_BOND = BONDS[1];
+export const PORTAL_TRANSFER_OPERATION = '00067890';
