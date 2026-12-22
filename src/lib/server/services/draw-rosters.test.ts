@@ -61,7 +61,7 @@ describe.each([
 	});
 });
 
-describe('SAN-178: freezing after the draw day', () => {
+describe('SAN-178: freezing with a reason', () => {
 	const ctx = { requestId: 'r', permissions: ['draw.freeze_roster'] as string[] };
 	it('sends the trimmed reason', async () => {
 		const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -90,11 +90,12 @@ describe('SAN-178: freezing after the draw day', () => {
 	it('turns the missing-reason error into Spanish copy', () => {
 		const e = mapDrawRosterRpcError({
 			code: '22023',
-			message: 'a reason is required to freeze a roster after the draw date'
+			message:
+				'a reason is required to freeze a roster on or after the draw day or with late reported cash'
 		});
 		expect(e).toMatchObject({ status: 400 });
 		expect(e.message).toBe(
-			'La fecha del sorteo ya pasó. Para congelar el padrón hace falta escribir un motivo.'
+			'Para congelar el padrón desde el día del sorteo o con cobros informados tarde sin resolver hace falta escribir un motivo.'
 		);
 	});
 });

@@ -132,7 +132,7 @@ select throws_ok($$select public.movement_draw_alerts(pg_temp.id('c'))$$,'42501'
 select pg_temp.act_as(1);
 select throws_ok($$select public.movement_draw_alerts(gen_random_uuid())$$,'P0002',null,'unknown campaign');
 -- freezing the monthly draw removes it from the alert
-select lives_ok($$select public.draw_freeze_roster(pg_temp.id('monthly'),'215-freeze')$$,'monthly roster frozen');
+select lives_ok($$select public.draw_freeze_roster(pg_temp.id('monthly'),'215-freeze','SAN-178: motivo de prueba')$$,'monthly roster frozen');
 select is(public.draw_roster_staleness(pg_temp.id('monthly')),null,'a frozen roster is never recalculated: no check');
 select results_eq($$select x->>'name' from jsonb_array_elements(public.movement_draw_alerts(pg_temp.id('c'))->'before_cutoff') x$$,
   $$values ('Siguiente')$$,'a frozen draw is no longer in the alert');

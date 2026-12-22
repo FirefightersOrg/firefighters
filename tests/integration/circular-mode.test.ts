@@ -226,7 +226,14 @@ describe('circular associated number mode (local Supabase)', () => {
 		});
 		expect(draw.error).toBeNull();
 		expect((await admin.rpc('draw_generate_roster', { p_draw_id: draw.data })).error).toBeNull();
-		expect((await admin.rpc('draw_freeze_roster', { p_draw_id: draw.data })).error).toBeNull();
+		expect(
+			(
+				await admin.rpc('draw_freeze_roster', {
+					p_draw_id: draw.data,
+					p_reason: 'SAN-178: motivo de prueba'
+				})
+			).error
+		).toBeNull();
 
 		const prize = await admin.rpc('prize_create', {
 			p_draw_id: draw.data,

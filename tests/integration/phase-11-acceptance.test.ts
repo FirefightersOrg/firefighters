@@ -458,7 +458,7 @@ describe('Phase 11: draw roster generation and frozen roster immutability', () =
 		);
 		await freezeDrawRoster(
 			admin.client,
-			{ drawId },
+			{ drawId, reason: 'SAN-178: motivo de prueba' },
 			{ requestId: rid('freeze'), permissions: admin.permissions }
 		);
 		const beforeEntries = await rosterEntries(rosterId);
@@ -486,7 +486,7 @@ describe('Phase 11: draw roster generation and frozen roster immutability', () =
 		const repeatRequest = rid('repeat-freeze');
 		await freezeDrawRoster(
 			admin.client,
-			{ drawId },
+			{ drawId, reason: 'SAN-178: motivo de prueba' },
 			{ requestId: repeatRequest, permissions: admin.permissions }
 		);
 		expect(await audit(repeatRequest)).toEqual([]);
@@ -608,7 +608,7 @@ describe('Phase 11: draw roster generation and frozen roster immutability', () =
 		}
 		await freezeDrawRoster(
 			admin.client,
-			{ drawId },
+			{ drawId, reason: 'SAN-178: motivo de prueba' },
 			{ requestId: rid('denied-direct-freeze'), permissions: admin.permissions }
 		);
 		const frozenRoster = await rosterRow(rosterId);

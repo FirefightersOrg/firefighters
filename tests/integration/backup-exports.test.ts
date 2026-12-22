@@ -136,7 +136,10 @@ describe('backup export route (local Supabase)', () => {
 		expect(res.response?.status).toBe(200);
 		expect(parseCsv(await res.response!.text())).toHaveLength(1);
 
-		const frozen = await admin.client.rpc('draw_freeze_roster', { p_draw_id: draw.data });
+		const frozen = await admin.client.rpc('draw_freeze_roster', {
+			p_draw_id: draw.data,
+			p_reason: 'SAN-178: motivo de prueba'
+		});
 		expect(frozen.error).toBeNull();
 		frozenDrawId = draw.data as string;
 		res = await call(admin, 'frozen-rosters');

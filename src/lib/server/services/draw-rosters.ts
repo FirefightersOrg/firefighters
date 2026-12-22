@@ -36,7 +36,7 @@ export function mapDrawRosterRpcError(error: { code?: string; message?: string }
 			if (error.message?.includes('reason is required to freeze'))
 				return new DrawRosterServiceError(
 					'validation',
-					'La fecha del sorteo ya pasó. Para congelar el padrón hace falta escribir un motivo.'
+					'Para congelar el padrón desde el día del sorteo o con cobros informados tarde sin resolver hace falta escribir un motivo.'
 				);
 			return new DrawRosterServiceError(
 				'validation',
@@ -52,7 +52,7 @@ export function mapDrawRosterRpcError(error: { code?: string; message?: string }
 }
 export const drawRosterSchema = z.object({
 	drawId: z.guid(),
-	/** SAN-178: required by the database when freezing after the draw day. */
+	/** SAN-178: required by the database from the draw day or with late reported cash unresolved. */
 	reason: z
 		.string()
 		.trim()

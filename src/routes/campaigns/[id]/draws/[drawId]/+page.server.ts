@@ -27,6 +27,8 @@ import { countDrawPrizes } from '$lib/domain/draw-steps';
 import { field, readDrawFields, uuid, validateDrawFields } from '$lib/server/draws/route-helpers';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 import { buenosAiresToday } from '$lib/portal/labels';
+/** SAN-178: from 00:00 of the draw day in Buenos Aires the winning number may be public. */
+const onOrAfterDrawDay = (drawDate: string) => buenosAiresToday() >= drawDate;
 
 const canRead = (permissions: readonly string[] | null | undefined) =>
 	[
@@ -132,8 +134,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		staleRoster: stale?.data && stale.data.changedBonds > 0 ? stale.data : null,
 		lateReported: late?.data && late.data.payments > 0 ? late.data : null,
 		canOpenMovements: hasPermissionIn(locals.permissions, 'movement.view'),
-		/** SAN-178: past the draw day, freezing needs a reason. */
-		freezeNeedsReason: buenosAiresToday() > draw.data.drawDate,
+		/** SAN-178: from the draw day, or with late reported cash unresolved, freezing needs a reason. */
+		freezeNeedsReason: onOrAfterDrawDay(draw.data.drawDate) || (late?.data?.payments ?? 0) > 0,
 		hasLegacyExtras: legacy?.data ?? false,
 		prizes: prizes.error || !prizes.data ? null : countDrawPrizes(prizes.data),
 		reasonMax: DRAW_REASON_MAX,
@@ -263,12 +265,13 @@ export const actions: Actions = {
 				errors: { confirm: ['Confirmar que este padrón debe quedar congelado.'] },
 				message: 'Hace falta confirmar.'
 			});
-		// SAN-178: the database enforces it too; checked here to answer next to the field.
-		if (buenosAiresToday() > scoped.draw.drawDate && !reason)
+		// SAN-178: the database enforces it too (also with late reported cash unresolved); checked here to answer
+		// next to the field.
+		if (onOrAfterDrawDay(scoped.draw.drawDate) && !reason)
 			return fail(400, {
 				form: 'freeze',
 				values: { reason },
-				errors: { reason: ['Escribir por qué se congela después de la fecha del sorteo.'] },
+				errors: { reason: ['Escribir por qué se congela desde el día del sorteo.'] },
 				message: 'Falta el motivo.'
 			});
 		if ([...reason].length > DRAW_REASON_MAX)

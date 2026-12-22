@@ -317,7 +317,7 @@ it('SAN-152 annulling a draw built from own numbers releases nothing and keeps s
 	expect(await ownNumbers()).toEqual(owned);
 	const third = await newDraw('Shared frozen');
 	const thirdRoster = await generateDrawRoster(admin, { drawId: third }, context);
-	await freezeDrawRoster(admin, { drawId: third }, context);
+	await freezeDrawRoster(admin, { drawId: third, reason: 'SAN-178: motivo de prueba' }, context);
 	const frozen = await entries(thirdRoster);
 	const keepRequest = `${context.requestId}-keep`;
 	await annulDraw(
@@ -474,7 +474,11 @@ describe('transactional draw roster services with real users', () => {
 					);
 				}
 			}
-			await freezeDrawRoster(admin, { drawId }, ctx(`freeze-${type}`));
+			await freezeDrawRoster(
+				admin,
+				{ drawId, reason: 'SAN-178: motivo de prueba' },
+				ctx(`freeze-${type}`)
+			);
 			const { data: frozen } = await admin
 				.from('draw_rosters')
 				.select('status')

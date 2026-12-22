@@ -225,22 +225,33 @@ export async function getDrawRosterStaleness(
 }
 
 export interface LateReportedPayment {
-	paymentId: string;
+	/** Null while the office has not confirmed the movement. */
+	paymentId: string | null;
 	movementId: string;
 	paymentDate: string;
 	countsFromDate: string;
 	amount: number;
 	collector: string | null;
+	/** The bond's base numbers as printed («0068», or «0068 / 0069» for a pata). */
+	bond: string | null;
+	confirmed: boolean;
+	/** Not confirmed and its sale is still pending: the sale has to be confirmed first. */
+	salePending: boolean;
 }
 export interface LateReportedPayments {
 	payments: number;
-	amount: number;
+	/** How many of them the office has not confirmed yet. */
+	unconfirmed: number;
+	/** False for a reader without report.view_financial or movement.view: counts only, no amount or items. */
+	detail: boolean;
+	amount: number | null;
 	/** At most 50, the earliest reported first. */
 	items: LateReportedPayment[];
 }
 /**
- * SAN-178: confirmed collector cash declared on or before the draw cutoff but reported after it, and not enabled.
- * It does not count for the draw unless someone enables it with a reason on the movement page.
+ * SAN-178: collector cash declared on or before the draw cutoff but reported after it: confirmed and not enabled,
+ * or not confirmed yet. It does not count for the draw unless it is confirmed and enabled with a reason on the
+ * movement page before the roster is frozen.
  */
 export async function getDrawLateReportedPayments(
 	client: SupabaseClient,
@@ -253,14 +264,19 @@ export async function getDrawLateReportedPayments(
 	return {
 		data: {
 			payments: Number(row.payments ?? 0),
-			amount: Number(row.amount ?? 0),
+			unconfirmed: Number(row.unconfirmed ?? 0),
+			detail: row.detail === true,
+			amount: row.amount == null ? null : Number(row.amount),
 			items: items.map((i) => ({
-				paymentId: String(i.payment_id),
+				paymentId: i.payment_id == null ? null : String(i.payment_id),
 				movementId: String(i.movement_id),
 				paymentDate: String(i.payment_date),
 				countsFromDate: String(i.counts_from_date),
 				amount: Number(i.amount),
-				collector: i.collector == null ? null : String(i.collector)
+				collector: i.collector == null ? null : String(i.collector),
+				bond: i.bond == null || i.bond === '' ? null : String(i.bond),
+				confirmed: i.confirmed !== false,
+				salePending: i.sale_pending === true
 			}))
 		},
 		error: null

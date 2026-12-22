@@ -72,7 +72,7 @@ beforeEach(() => {
 	vi.mocked(listDrawPrizes).mockResolvedValue({ data: [], error: null });
 	vi.mocked(getDrawLateReportedPayments).mockReset();
 	vi.mocked(getDrawLateReportedPayments).mockResolvedValue({
-		data: { payments: 0, amount: 0, items: [] },
+		data: { payments: 0, unconfirmed: 0, detail: true, amount: 0, items: [] },
 		error: null
 	});
 	vi.mocked(freezeDrawRoster).mockReset();
@@ -245,7 +245,7 @@ describe('draw detail', () => {
 				data: { ...draw, drawDate, status: 'roster_generated' },
 				error: null
 			} as never);
-		it('after the draw day, freezing needs a reason and sends it', async () => {
+		it('from the draw day, freezing needs a reason and sends it', async () => {
 			generated('2026-12-10');
 			expect(await run('freeze', freezePerms, { confirm: 'yes' })).toMatchObject({
 				status: 400,
@@ -261,7 +261,7 @@ describe('draw detail', () => {
 				expect.anything()
 			);
 		});
-		it('on or before the draw day, no reason is needed', async () => {
+		it('before the draw day, the page asks no reason (the database still does with late cash)', async () => {
 			generated('2999-01-01');
 			expect(await run('freeze', freezePerms, { confirm: 'yes' })).toMatchObject({
 				success: true
@@ -298,6 +298,8 @@ describe('draw detail', () => {
 			} as never;
 			const late = {
 				payments: 1,
+				unconfirmed: 0,
+				detail: true,
 				amount: 500,
 				items: [
 					{
@@ -306,7 +308,10 @@ describe('draw detail', () => {
 						paymentDate: '2026-11-30',
 						countsFromDate: '2026-12-02',
 						amount: 500,
-						collector: 'Ana'
+						collector: 'Ana',
+						bond: '0068',
+						confirmed: true,
+						salePending: false
 					}
 				]
 			};
@@ -324,6 +329,26 @@ describe('draw detail', () => {
 			vi.mocked(getDrawLateReportedPayments).mockClear();
 			expect(((await load(event)) as any).lateReported).toBeNull();
 			expect(getDrawLateReportedPayments).not.toHaveBeenCalled();
+		});
+		it('before the draw day, late reported cash alone makes the page ask for a reason', async () => {
+			vi.mocked(getDraw).mockResolvedValue({
+				data: { ...draw, drawDate: '2999-01-01', status: 'roster_generated' },
+				error: null
+			} as never);
+			const event = () =>
+				({
+					locals: makeLocals({ permissions: ['campaign.view', 'draw.view'] }),
+					params: { id: CAMPAIGN_ID, drawId: DRAW_ID },
+					url: new URL(url)
+				}) as never;
+			expect(((await load(event())) as any).freezeNeedsReason).toBe(false);
+			vi.mocked(getDrawLateReportedPayments).mockResolvedValue({
+				data: { payments: 2, unconfirmed: 1, detail: false, amount: null, items: [] },
+				error: null
+			});
+			const loaded = (await load(event())) as any;
+			expect(loaded.freezeNeedsReason).toBe(true);
+			expect(loaded.lateReported).toMatchObject({ payments: 2, detail: false });
 		});
 		it('a failed late check leaves the warning off', async () => {
 			vi.mocked(getDrawLateReportedPayments).mockResolvedValue({

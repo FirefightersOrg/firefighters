@@ -123,17 +123,35 @@
 				<div class="flex flex-col gap-2" data-late-reported>
 					<p class="m-0">
 						{late.payments === 1
-							? `1 cobro en efectivo, por ${formatMoney(late.amount)}, tiene fecha de pago anterior al corte pero se informó después.`
-							: `${late.payments} cobros en efectivo, por ${formatMoney(late.amount)}, tienen fecha de pago anterior al corte pero se informaron después.`}
-						No cuentan para este sorteo, salvo que se habiliten con un motivo desde el movimiento. Revisarlos
-						antes de congelar el padrón.
+							? `1 cobro en efectivo${late.amount === null ? '' : `, por ${formatMoney(late.amount)},`} tiene fecha de pago anterior al corte pero se informó después.`
+							: `${late.payments} cobros en efectivo${late.amount === null ? '' : `, por ${formatMoney(late.amount)},`} tienen fecha de pago anterior al corte pero se informaron después.`}
+						{late.unconfirmed > 0
+							? late.unconfirmed === 1
+								? '1 todavía no está confirmado.'
+								: `${late.unconfirmed} todavía no están confirmados.`
+							: ''}
+						No cuentan para este sorteo, salvo que se confirmen y se habiliten con un motivo desde el
+						movimiento antes de congelar el padrón. Con el padrón congelado ya no se pueden habilitar.
 					</p>
+					{#if !late.detail}
+						<p class="m-0 text-body-sm">
+							El detalle de cada cobro lo ven quienes pueden consultar movimientos o informes
+							financieros.
+						</p>
+					{/if}
 					<ul class="m-0 flex list-none flex-col gap-1 p-0">
-						{#each late.items as item (item.paymentId)}
-							<li class="break-words">
-								{item.collector ?? 'Sin cobrador'}: pagado el {formatDate(item.paymentDate)},
-								informado el
-								{formatDate(item.countsFromDate)}, {formatMoney(item.amount)}.
+						{#each late.items as item (`${item.movementId}-${item.paymentId ?? 'p'}-${item.bond ?? ''}`)}
+							<li class="break-words" data-late-item={item.confirmed ? 'confirmed' : 'unconfirmed'}>
+								{item.bond ? `Bono ${item.bond}` : 'Sin bono'}, {item.collector ?? 'sin cobrador'}:
+								pagado el {formatDate(item.paymentDate)}, informado el {formatDate(
+									item.countsFromDate
+								)},
+								{formatMoney(item.amount)}.
+								{#if !item.confirmed}
+									{item.salePending
+										? 'Sin confirmar: primero hay que confirmar la venta.'
+										: 'Sin confirmar.'}
+								{/if}
 								{#if data.canOpenMovements}<a
 										class="inline-flex min-h-11 items-center underline"
 										href={resolve('/campaigns/[id]/movimientos/[movementId]', {
@@ -144,7 +162,7 @@
 							</li>
 						{/each}
 					</ul>
-					{#if late.payments > late.items.length}
+					{#if late.detail && late.payments > late.items.length}
 						<p class="m-0 text-body-sm">Se muestran los primeros {late.items.length}.</p>
 					{/if}
 				</div>
@@ -238,10 +256,10 @@
 										</Alert>
 										{#if data.freezeNeedsReason}
 											<Field
-												label="Motivo para congelar después de la fecha del sorteo"
+												label="Motivo para congelar"
 												id="freeze-reason"
 												required
-												hint="La fecha del sorteo ya pasó. El motivo queda registrado en la auditoría. Hasta {data.reasonMax} caracteres."
+												hint="Hace falta desde el día del sorteo o si quedan cobros informados tarde sin resolver. Queda registrado en la auditoría. Hasta {data.reasonMax} caracteres."
 												error={errorsOf('freeze').reason?.[0]}
 											>
 												<Textarea name="reason" value={formValues.reason ?? ''} />
