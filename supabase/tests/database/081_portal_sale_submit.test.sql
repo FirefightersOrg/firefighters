@@ -40,14 +40,14 @@ select is((select count(*)::int from pg_proc p where pronamespace='public'::regn
  and (has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('anon',p.oid,'execute') or has_function_privilege('service_role',p.oid,'execute'))),0,'internal functions have no API execute');
 select pg_temp.act(1);
 set local role authenticated;
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('bb'),null,'full_payment',p_request_id=>'081-foreign',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'P0002',null,'cannot sell B bond');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('undelivered'),null,'full_payment',p_request_id=>'081-undelivered',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'P0002',null,'cannot sell undelivered bond');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('bb'),null,'full_payment',p_request_id=>'081-foreign',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'P0002',null,'cannot sell B bond');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('undelivered'),null,'full_payment',p_request_id=>'081-undelivered',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'P0002',null,'cannot sell undelivered bond');
 select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),pg_temp.id('buyer'),'full_payment',p_request_id=>'081-foreign-buyer')$$,'P0002',null,'cannot choose foreign buyer');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_sale_date=>pg_temp.today()+1,p_request_id=>'081-future',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'22023',null,'future date denied by shared staff logic');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_sale_date=>pg_temp.today()-101,p_request_id=>'081-before-start',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'22023',null,'before campaign start denied');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_first_due_date=>pg_temp.today()-1,p_request_id=>'081-before-sale',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'22023',null,'due before sale denied');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_first_due_date=>pg_temp.today()+366,p_request_id=>'081-late',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'22023',null,'due after one year denied');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-no-phone',p_new_buyer=>'{"name":"A"}')$$,'22023',null,'new buyer requires phone');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_sale_date=>pg_temp.today()+1,p_request_id=>'081-future',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'22023',null,'future date denied by shared staff logic');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_sale_date=>pg_temp.today()-101,p_request_id=>'081-before-start',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'22023',null,'before campaign start denied');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_first_due_date=>pg_temp.today()-1,p_request_id=>'081-before-sale',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'22023',null,'due before sale denied');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_first_due_date=>pg_temp.today()+366,p_request_id=>'081-late',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'22023',null,'due after one year denied');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-no-phone',p_new_buyer=>'{"first_name":"A"}')$$,'22023',null,'new buyer requires phone');
 select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-no-name',p_new_buyer=>'{"phone":"1"}')$$,'22023',null,'new buyer requires name');
 select ok(public.portal_buyer_duplicate_warning('12 34',''),'phone duplicate warns without exposing buyer');
 select ok(public.portal_buyer_duplicate_warning('9999','30.000.111'),'document duplicate warns');
@@ -55,10 +55,10 @@ select ok(public.portal_buyer_duplicate_warning('9999','30 000 111'),'document w
 select ok(not public.portal_buyer_duplicate_warning('9999','30 000 112'),'a different document does not warn');
 select ok(not public.portal_buyer_duplicate_warning('9999',' . '),'a document without letters or digits does not warn');
 select ok(not public.portal_buyer_duplicate_warning('98765','unique'),'distinct buyer has no warning');
-insert into ids(k,id) values('s1',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'installments',pg_temp.today()+365,pg_temp.today(),'081-submit','{"name":"New buyer","phone":"1234","address":"Home","document":"d.u p-1"}',true,'cash'));
+insert into ids(k,id) values('s1',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'installments',pg_temp.today()+365,pg_temp.today(),'081-submit','{"first_name":"New buyer","last_name":"Prueba","phone":"1234","address":"Home","document":"d.u p-1"}',true,'cash'));
 select ok(public.portal_buyer_duplicate_warning('0000','DUP-1'),'a collector''s new buyer is stored normalised (DUP1)');
 select is(public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'installments',p_request_id=>'081-submit'),pg_temp.id('s1'),'double click is idempotent even with new buyer');
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-double',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'55000',null,'second request cannot sell reserved bond');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b1'),null,'full_payment',p_request_id=>'081-double',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'55000',null,'second request cannot sell reserved bond');
 select is((select sale_status from public.portal_my_sale(pg_temp.id('s1'))),'pending','own pending sale visible');
 select is((select balance from public.portal_my_sale(pg_temp.id('s1'))),0::numeric,'pending schedule not financial debt');
 select is((select count(*)::int from public.portal_my_campaign_due_installments(pg_temp.id('camp'))),0,'pending excluded from portal due');
@@ -75,7 +75,7 @@ create temp table _san177_rp as select rp.* from public.role_permissions rp join
   join public.permissions p on p.id=rp.permission_id where r.name='collector' and p.code='sale.create_own';
 delete from public.role_permissions where (role_id,permission_id) in (select role_id,permission_id from _san177_rp);
 set local role authenticated;
-select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-no-create-own',p_new_buyer=>'{"name":"A","phone":"1"}')$$,'42501',null,'sale.view_own alone cannot submit a sale');
+select throws_ok($$select public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-no-create-own',p_new_buyer=>'{"first_name":"A","last_name":"Prueba","phone":"1"}')$$,'42501',null,'sale.view_own alone cannot submit a sale');
 select throws_ok($$select public.portal_buyer_duplicate_warning('1234','')$$,'42501',null,'sale.view_own alone cannot probe duplicates');
 reset role;
 insert into public.role_permissions select * from _san177_rp;
@@ -122,7 +122,7 @@ select is((select count(*)::int from public.audit_log where request_id='081-conf
 -- Rejection: independent sale with a draft collection.
 select pg_temp.act(1);
 set local role authenticated;
-insert into ids(k,id) values('s2',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-reject-submit',p_new_buyer=>'{"name":"Reject buyer","phone":"2"}',p_collect_initial=>true));
+insert into ids(k,id) values('s2',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-reject-submit',p_new_buyer=>'{"first_name":"Reject buyer","last_name":"Prueba","phone":"2"}',p_collect_initial=>true));
 select pg_temp.act(3);
 select throws_ok($$select public.sale_reject_collector_submission(pg_temp.id('s2'),' ','081-empty-reject')$$,'22023',null,'rejection needs reason');
 select pg_temp.act(6);
@@ -135,7 +135,7 @@ select is((select count(*)::int from public.audit_log where request_id='081-reje
 select pg_temp.act(1);
 set local role authenticated;
 select is((select rejection_reason from public.portal_sale_review(pg_temp.id('s2'))),'Payment not verified','collector sees rejection reason');
-select lives_ok($$insert into ids(k,id) values('s3',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-resubmit',p_new_buyer=>'{"name":"Next buyer","phone":"3"}',p_collect_initial=>true))$$,'freed bond can be sold again');
+select lives_ok($$insert into ids(k,id) values('s3',public.portal_sale_submit(pg_temp.id('camp'),pg_temp.id('b2'),null,'full_payment',p_request_id=>'081-resubmit',p_new_buyer=>'{"first_name":"Next buyer","last_name":"Prueba","phone":"3"}',p_collect_initial=>true))$$,'freed bond can be sold again');
 -- Treasurer/read-only cannot confirm/reject; their denied requests leave state and audit untouched.
 select pg_temp.act(4);
 select is(public.campaign_pending_sale_count(pg_temp.id('camp')),1::bigint,'treasurer can read pending count');
