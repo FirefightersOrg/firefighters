@@ -21,6 +21,8 @@ chromium`) y **ffmpeg** (`brew install ffmpeg`), que convierte el WebM que graba
 Después de grabar, revisar los videos y commitear los `.mp4` y `.jpg`. El WebM queda en
 `test-results/tutorial-raw/` (ignorado por git).
 
+**Nunca se graba con datos reales.** Los videos quedan en `static/`, que se sirve sin iniciar sesión, así que solo pueden mostrar datos inventados.
+
 ## Archivos
 
 | Archivo                           | Qué es                                                     |

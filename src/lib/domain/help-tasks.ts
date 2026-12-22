@@ -164,7 +164,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		steps: [
 			'En «Sorteos», elegir «Nuevo sorteo».',
 			'Completar «Tipo», «Nombre» y «Fecha del sorteo».',
-			'Definir el «Corte de pagos» y, en los mensuales, la «Cuota requerida». El final exige el bono pagado por completo.',
+			'Definir el «Corte de pagos» y, en los mensuales, la «Cuota requerida». El final y el extraordinario por pago total exigen el bono pagado por completo.',
 			'Elegir «Crear sorteo».'
 		]
 	},
