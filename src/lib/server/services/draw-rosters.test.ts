@@ -35,7 +35,8 @@ describe.each([
 		).resolves.toBe(action === 'generate' ? drawId : undefined);
 		expect(rpc).toHaveBeenCalledExactlyOnceWith(`draw_${action}_roster`, {
 			p_draw_id: drawId,
-			p_request_id: 'request'
+			p_request_id: 'request',
+			...(action === 'freeze' ? { p_reason: null } : {})
 		});
 	});
 	it.each([
@@ -57,5 +58,43 @@ describe.each([
 		await expect(
 			run(db, { drawId }, { requestId: null, permissions: [`draw.${action}_roster`] })
 		).rejects.toMatchObject({ status: 500 });
+	});
+});
+
+describe('SAN-178: freezing after the draw day', () => {
+	const ctx = { requestId: 'r', permissions: ['draw.freeze_roster'] as string[] };
+	it('sends the trimmed reason', async () => {
+		const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+		await freezeDrawRoster(
+			{ rpc } as unknown as SupabaseClient,
+			{ drawId, reason: '  La oficina se atrasó  ' },
+			ctx
+		);
+		expect(rpc).toHaveBeenCalledWith('draw_freeze_roster', {
+			p_draw_id: drawId,
+			p_request_id: 'r',
+			p_reason: 'La oficina se atrasó'
+		});
+	});
+	it('rejects a reason over 1000 characters before the RPC', async () => {
+		const rpc = vi.fn();
+		await expect(
+			freezeDrawRoster(
+				{ rpc } as unknown as SupabaseClient,
+				{ drawId, reason: '😀'.repeat(1001) },
+				ctx
+			)
+		).rejects.toMatchObject({ status: 400 });
+		expect(rpc).not.toHaveBeenCalled();
+	});
+	it('turns the missing-reason error into Spanish copy', () => {
+		const e = mapDrawRosterRpcError({
+			code: '22023',
+			message: 'a reason is required to freeze a roster after the draw date'
+		});
+		expect(e).toMatchObject({ status: 400 });
+		expect(e.message).toBe(
+			'La fecha del sorteo ya pasó. Para congelar el padrón hace falta escribir un motivo.'
+		);
 	});
 });

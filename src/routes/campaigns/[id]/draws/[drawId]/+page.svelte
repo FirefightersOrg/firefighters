@@ -15,7 +15,7 @@
 	import { DRAW_TYPE_LABELS, staleRosterDetail } from '$lib/domain/draws';
 	import { drawProgress, type DrawStep } from '$lib/domain/draw-steps';
 	import { buenosAiresDateTimeLocal } from '$lib/domain/draws-datetime';
-	import { formatDate, formatDateTime } from '$lib/format';
+	import { formatDate, formatDateTime, formatMoney } from '$lib/format';
 	import type { PageProps } from './$types';
 
 	/**
@@ -31,6 +31,12 @@
 	const errors = $derived(
 		(form && 'errors' in form ? form.errors : {}) as Record<string, string[] | undefined>
 	);
+	/** Errors of one form only: the freeze and annul forms both have a «reason» field. */
+	const errorsOf = (name: string) => (form && 'form' in form && form.form === name ? errors : {});
+	const formValues = $derived(
+		(form && 'values' in form ? form.values : {}) as Record<string, string | undefined>
+	);
+	const late = $derived(data.lateReported);
 	const consolationInstallment = $derived(
 		(draw.eligibilityRule?.consolation_rule as { required_installment_number?: number } | undefined)
 			?.required_installment_number ?? ''
@@ -110,6 +116,38 @@
 						data.staleRoster
 					)} Regenerar el padrón antes de congelarlo.</span
 				>
+			</Alert>
+		{/if}
+		{#if late}
+			<Alert tone="warning" title="Cobros informados después del corte">
+				<div class="flex flex-col gap-2" data-late-reported>
+					<p class="m-0">
+						{late.payments === 1
+							? `1 cobro en efectivo, por ${formatMoney(late.amount)}, tiene fecha de pago anterior al corte pero se informó después.`
+							: `${late.payments} cobros en efectivo, por ${formatMoney(late.amount)}, tienen fecha de pago anterior al corte pero se informaron después.`}
+						No cuentan para este sorteo, salvo que se habiliten con un motivo desde el movimiento. Revisarlos
+						antes de congelar el padrón.
+					</p>
+					<ul class="m-0 flex list-none flex-col gap-1 p-0">
+						{#each late.items as item (item.paymentId)}
+							<li class="break-words">
+								{item.collector ?? 'Sin cobrador'}: pagado el {formatDate(item.paymentDate)},
+								informado el
+								{formatDate(item.countsFromDate)}, {formatMoney(item.amount)}.
+								{#if data.canOpenMovements}<a
+										class="inline-flex min-h-11 items-center underline"
+										href={resolve('/campaigns/[id]/movimientos/[movementId]', {
+											id: data.campaign.id,
+											movementId: item.movementId
+										})}>Ver movimiento</a
+									>{/if}
+							</li>
+						{/each}
+					</ul>
+					{#if late.payments > late.items.length}
+						<p class="m-0 text-body-sm">Se muestran los primeros {late.items.length}.</p>
+					{/if}
+				</div>
 			</Alert>
 		{/if}
 		<dl class="m-0 grid grid-cols-1 gap-x-8 gap-y-3 text-body sm:grid-cols-2" data-draw-facts>
@@ -198,6 +236,17 @@
 											Un padrón congelado no se vuelve a calcular nunca, aunque después se registren
 											pagos.
 										</Alert>
+										{#if data.freezeNeedsReason}
+											<Field
+												label="Motivo para congelar después de la fecha del sorteo"
+												id="freeze-reason"
+												required
+												hint="La fecha del sorteo ya pasó. El motivo queda registrado en la auditoría. Hasta {data.reasonMax} caracteres."
+												error={errorsOf('freeze').reason?.[0]}
+											>
+												<Textarea name="reason" value={formValues.reason ?? ''} />
+											</Field>
+										{/if}
 										<Checkbox
 											name="confirm"
 											value="yes"
@@ -317,7 +366,7 @@
 							id="reason"
 							required
 							hint="Hasta {data.reasonMax} caracteres."
-							error={errors.reason?.[0]}
+							error={errorsOf('annul').reason?.[0]}
 						>
 							<Textarea name="reason" />
 						</Field>

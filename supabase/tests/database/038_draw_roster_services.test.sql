@@ -140,7 +140,7 @@ from unnest(array['anon','authenticated','service_role'])r
 cross join unnest(array['draws','draw_rosters','draw_roster_entries'])t
 cross join unnest(array['insert','update','delete'])priv;
 select ok(not has_function_privilege(r,'public.draw_generate_roster(uuid,text)','execute')
-  and not has_function_privilege(r,'public.draw_freeze_roster(uuid,text)','execute'),r||' cannot invoke roster RPCs')
+  and not has_function_privilege(r,'public.draw_freeze_roster(uuid,text,text)','execute'),r||' cannot invoke roster RPCs')
 from unnest(array['anon','service_role'])r;
 select ok(not has_function_privilege('authenticated','public.draw_payment_before_cutoff(text,date,timestamptz)','execute'),'cutoff helper is internal');
 -- SAN-152: a fully assigned campaign (no free number left) still generates an extraordinary roster.
@@ -197,7 +197,7 @@ select pg_temp.remote_exec('roster_a',$q$
   values('c6381000-0000-0000-0000-000000000001','Roster race',100,2,50,'base_number');
   insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
   select ('d6381000-0000-0000-0000-00000000000'||n)::uuid,'c6381000-0000-0000-0000-000000000001',
-    'extraordinary_full_payment','Race '||n,date '2026-01-01',now(),'b6381000-0000-0000-0000-000000000001'
+    'extraordinary_full_payment','Race '||n,(now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),'b6381000-0000-0000-0000-000000000001'
     from generate_series(1,2)n;
 $q$);
 select pg_temp.remote_exec(c,$q$set request.jwt.claims='{"sub":"a6381000-0000-0000-0000-000000000001","role":"authenticated"}';set role authenticated$q$)
@@ -251,7 +251,7 @@ begin
     end $fixture$;
     set role authenticated$q$);
   perform pg_temp.remote_exec('roster_b',$q$reset role;insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
-    select ('d6381000-0000-0000-0000-00000000000'||n)::uuid,'c6381000-0000-0000-0000-000000000001','extraordinary_full_payment','Allocation race',date '2026-01-01',now(),'b6381000-0000-0000-0000-000000000001' from generate_series(3,4)n;set role authenticated$q$);
+    select ('d6381000-0000-0000-0000-00000000000'||n)::uuid,'c6381000-0000-0000-0000-000000000001','extraordinary_full_payment','Allocation race',(now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),'b6381000-0000-0000-0000-000000000001' from generate_series(3,4)n;set role authenticated$q$);
   perform pg_temp.remote_exec('roster_a','begin');
   perform pg_temp.remote_text('roster_a',$q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000003','038-race-allocation-a')::text$q$);
   perform extensions.dblink_send_query('roster_b',$q$select public.draw_generate_roster('d6381000-0000-0000-0000-000000000004','038-race-allocation-b')::text$q$);
@@ -388,7 +388,7 @@ select is(public.draw_consolation_required(null,'{}'),null::int,'legacy missing 
 -- Existing generated snapshots may be frozen after campaign closure, but not regenerated.
 insert into ids values('review-edit',gen_random_uuid()),('review-freeze',gen_random_uuid());
 insert into public.draws(id,campaign_id,draw_type,name,draw_date,payment_cutoff_at,created_by)
-select pg_temp.id(k),pg_temp.id('closing-campaign'),'extraordinary_full_payment',k,date '2026-01-01',now(),
+select pg_temp.id(k),pg_temp.id('closing-campaign'),'extraordinary_full_payment',k,(now() at time zone 'America/Argentina/Buenos_Aires')::date,now(),
   'b6380000-0000-0000-0000-000000000001' from unnest(array['review-edit','review-freeze'])k;
 -- Privileged fixture: a pre-closure generated empty snapshot, no invented commercial data.
 insert into public.draw_rosters(draw_id,generated_by,created_by)

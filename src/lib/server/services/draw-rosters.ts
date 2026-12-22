@@ -32,6 +32,12 @@ export function mapDrawRosterRpcError(error: { code?: string; message?: string }
 			);
 		case '22023':
 		case '23514':
+			// SAN-178: the database message is English; this one reaches the person freezing the roster.
+			if (error.message?.includes('reason is required to freeze'))
+				return new DrawRosterServiceError(
+					'validation',
+					'La fecha del sorteo ya pasó. Para congelar el padrón hace falta escribir un motivo.'
+				);
 			return new DrawRosterServiceError(
 				'validation',
 				error.message || 'Datos del padrón inválidos.'
@@ -44,7 +50,15 @@ export function mapDrawRosterRpcError(error: { code?: string; message?: string }
 			});
 	}
 }
-export const drawRosterSchema = z.object({ drawId: z.guid() });
+export const drawRosterSchema = z.object({
+	drawId: z.guid(),
+	/** SAN-178: required by the database when freezing after the draw day. */
+	reason: z
+		.string()
+		.trim()
+		.refine((s) => [...s].length <= 1000)
+		.optional()
+});
 async function changeRoster(
 	client: SupabaseClient,
 	input: z.input<typeof drawRosterSchema>,
@@ -63,7 +77,8 @@ async function changeRoster(
 	try {
 		const { data, error } = await client.rpc(`draw_${action}_roster`, {
 			p_draw_id: parsed.data.drawId,
-			p_request_id: ctx.requestId
+			p_request_id: ctx.requestId,
+			...(action === 'freeze' ? { p_reason: parsed.data.reason || null } : {})
 		});
 		if (error) throw mapDrawRosterRpcError(error);
 		return data as string;

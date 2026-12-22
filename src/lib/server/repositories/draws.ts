@@ -223,3 +223,46 @@ export async function getDrawRosterStaleness(
 		error: null
 	};
 }
+
+export interface LateReportedPayment {
+	paymentId: string;
+	movementId: string;
+	paymentDate: string;
+	countsFromDate: string;
+	amount: number;
+	collector: string | null;
+}
+export interface LateReportedPayments {
+	payments: number;
+	amount: number;
+	/** At most 50, the earliest reported first. */
+	items: LateReportedPayment[];
+}
+/**
+ * SAN-178: confirmed collector cash declared on or before the draw cutoff but reported after it, and not enabled.
+ * It does not count for the draw unless someone enables it with a reason on the movement page.
+ */
+export async function getDrawLateReportedPayments(
+	client: SupabaseClient,
+	drawId: string
+): Promise<RepositoryResult<LateReportedPayments>> {
+	const { data, error } = await client.rpc('draw_late_reported_payments', { p_draw_id: drawId });
+	if (error) return { data: null, error };
+	const row = (data ?? {}) as Row;
+	const items = Array.isArray(row.items) ? (row.items as Row[]) : [];
+	return {
+		data: {
+			payments: Number(row.payments ?? 0),
+			amount: Number(row.amount ?? 0),
+			items: items.map((i) => ({
+				paymentId: String(i.payment_id),
+				movementId: String(i.movement_id),
+				paymentDate: String(i.payment_date),
+				countsFromDate: String(i.counts_from_date),
+				amount: Number(i.amount),
+				collector: i.collector == null ? null : String(i.collector)
+			}))
+		},
+		error: null
+	};
+}
