@@ -643,10 +643,14 @@ describe('bond sale sections', () => {
 		const available = renderPage(record(), null, { next });
 		expect(available).toContain('Entregar a un cobrador');
 		// The delivery arrives with this bond already added.
-		expect(available).toMatch(
-			new RegExp(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new\\?bond=[0-9a-f-]+"`)
-		);
+		expect(available).toContain(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new?bond=${BOND_ID}"`);
 		expect(available).not.toContain('Registrar venta');
+		// A member of a manual pata is delivered with its pata, so the delivery opens with the pata.
+		const member = record();
+		member.group.memberOf = { pataId: PATA_ID, label: '0068 + 0069' };
+		const memberPage = renderPage(member, null, { next });
+		expect(memberPage).toContain('Entregar a un cobrador');
+		expect(memberPage).toContain(`href="/campaigns/${CAMPAIGN_ID}/deliveries/new?bond=${PATA_ID}"`);
 
 		const delivered = record();
 		delivered.general.commercialStatus = 'delivered_to_collector';
