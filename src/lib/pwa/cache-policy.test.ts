@@ -79,6 +79,11 @@ describe('isPrecachablePath', () => {
 		expect(isPrecachablePath('/api/x')).toBe(false);
 		expect(isPrecachablePath('/offline.html')).toBe(true);
 	});
+
+	it('excludes the tutorial videos', () => {
+		expect(isPrecachablePath('/tutorial/crear-campana.mp4')).toBe(false);
+		expect(isPrecachablePath('/tutorial/crear-campana.jpg')).toBe(false);
+	});
 });
 
 describe('cache versioning', () => {

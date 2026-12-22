@@ -17,6 +17,7 @@
 		"test:e2e": "scripts/with-db-lock.sh playwright test",
 		"test:e2e:full": "E2E_FULL=1 scripts/with-db-lock.sh playwright test",
 		"test:pwa": "playwright test --config playwright.pwa.config.ts",
+		"tutorial:record": "scripts/with-db-lock.sh scripts/tutorial-record.sh",
 		"db:slot": "scripts/with-db-lock.sh",
 		"db:slots:stop": "scripts/slots-stop.sh",
 		"db:reset": "scripts/with-db-lock.sh scripts/db-reset.sh",
