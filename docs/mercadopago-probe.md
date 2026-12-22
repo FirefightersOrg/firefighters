@@ -97,8 +97,21 @@ Las notificaciones de QR no vienen firmadas, según la documentación de Mercado
 
 ### Resultados
 
-| Caso                        | ¿Llegó? | Topic / action | Demora | Firma | Reintentos |
-| --------------------------- | ------- | -------------- | ------ | ----- | ---------- |
-| Banco → CVU                 |         |                |        |       |            |
-| Mercado Pago → Mercado Pago |         |                |        |       |            |
-| QR                          |         |                |        |       |            |
+Prueba del 22/12/2026 con la cuenta personal de Santi, la demo de Vercel en modo `observe` y el evento **Pagos** configurado en modo productivo.
+
+| Caso                                           | ¿Llegó?                          | Topic / action              | Demora                          | Firma  | Reintentos                             |
+| ---------------------------------------------- | -------------------------------- | --------------------------- | ------------------------------- | ------ | -------------------------------------- |
+| Banco → CVU (`account_fund`)                   | No (más de 10 minutos de espera) | —                           | —                               | —      | —                                      |
+| Mercado Pago → Mercado Pago (`money_transfer`) | No (más de 6 minutos de espera)  | —                           | —                               | —      | —                                      |
+| QR                                             | Sin probar (SAN-233)             |                             |                                 |        |                                        |
+| Simulación desde el panel                      | Sí                               | `order` / `order.processed` | 0,9 s desde el `ts` de la firma | Válida | Header `x-retry: 0` en el primer envío |
+
+- Los dos pagos aparecieron en `payments/search` en segundos, aprobados, **sin `application_id` ni `notification_url`**: no son transacciones de la aplicación.
+- El panel lo dice: notifica «cada vez que ocurra un evento relacionado con las transacciones de esta aplicación». Una transferencia recibida en la cuenta no lo es, así que no genera aviso.
+- La simulación confirma que la ruta es accesible, que la clave secreta del panel valida la firma y que la entrega tarda menos de un segundo. Para ver los reintentos hace falta un pago real de la aplicación (SAN-233).
+
+### Decisión
+
+- **Transferencias recibidas (banco → CVU y Mercado Pago → Mercado Pago):** el webhook no sirve. Se detectan con la consulta periódica a `payments/search` (`list()` de la fuente, ventanas de un día) y se concilian con el reporte de liquidaciones.
+- **Cobros generados por la app** (QR o link por bono o cuota, SAN-233): ahí el webhook sí aplica. Se usa en modo `ingest` junto con la consulta periódica, que cubre los avisos perdidos.
+- La ruta queda desplegada en modo `observe` hasta que exista un cobro generado por la app.
