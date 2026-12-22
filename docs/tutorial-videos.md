@@ -18,7 +18,7 @@ Requisitos: Docker, la CLI de Supabase, Chromium de Playwright (`pnpm exec playw
 chromium`) y **ffmpeg** (`brew install ffmpeg`), que convierte el WebM que graba Playwright a MP4
 (H.264, `yuv420p`, `faststart`, sin audio) para que se vea en Safari de iOS.
 
-Después de grabar, revisar el video y commitear solo el `.mp4`. El WebM queda en
+Después de grabar, revisar los videos y commitear los `.mp4` y `.jpg`. El WebM queda en
 `test-results/tutorial-raw/` (ignorado por git).
 
 ## Archivos
@@ -37,15 +37,22 @@ relativas al día en que se graba, así que dos grabaciones de días distintos d
 
 ## Agregar un video
 
-Crear `tests/tutorial/02-….tutorial.ts` que llame a `record(browser, { id, title, role }, …)`. Usar
+Crear `tests/tutorial/02-….tutorial.ts` que llame a `record(browser, { slug, title, role }, …)`. Usar
 `t.caption`, `t.click`, `t.type` y `t.set` para que se pueda seguir. Los textos, en español neutro.
 Para regrabar uno solo hay que grabar todo: cada video depende de los anteriores.
 
 ## Peso
 
 Los videos no se cargan con la app: nada los enlaza fuera de quien los reproduce, y el service worker
-excluye `/tutorial/` del precache (`src/lib/pwa/cache-policy.ts`). Objetivo: menos de 2 MB por video.
+excluye `/tutorial/` del precache (`src/lib/pwa/cache-policy.ts`). Objetivo: 20 a 45 s y menos de
+2 MB por video.
 
-| Video                      | Duración | Tamaño  |
-| -------------------------- | -------- | ------- |
-| `01-crear-una-campana.mp4` | ~70 s    | ~1,4 MB |
+## Videos
+
+Cada uno es `static/tutorial/<slug>.mp4` con su portada `<slug>.jpg` (el último cuadro). El número
+está solo en el nombre del guion y define el orden.
+
+| Slug              | Duración | Tamaño |
+| ----------------- | -------- | ------ |
+| `crear-campana`   | ~35 s    | 0,9 MB |
+| `activar-campana` | ~21 s    | 0,3 MB |

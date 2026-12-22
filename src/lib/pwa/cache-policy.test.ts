@@ -81,7 +81,8 @@ describe('isPrecachablePath', () => {
 	});
 
 	it('excludes the tutorial videos', () => {
-		expect(isPrecachablePath('/tutorial/01-crear-una-campana.mp4')).toBe(false);
+		expect(isPrecachablePath('/tutorial/crear-campana.mp4')).toBe(false);
+		expect(isPrecachablePath('/tutorial/crear-campana.jpg')).toBe(false);
 	});
 });
 
