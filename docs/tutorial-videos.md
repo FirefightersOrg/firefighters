@@ -56,3 +56,6 @@ está solo en el nombre del guion y define el orden.
 | ----------------- | -------- | ------ |
 | `crear-campana`   | ~35 s    | 0,9 MB |
 | `activar-campana` | ~21 s    | 0,3 MB |
+| `cargar-bonos`    | ~29 s    | 0,6 MB |
+| `cobradores`      | ~36 s    | 0,7 MB |
+| `entregar-bonos`  | ~28 s    | 0,5 MB |

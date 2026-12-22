@@ -36,3 +36,19 @@ export const CAMPAIGN = {
 	associatedNumberOffset: '4871',
 	barcodeMode: 'base_number'
 };
+
+/** Simple bonds loaded by hand, by base number. */
+export const BONDS = ['101', '102', '103', '104', '105'];
+
+/** The first one signs in with the `collector` user, for the videos of their portal. */
+export const COLLECTORS = [
+	{
+		name: USERS.collector.fullName,
+		phone: '11 5555-0101',
+		user: `${USERS.collector.fullName} (${USERS.collector.email})`
+	},
+	{ name: 'Norma Vidal', phone: '11 5555-0102', user: null }
+];
+
+/** The first delivery: a range of BONDS for the first collector. The rest stay available. */
+export const DELIVERY = { from: BONDS[0], to: BONDS[2], count: 3 };
