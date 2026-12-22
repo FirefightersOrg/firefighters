@@ -135,7 +135,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		lateReported: late?.data && late.data.payments > 0 ? late.data : null,
 		canOpenMovements: hasPermissionIn(locals.permissions, 'movement.view'),
 		/** SAN-178: from the draw day, or with late reported cash unresolved, freezing needs a reason. */
-		freezeNeedsReason: onOrAfterDrawDay(draw.data.drawDate) || (late?.data?.payments ?? 0) > 0,
+		// A failed late check counts as «maybe»: the database may still ask for the reason (review of #271).
+		freezeNeedsReason:
+			onOrAfterDrawDay(draw.data.drawDate) || (late?.data?.payments ?? 0) > 0 || !!late?.error,
 		hasLegacyExtras: legacy?.data ?? false,
 		prizes: prizes.error || !prizes.data ? null : countDrawPrizes(prizes.data),
 		reasonMax: DRAW_REASON_MAX,

@@ -362,6 +362,17 @@ describe('draw detail', () => {
 			} as never)) as any;
 			expect(loaded.lateReported).toBeNull();
 			expect(loaded.canOpenMovements).toBe(false);
+			// Before the draw day the form still shows the reason, because the database may ask for it.
+			vi.mocked(getDraw).mockResolvedValue({
+				data: { ...draw, drawDate: '2999-01-01', status: 'roster_generated' },
+				error: null
+			} as never);
+			const before = (await load({
+				locals: makeLocals({ permissions: ['campaign.view', 'draw.view'] }),
+				params: { id: CAMPAIGN_ID, drawId: DRAW_ID },
+				url: new URL(url)
+			} as never)) as any;
+			expect(before.freezeNeedsReason).toBe(true);
 		});
 	});
 	it('maps service errors', async () => {
