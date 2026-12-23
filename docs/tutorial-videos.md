@@ -18,6 +18,9 @@ Requisitos: Docker, la CLI de Supabase, Chromium de Playwright (`pnpm exec playw
 chromium`) y **ffmpeg** (`brew install ffmpeg`), que convierte el WebM que graba Playwright a MP4
 (H.264, `yuv420p`, `faststart`, sin audio) para que se vea en Safari de iOS.
 
+La grabación completa tarda varios minutos y la máquina no puede suspenderse en el medio (en macOS:
+`caffeinate -dims pnpm tutorial:record`).
+
 Después de grabar, revisar los videos y commitear los `.mp4` y `.jpg`. El WebM queda en
 `test-results/tutorial-raw/` (ignorado por git).
 
@@ -59,3 +62,7 @@ está solo en el nombre del guion y define el orden.
 | `cargar-bonos`    | ~29 s    | 0,6 MB |
 | `cobradores`      | ~36 s    | 0,7 MB |
 | `entregar-bonos`  | ~28 s    | 0,5 MB |
+| `venta`           | ~35 s    | 0,7 MB |
+| `pagos`           | ~29 s    | 0,6 MB |
+| `rendicion`       | ~25 s    | 0,6 MB |
+| `transferencia`   | ~35 s    | 1,0 MB |

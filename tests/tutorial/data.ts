@@ -52,3 +52,10 @@ export const COLLECTORS = [
 
 /** The first delivery: a range of BONDS for the first collector. The rest stay available. */
 export const DELIVERY = { from: BONDS[0], to: BONDS[2], count: 3 };
+
+/** The buyer of the sale the admin registers: bond DELIVERY.from, in installments. */
+export const BUYER = { firstName: 'Lucía', lastName: 'Benítez', phone: '11 5555-0201' };
+export const SOLD_BOND = DELIVERY.from;
+
+/** The transfer loaded by hand: the second installment of SOLD_BOND. */
+export const TRANSFER = { amount: '3000', operationNumber: '00012345', concept: 'Pago de la rifa' };
