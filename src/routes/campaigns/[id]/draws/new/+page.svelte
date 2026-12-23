@@ -9,7 +9,7 @@
 		Select,
 		TextInput
 	} from '$lib/components/ui';
-	import { DRAW_TYPES, DRAW_TYPE_LABELS } from '$lib/domain/draws';
+	import { DRAW_TYPES, DRAW_TYPE_LABELS, requiresFullPayment } from '$lib/domain/draws';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -18,6 +18,7 @@
 		(form && 'values' in form ? form.values : {}) as Record<string, string | undefined>
 	);
 	const errors = $derived((form?.errors ?? {}) as Record<string, string[] | undefined>);
+	let drawType = $derived(values.drawType ?? DRAW_TYPES[0]);
 	const typeOptions = DRAW_TYPES.map((type) => ({ value: type, label: DRAW_TYPE_LABELS[type] }));
 	const fields = [
 		{ name: 'drawType', label: 'Tipo', id: 'drawType' },
@@ -54,7 +55,7 @@
 	<Card>
 		<form method="POST" action="?/create" class="space-y-4">
 			<Field label="Tipo" id="drawType" required error={errors.drawType?.[0]}>
-				<Select name="drawType" options={typeOptions} value={values.drawType ?? DRAW_TYPES[0]} />
+				<Select name="drawType" options={typeOptions} bind:value={drawType} />
 			</Field>
 			<Field label="Nombre" id="name" required error={errors.name?.[0]}>
 				<TextInput name="name" value={values.name ?? ''} />
@@ -75,20 +76,26 @@
 					value={values.paymentCutoffLocal ?? ''}
 				/>
 			</Field>
-			<Field
-				label="Cuota requerida"
-				id="requiredInstallmentNumber"
-				hint="Obligatoria en los sorteos mensuales."
-				error={errors.requiredInstallmentNumber?.[0]}
-			>
-				<TextInput
-					name="requiredInstallmentNumber"
-					type="number"
-					min="1"
-					max={data.campaign.installmentCount}
-					value={values.requiredInstallmentNumber ?? ''}
-				/>
-			</Field>
+			{#if requiresFullPayment(drawType)}
+				<p class="m-0 text-body-sm text-muted" data-full-payment-requirement>
+					Solo participan los bonos pagados en su totalidad.
+				</p>
+			{:else}
+				<Field
+					label="Cuota requerida"
+					id="requiredInstallmentNumber"
+					hint="Obligatoria en los sorteos mensuales."
+					error={errors.requiredInstallmentNumber?.[0]}
+				>
+					<TextInput
+						name="requiredInstallmentNumber"
+						type="number"
+						min="1"
+						max={data.campaign.installmentCount}
+						value={values.requiredInstallmentNumber ?? ''}
+					/>
+				</Field>
+			{/if}
 			<Field
 				label="Cuota requerida para consuelo"
 				id="consolationRequiredInstallmentNumber"

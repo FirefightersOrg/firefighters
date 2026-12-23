@@ -20,7 +20,7 @@ test('generate and freeze a roster, then load and validate the winning number', 
 	await page.locator('#name').fill(`Final ${run}`);
 	await page.locator('#drawDate').fill(baDay(1));
 	await page.locator('#paymentCutoffLocal').fill(`${baDay(0)}T23:59`);
-	await page.locator('#requiredInstallmentNumber').fill('1');
+	await expect(page.getByText('Solo participan los bonos pagados en su totalidad.')).toBeVisible();
 	await page.getByRole('button', { name: 'Crear sorteo' }).click();
 	await expect(page).toHaveURL(/\/draws\/[0-9a-f-]{36}$/);
 	await page.waitForLoadState('networkidle');
@@ -79,7 +79,7 @@ test('warns that the roster is stale after a new paid sale, and regenerating cle
 	await page.locator('#name').fill(`Final ${run}`);
 	await page.locator('#drawDate').fill(baDay(1));
 	await page.locator('#paymentCutoffLocal').fill(`${baDay(0)}T23:59`);
-	await page.locator('#requiredInstallmentNumber').fill('1');
+	await expect(page.getByText('Solo participan los bonos pagados en su totalidad.')).toBeVisible();
 	await page.getByRole('button', { name: 'Crear sorteo' }).click();
 	await expect(page).toHaveURL(/\/draws\/[0-9a-f-]{36}$/);
 	const drawUrl = page.url();

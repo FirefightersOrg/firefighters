@@ -1,5 +1,6 @@
 import { formatDateTime, formatMoney, formatNumber } from '$lib/format';
 import { cutoffCountdown, type NextDraw, type SubmittedSummary } from './dashboard';
+import { requiresFullPayment } from './draws';
 import { centsToDecimalString, parseMoneyToCents } from './money';
 import { pendingSaleAlertText, unconfirmedMovements, type DrawAlerts } from './movements';
 
@@ -103,9 +104,10 @@ export function homeTasks(input: HomeTasksInput): HomeTask[] {
 		const countdown = cutoffCountdown(draw.paymentCutoffAt, input.now);
 		// Once the roster is frozen, or the cutoff passed, the bonds are out; before that, they may be.
 		const out = draw.status === 'roster_frozen' || countdown.state === 'passed';
-		const requires = draw.requiredInstallmentNumber
-			? `El sorteo exige la cuota ${draw.requiredInstallmentNumber} paga.`
-			: 'El sorteo exige el pago total.';
+		const requires =
+			!requiresFullPayment(draw.type) && draw.requiredInstallmentNumber
+				? `El sorteo exige la cuota ${draw.requiredInstallmentNumber} paga.`
+				: 'El sorteo exige el pago total.';
 		const cutoff = formatDateTime(draw.paymentCutoffAt);
 		const when = out
 			? `El corte fue el ${cutoff}.`

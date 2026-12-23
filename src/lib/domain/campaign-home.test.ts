@@ -146,6 +146,14 @@ describe('homeTasks', () => {
 		expect(task.action).toBe('Ver el bono');
 	});
 
+	it.each(['final', 'extraordinary_full_payment'])(
+		'asks for the full payment on a %s draw (SAN-246)',
+		(type) => {
+			const [task] = homeTasks(input({ nextDraw: draw({ type }) }));
+			expect(task.detail).toContain('El sorteo exige el pago total.');
+		}
+	);
+
 	it('counts the open settlements, last', () => {
 		const tasks = homeTasks(
 			input({
