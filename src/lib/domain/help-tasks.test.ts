@@ -68,3 +68,15 @@ describe('help tasks', () => {
 		expect(helpMedia('venta', ['venta.mp4', 'venta.jpg']).poster).toBe('/tutorial/venta.jpg');
 	});
 });
+
+describe('help task chapters', () => {
+	it('has one start per step, in order', () => {
+		for (const task of HELP_TASKS) {
+			expect(task.times, task.id).toHaveLength(task.steps.length);
+			expect(
+				[...task.times].sort((a, b) => a - b),
+				task.id
+			).toEqual([...task.times]);
+		}
+	});
+});

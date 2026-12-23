@@ -26,6 +26,8 @@ Después de grabar, revisar los videos y commitear los `.mp4` y `.jpg`. El WebM 
 
 **Nunca se graba con datos reales.** Los videos quedan en `static/`, que se sirve sin iniciar sesión, así que solo pueden mostrar datos inventados.
 
+**Tiempos de los pasos.** En `/ayuda` cada paso salta a su momento del video (`times` en `src/lib/domain/help-tasks.ts`, en segundos). Al regrabar un video hay que mirar en qué segundo aparece cada texto y actualizarlos.
+
 ## Archivos
 
 | Archivo                           | Qué es                                                                         |

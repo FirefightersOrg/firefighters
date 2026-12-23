@@ -11,6 +11,7 @@ const current = {
 	group: 'admin',
 	title: 'Crear una campaña',
 	steps: ['Primer paso.', 'Segundo paso.'],
+	times: [1, 5],
 	step: 1,
 	video: null as string | null,
 	poster: null as string | null
@@ -41,22 +42,29 @@ describe('/ayuda', () => {
 		expect(body).not.toContain('Video próximamente');
 	});
 
-	it('marks the current task and step, and walks on to the next task', () => {
-		const first = page();
-		expect(first).toMatch(/href="\/ayuda\?tarea=crear-campana" aria-current="page"/);
-		expect(first).toMatch(/href="\/ayuda\?tarea=crear-campana" [^>]*aria-current="step"/);
-		expect(first).toContain('href="/ayuda?tarea=crear-campana&amp;paso=2"');
-		expect(first).not.toContain('Anterior');
-		const last = page({ step: 2 });
-		expect(last).toContain('Siguiente tarea');
-		expect(last).toContain('href="/ayuda?tarea=venta"');
-		expect(last).toContain('Anterior');
+	it('turns the steps into chapters of the video', () => {
+		const body = page({ video: '/tutorial/crear-campana.mp4' });
+		expect(body).toMatch(/href="\/ayuda\?tarea=crear-campana" aria-current="page"/);
+		expect(body).toMatch(/href="\/ayuda\?tarea=crear-campana" [^>]*aria-current="step"/);
+		expect(body).toContain('href="/ayuda?tarea=crear-campana&amp;paso=2"');
+		expect(body).toContain('Tocar un paso para verlo en el video.');
 	});
 
-	it('goes back to the last step of the previous task', () => {
-		const body = page({ id: 'venta' }, 1);
-		expect(body).toContain('Tarea anterior');
-		expect(body).toContain('href="/ayuda?tarea=crear-campana&amp;paso=2"');
+	it('shows plain steps when there is no video to move', () => {
+		const body = page();
+		expect(body).not.toContain('paso=2');
+		expect(body).not.toContain('aria-current="step"');
+		expect(body).toContain('Segundo paso.');
+	});
+
+	it('walks between tasks', () => {
+		const first = page();
+		expect(first).toContain('Siguiente tarea');
+		expect(first).toContain('href="/ayuda?tarea=venta"');
+		expect(first).not.toContain('Tarea anterior');
+		const last = page({ id: 'venta' }, 1);
+		expect(last).toContain('Tarea anterior');
+		expect(last).not.toContain('Siguiente tarea');
 	});
 
 	it('keeps the two groups apart and sizes the phone videos as portrait', () => {

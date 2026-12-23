@@ -22,20 +22,33 @@
 	);
 	const siblings = $derived(data.tasks.filter((task) => task.group === current?.group));
 
-	// «Anterior» and «Siguiente» walk every step of every task of the group, in order.
-	const previous = $derived.by(() => {
-		if (!current) return null;
-		if (current.step > 1) return { label: 'Anterior', href: href(current.id, current.step - 1) };
-		const task = siblings[data.index - 1];
-		return task ? { label: 'Tarea anterior', href: href(task.id, task.stepCount) } : null;
-	});
-	const next = $derived.by(() => {
-		if (!current) return null;
-		if (current.step < current.steps.length)
-			return { label: 'Siguiente', href: href(current.id, current.step + 1) };
-		const task = siblings[data.index + 1];
-		return task ? { label: 'Siguiente tarea', href: href(task.id) } : null;
-	});
+	const previous = $derived(current ? siblings[data.index - 1] : undefined);
+	const next = $derived(current ? siblings[data.index + 1] : undefined);
+
+	// The steps are the chapters of the video: the marked one follows the playback, and choosing one
+	// plays from there. It starts at the step in the URL.
+	let step = $derived(data.current?.step ?? 1);
+	let video = $state<HTMLVideoElement>();
+
+	function follow() {
+		if (!video || !current) return;
+		const time = video.currentTime + 0.05;
+		step = Math.max(current.times.filter((start) => start <= time).length, 1);
+	}
+
+	function play(event: MouseEvent, index: number) {
+		if (!video || !current) return;
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		const player = video;
+		const start = current.times[index];
+		step = index + 1;
+		player.currentTime = start;
+		// With preload="none" the position may be lost until the file's metadata arrives.
+		if (player.readyState === 0)
+			player.addEventListener('loadedmetadata', () => (player.currentTime = start), { once: true });
+		void player.play().catch(() => {});
+	}
 </script>
 
 <svelte:head><title>Ayuda - {institutionName()}</title></svelte:head>
@@ -80,11 +93,17 @@
 
 		<section aria-labelledby="task-title" class="flex min-w-0 max-w-[720px] flex-col gap-5">
 			<h2 id="task-title" class="m-0 text-heading-2 text-text">{current.title}</h2>
+			{#if current.video}
+				<p class="m-0 text-body-sm text-muted">Tocar un paso para verlo en el video.</p>
+			{/if}
 
 			{#key current.id}
 				{#if current.video}
 					<!-- No captions: the video is silent and the steps below are its text. -->
+					<!-- Stays in view, so the steps can be read along with it. -->
 					<video
+						bind:this={video}
+						ontimeupdate={follow}
 						controls
 						preload="none"
 						playsinline
@@ -93,9 +112,9 @@
 						src={current.video}
 						aria-label="Video: {current.title}"
 						class={[
-							'rounded-lg border border-border bg-surface-sunken',
+							'sticky top-14 z-10 rounded-lg border border-border bg-surface-sunken',
 							current.group === 'collector'
-								? 'mx-auto aspect-[390/844] h-[min(70vh,640px)] max-w-full'
+								? 'mx-auto aspect-[390/844] h-[45vh] max-w-full'
 								: 'aspect-video w-full'
 						]}
 					></video>
@@ -108,20 +127,26 @@
 				{/if}
 			{/key}
 
-			<p class="sr-only" aria-live="polite">
-				Paso {current.step} de {current.steps.length}: {current.steps[current.step - 1]}
-			</p>
 			<ol class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Pasos">
-				{#each current.steps as step, i (i)}
+				{#each current.steps as text, i (i)}
+					{@const box =
+						'flex min-h-touch items-center gap-3 rounded-md border border-border px-4 py-3 text-body'}
 					<li>
-						<a
-							href={href(current.id, i + 1)}
-							data-sveltekit-noscroll
-							data-sveltekit-keepfocus
-							aria-current={i + 1 === current.step ? 'step' : undefined}
-							class="flex min-h-touch items-center gap-3 rounded-md border border-border px-4 py-3 text-body text-muted hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-[current=step]:border-accent aria-[current=step]:bg-surface aria-[current=step]:font-semibold aria-[current=step]:text-text"
-							><span class="w-6 shrink-0 text-right tabular-nums">{i + 1}.</span>{step}</a
-						>
+						{#if current.video}
+							<a
+								href={href(current.id, i + 1)}
+								data-sveltekit-noscroll
+								data-sveltekit-keepfocus
+								onclick={(event) => play(event, i)}
+								aria-current={i + 1 === step ? 'step' : undefined}
+								class="{box} text-muted hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-[current=step]:border-accent aria-[current=step]:bg-surface aria-[current=step]:font-semibold aria-[current=step]:text-text"
+								><span class="w-6 shrink-0 text-right tabular-nums">{i + 1}.</span>{text}</a
+							>
+						{:else}
+							<p class="{box} m-0 text-text">
+								<span class="w-6 shrink-0 text-right tabular-nums">{i + 1}.</span>{text}
+							</p>
+						{/if}
 					</li>
 				{/each}
 			</ol>
@@ -129,13 +154,12 @@
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					{#if previous}
-						<Button href={previous.href} data-sveltekit-noscroll>{previous.label}</Button>
+						<Button href={href(previous.id)}>Tarea anterior</Button>
 					{/if}
 				</div>
-				<p class="m-0 text-body-sm text-muted">Paso {current.step} de {current.steps.length}</p>
 				<div>
 					{#if next}
-						<Button href={next.href} variant="primary">{next.label}</Button>
+						<Button href={href(next.id)} variant="primary">Siguiente tarea</Button>
 					{/if}
 				</div>
 			</div>

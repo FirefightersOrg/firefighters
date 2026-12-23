@@ -28,6 +28,11 @@ export interface HelpTask {
 	allOf?: readonly PermissionCode[];
 	/** Three to five short steps. */
 	steps: readonly string[];
+	/**
+	 * Second of the video where each step starts, one per step: the page uses them as chapters.
+	 * Read from the captions of the recorded video; update them when it is recorded again.
+	 */
+	times: readonly number[];
 	/** File name (without extension) of the video and its poster. */
 	video: string;
 }
@@ -39,6 +44,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Crear una campaña',
 		allOf: ['campaign.create'],
 		video: 'crear-campana',
+		times: [2.25, 5.25, 12.75, 29],
 		steps: [
 			'En «Campañas», elegir «Nueva campaña».',
 			'Completar «Nombre», «Fecha de inicio» y «Fecha de fin».',
@@ -52,6 +58,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Activar la campaña',
 		allOf: ['campaign.update_rules'],
 		video: 'activar-campana',
+		times: [2, 5.25, 7, 8.5],
 		steps: [
 			'Verificar que la campaña tenga fecha de inicio y de fin.',
 			'En el inicio de la campaña, buscar la tarjeta «Estado».',
@@ -65,6 +72,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Cargar los bonos',
 		allOf: ['bond.create'],
 		video: 'cargar-bonos',
+		times: [2.25, 7, 10.75, 25],
 		steps: [
 			'Entrar en «Bonos» y elegir «Cargar bono».',
 			'Escribir el «Número base» y, si hace falta, el código de barras.',
@@ -78,6 +86,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Sumar cobradores',
 		allOf: ['collector.manage'],
 		video: 'cobradores',
+		times: [2.25, 5.75, 8.5, 14.5, 18],
 		steps: [
 			'Entrar en «Cobradores».',
 			'Elegir «Nuevo cobrador».',
@@ -92,6 +101,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Entregar bonos a un cobrador',
 		allOf: ['bond.assign'],
 		video: 'entregar-bonos',
+		times: [2.25, 7.25, 10, 18.75, 22.5],
 		steps: [
 			'Entrar en «Entregas» y elegir «Nueva entrega».',
 			'Elegir el cobrador.',
@@ -106,6 +116,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Registrar una venta',
 		allOf: ['sale.create'],
 		video: 'venta',
+		times: [2.25, 7.25, 12.5, 24.25, 29.25],
 		steps: [
 			'En «Ventas», elegir «Registrar venta».',
 			'Escribir el número del bono y elegir «Buscar». El bono tiene que estar entregado a un cobrador.',
@@ -120,6 +131,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Cargar pagos',
 		allOf: ['payment.create', 'settlement.update_open'],
 		video: 'pagos',
+		times: [2.25, 12.5, 17.75, 21],
 		steps: [
 			'En «Rendiciones», elegir «Abrir rendición», elegir el cobrador y confirmar.',
 			'Escribir el «Número del bono que pagó» y elegir «Buscar».',
@@ -133,6 +145,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Cerrar una rendición',
 		allOf: ['settlement.close'],
 		video: 'rendicion',
+		times: [2.25, 7.25, 9.5, 14, 20],
 		steps: [
 			'En «Rendiciones», abrir la rendición del cobrador.',
 			'Si hay «Cobros que envió» o «Confirmados sin rendir», incluirlos o rechazar los que no correspondan.',
@@ -147,10 +160,11 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Registrar una transferencia',
 		allOf: ['movement.create'],
 		video: 'transferencia',
+		times: [2.25, 7.75, 19.5, 25, 29.25],
 		steps: [
 			'En «Movimientos recibidos», elegir «Cargar transferencia».',
-			'Completar el importe, la fecha y el número de operación.',
-			'En «Identificar», escribir el número de bono y elegir «Buscar bono».',
+			'Completar el importe, la fecha y el número de operación, y elegir «Cargar transferencia».',
+			'En «Identificar», escribir el número de bono y elegir «Buscar bono». Si el concepto ya lo nombraba y el importe coincide, viene asignado.',
 			'Revisar el importe de la cuota y elegir «Asignar al bono».',
 			'Elegir «Confirmar movimiento».'
 		]
@@ -161,6 +175,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Crear un sorteo',
 		allOf: ['draw.create'],
 		video: 'sorteo',
+		times: [2.25, 7.5, 15, 23],
 		steps: [
 			'En «Sorteos», elegir «Nuevo sorteo».',
 			'Completar «Tipo», «Nombre» y «Fecha del sorteo».',
@@ -174,11 +189,12 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Generar y congelar el padrón',
 		anyOf: ['draw.generate_roster', 'draw.freeze_roster'],
 		video: 'padron',
+		times: [2.25, 7, 11.25, 18.5, 21.5],
 		steps: [
 			'En «Sorteos», abrir el sorteo.',
 			'Elegir «Generar padrón».',
 			'Revisar con «Ver padrón» quiénes están habilitados.',
-			'Marcar «Confirmo que este padrón es el definitivo…» y, si lo pide, completar «Motivo para congelar».',
+			'Volver al sorteo, marcar «Confirmo que este padrón es el definitivo…» y, si lo pide, completar «Motivo para congelar».',
 			'Elegir «Congelar padrón». No se puede deshacer.'
 		]
 	},
@@ -188,6 +204,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Cargar los ganadores',
 		allOf: ['draw.load_winner'],
 		video: 'ganadores',
+		times: [2.25, 9, 16.75, 22.75, 26.5],
 		steps: [
 			'Con el padrón congelado, abrir el sorteo y elegir «Cargar ganadores».',
 			'Si falta el premio, completar «Posición» y «Nombre del premio» y elegir «Crear premio».',
@@ -202,6 +219,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Ver mis bonos',
 		allOf: ['bond.view_own'],
 		video: 'cobrador-mis-bonos',
+		times: [2.25, 4, 11.25],
 		steps: [
 			'Entrar en «Mi portal» y, si hay más de una campaña, elegirla.',
 			'Abajo, tocar «Bonos».',
@@ -214,6 +232,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Vender un bono',
 		allOf: ['sale.create_own'],
 		video: 'cobrador-vender',
+		times: [5.75, 10.75, 21, 24],
 		steps: [
 			'En «Bonos», abrir el bono y elegir «Registrar venta».',
 			'Elegir un comprador propio o «Crear comprador nuevo».',
@@ -227,6 +246,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Cobrar en efectivo',
 		allOf: ['payment.create_own'],
 		video: 'cobrador-cobrar',
+		times: [4, 12.25, 15.5, 19],
 		steps: [
 			'En «Por cobrar», buscar la cuota; si vence más adelante, abrir la venta en «Ventas».',
 			'Elegir «Cobrar».',
@@ -240,6 +260,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Avisar una transferencia',
 		allOf: ['payment.create_own', 'movement.claim_own'],
 		video: 'cobrador-transferencia',
+		times: [8.75, 14, 18],
 		steps: [
 			'En la cuota, elegir «Cobrar» y después «Transferencia».',
 			'Escribir el «Número de operación», o la hora del comprobante.',
@@ -252,6 +273,7 @@ export const HELP_TASKS: readonly HelpTask[] = [
 		title: 'Ver qué hay que rendir',
 		allOf: ['movement.view_own'],
 		video: 'cobrador-rendir',
+		times: [4, 7, 12, 17],
 		steps: [
 			'Abajo, tocar «A rendir».',
 			'Revisar el «Efectivo en mi poder».',
