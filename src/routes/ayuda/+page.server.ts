@@ -41,6 +41,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 					group: task.group,
 					title: task.title,
 					steps: [...task.steps],
+					times: [...task.times],
 					step: stepNumber(url.searchParams.get('paso'), task.steps.length),
 					...helpMedia(task.video, __TUTORIAL_FILES__)
 				}
