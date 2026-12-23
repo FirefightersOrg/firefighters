@@ -26,14 +26,14 @@ Después de grabar, revisar los videos y commitear los `.mp4` y `.jpg`. El WebM 
 
 ## Archivos
 
-| Archivo                           | Qué es                                                     |
-| --------------------------------- | ---------------------------------------------------------- |
-| `tests/tutorial/data.ts`          | Usuarios, nombres, montos y números. Todo inventado.       |
-| `tests/tutorial/NN-*.tutorial.ts` | Un guion por video; corren en orden de nombre.             |
-| `tests/tutorial/recorder.ts`      | Ritmo, textos en pantalla, sesión sin grabar y MP4.        |
-| `tests/tutorial/overlay.ts`       | Cursor y clics visibles y la barra de texto.               |
-| `playwright.tutorial.config.ts`   | es-AR, hora de Buenos Aires, 1280×720. No es la suite E2E. |
-| `scripts/tutorial-record.sh`      | Controles, reset, usuarios y grabación.                    |
+| Archivo                           | Qué es                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `tests/tutorial/data.ts`          | Usuarios, nombres, montos y números. Todo inventado.                           |
+| `tests/tutorial/NN-*.tutorial.ts` | Un guion por video; corren en orden de nombre.                                 |
+| `tests/tutorial/recorder.ts`      | Ritmo, textos en pantalla, sesión sin grabar y MP4.                            |
+| `tests/tutorial/overlay.ts`       | Cursor y clics visibles y la barra de texto.                                   |
+| `playwright.tutorial.config.ts`   | es-AR, hora de Buenos Aires, 1280×720 (cobrador: 390×844). No es la suite E2E. |
+| `scripts/tutorial-record.sh`      | Controles, reset, usuarios y grabación.                                        |
 
 El recorrido es el seed común: cada guion continúa con los datos que dejó el anterior. Las fechas son
 relativas al día en que se graba, así que dos grabaciones de días distintos difieren solo en eso.
@@ -55,17 +55,27 @@ excluye `/tutorial/` del precache (`src/lib/pwa/cache-policy.ts`). Objetivo: 20 
 Cada uno es `static/tutorial/<slug>.mp4` con su portada `<slug>.jpg` (el último cuadro). El número
 está solo en el nombre del guion y define el orden.
 
-| Slug              | Duración | Tamaño |
-| ----------------- | -------- | ------ |
-| `crear-campana`   | ~35 s    | 0,9 MB |
-| `activar-campana` | ~21 s    | 0,3 MB |
-| `cargar-bonos`    | ~29 s    | 0,6 MB |
-| `cobradores`      | ~36 s    | 0,7 MB |
-| `entregar-bonos`  | ~28 s    | 0,5 MB |
-| `venta`           | ~35 s    | 0,7 MB |
-| `pagos`           | ~29 s    | 0,6 MB |
-| `rendicion`       | ~25 s    | 0,6 MB |
-| `transferencia`   | ~35 s    | 1,0 MB |
-| `sorteo`          | ~30 s    | 0,6 MB |
-| `padron`          | ~27 s    | 0,7 MB |
-| `ganadores`       | ~34 s    | 1,2 MB |
+| Slug                     | Duración | Tamaño |
+| ------------------------ | -------- | ------ |
+| `crear-campana`          | ~35 s    | 0,9 MB |
+| `activar-campana`        | ~21 s    | 0,3 MB |
+| `cargar-bonos`           | ~29 s    | 0,6 MB |
+| `cobradores`             | ~36 s    | 0,7 MB |
+| `entregar-bonos`         | ~28 s    | 0,5 MB |
+| `venta`                  | ~35 s    | 0,7 MB |
+| `pagos`                  | ~29 s    | 0,6 MB |
+| `rendicion`              | ~25 s    | 0,6 MB |
+| `transferencia`          | ~35 s    | 1,0 MB |
+| `sorteo`                 | ~30 s    | 0,6 MB |
+| `padron`                 | ~27 s    | 0,7 MB |
+| `ganadores`              | ~34 s    | 1,2 MB |
+| `cobrador-mis-bonos`     | ~20 s    | 0,1 MB |
+| `cobrador-vender`        | ~30 s    | 0,4 MB |
+| `cobrador-cobrar`        | ~25 s    | 0,3 MB |
+| `cobrador-transferencia` | ~24 s    | 0,3 MB |
+| `cobrador-rendir`        | ~21 s    | 0,2 MB |
+
+Los videos `cobrador-*` son el portal del cobrador en un teléfono (390×844, vertical), con el usuario
+cobrador vinculado a su ficha. `tests/tutorial/portal.ts` tiene los pasos comunes. El portal no tiene
+una acción para rendir (la rendición la abre y la cierra la oficina): `cobrador-rendir` muestra qué
+hay que entregar.

@@ -6,6 +6,8 @@ import { USERS, type TutorialRole } from './data';
 import { installOverlay } from './overlay';
 
 export const VIEWPORT = { width: 1280, height: 720 };
+/** A phone, for the videos of the collector portal. */
+export const MOBILE_VIEWPORT = { width: 390, height: 844 };
 /** Versioned with the app and served from there; the service worker does not precache it. */
 const OUTPUT_DIR = 'static/tutorial';
 const RAW_DIR = 'test-results/tutorial-raw';
@@ -97,7 +99,12 @@ export class Tutorial {
  */
 export async function record(
 	browser: Browser,
-	{ slug, title, role }: { slug: string; title: string; role: TutorialRole },
+	{
+		slug,
+		title,
+		role,
+		viewport = VIEWPORT
+	}: { slug: string; title: string; role: TutorialRole; viewport?: typeof VIEWPORT },
 	script: (t: Tutorial) => Promise<void>
 ) {
 	const signIn = await browser.newContext();
@@ -107,15 +114,15 @@ export async function record(
 
 	const context = await browser.newContext({
 		storageState,
-		viewport: VIEWPORT,
-		recordVideo: { dir: RAW_DIR, size: VIEWPORT }
+		viewport,
+		recordVideo: { dir: RAW_DIR, size: viewport }
 	});
 	try {
 		await context.addInitScript(installOverlay);
 		const page = await context.newPage();
 		const video = page.video()!;
 		await page.setContent(
-			`<body style="margin:0;height:100vh;display:grid;place-items:center;background:#111827;color:#fff;font:600 48px system-ui,sans-serif">${title}</body>`
+			`<body style="margin:0;height:100vh;display:grid;place-items:center;background:#111827;color:#fff;text-align:center;font:600 min(48px,7vw) system-ui,sans-serif">${title}</body>`
 		);
 		await page.waitForTimeout(1500);
 		await script(new Tutorial(page));
