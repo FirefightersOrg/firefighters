@@ -24,6 +24,8 @@ La grabación completa tarda varios minutos y la máquina no puede suspenderse e
 Después de grabar, revisar los videos y commitear los `.mp4` y `.jpg`. El WebM queda en
 `test-results/tutorial-raw/` (ignorado por git).
 
+**Nunca se graba con datos reales.** Los videos quedan en `static/`, que se sirve sin iniciar sesión, así que solo pueden mostrar datos inventados.
+
 ## Archivos
 
 | Archivo                           | Qué es                                                                         |
