@@ -1,0 +1,32 @@
+# Keeps the free-tier Supabase demo project from being paused for inactivity.
+# Temporary: delete this file and its secrets when the project moves to Pro.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '17 11 * * *' # daily, 08:17 in Argentina
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sign in and read one row
+        env:
+          SUPABASE_URL: ${{ secrets.KEEPALIVE_SUPABASE_URL }}
+          ANON_KEY: ${{ secrets.KEEPALIVE_SUPABASE_ANON_KEY }}
+          EMAIL: ${{ secrets.KEEPALIVE_EMAIL }}
+          PASSWORD: ${{ secrets.KEEPALIVE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          token=$(jq -n --arg email "$EMAIL" --arg password "$PASSWORD" '{email: $email, password: $password}' |
+            curl -sS --fail --retry 3 --max-time 60 "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+              -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' -d @- |
+            jq -er .access_token)
+          echo "::add-mask::$token"
+          curl -sS --fail --retry 3 --max-time 60 -o /dev/null "$SUPABASE_URL/rest/v1/campaigns?select=id&limit=1" \
+            -H "apikey: $ANON_KEY" -H "Authorization: Bearer $token"
+          echo 'Database answered.'
