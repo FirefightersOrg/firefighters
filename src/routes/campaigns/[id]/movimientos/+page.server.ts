@@ -4,6 +4,7 @@ import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { pageParam, requireUuid } from '$lib/server/portal/route';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
+import { listActiveCollectorOptions } from '$lib/server/repositories/parties';
 import {
 	INBOX_PAGE_SIZE,
 	MovementServiceError,
@@ -21,6 +22,8 @@ import {
 } from '$lib/domain/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Inbox of received movements (SAN-213): what still needs a person, oldest first. */
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	requireCampaignViewer(locals, url);
@@ -31,6 +34,23 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (!campaign.data) error(404, { message: 'Campaña no encontrada.' });
 	const filter = parseInboxFilter(url.searchParams.get('estado'));
 	const page = pageParam(url);
+	// SAN-254: the filters beside the tab, in the query string like it. A malformed value is left out.
+	const cobrador = url.searchParams.get('cobrador') ?? '';
+	const bono = url.searchParams.get('bono')?.trim() ?? '';
+	const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
+	const filters = {
+		cobrador: UUID.test(cobrador) ? cobrador : '',
+		bono: /^\d{1,9}$/.test(bono) ? bono : '',
+		q
+	};
+	const collectors = listActiveCollectorOptions(locals.supabase).then((result) => {
+		if (result.error)
+			console.error('[movements] collector options failed', {
+				requestId: locals.requestId,
+				error: result.error
+			});
+		return result.data ?? [];
+	});
 	const ctx = {
 		permissions: locals.permissions,
 		requestId: locals.requestId ?? crypto.randomUUID()
@@ -61,7 +81,11 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const failedEvents = failed.events.map((e) => ({ ...e, dismissRequestId: crypto.randomUUID() }));
 	let inbox: Awaited<ReturnType<typeof readInbox>>;
 	try {
-		inbox = await readInbox(locals.supabase, id, filter, page, ctx);
+		inbox = await readInbox(locals.supabase, id, filter, page, ctx, {
+			collectorId: filters.cobrador || null,
+			bondNumber: filters.bono ? Number(filters.bono) : null,
+			q: filters.q
+		});
 	} catch (cause) {
 		const e = cause instanceof MovementServiceError ? cause : null;
 		error(e?.status ?? 500, { message: e?.message ?? GENERIC_ERROR_MESSAGE });
@@ -78,6 +102,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 		campaign: campaign.data,
 		filter,
 		page,
+		filters,
+		collectors: await collectors,
 		...inbox,
 		alerts: await alerts,
 		failedEvents,

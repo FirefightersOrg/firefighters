@@ -6,6 +6,7 @@
 		Field,
 		FormErrorSummary,
 		PageHeader,
+		Select,
 		TextInput,
 		Textarea
 	} from '$lib/components/ui';
@@ -41,7 +42,8 @@
 				{ name: 'paidDate', label: 'Fecha del pago' },
 				{ name: 'paidTime', label: 'Hora' },
 				{ name: 'operationNumber', label: 'Número de operación' },
-				{ name: 'concept', label: 'Concepto' }
+				{ name: 'concept', label: 'Concepto' },
+				{ name: 'reportedCollectorId', label: 'Cobrador que avisó' }
 			]}
 		/>
 	{:else if form?.message}
@@ -92,6 +94,26 @@
 	>
 		<Textarea name="concept" rows={2} maxlength={200} value={value('concept')} />
 	</Field>
+	{#if data.collectors.length}
+		<Field
+			label="Cobrador que avisó"
+			optional
+			hint="Si un cobrador avisó de esta transferencia. Después se puede buscar en la bandeja por ese cobrador. No asigna la plata a ningún bono."
+			error={fieldError('reportedCollectorId')}
+		>
+			<Select
+				name="reportedCollectorId"
+				value={value('reportedCollectorId')}
+				options={[
+					{ value: '', label: 'Ninguno' },
+					...data.collectors.map((collector) => ({
+						value: collector.id,
+						label: collector.displayName
+					}))
+				]}
+			/>
+		</Field>
+	{/if}
 	<div class="flex flex-wrap gap-3">
 		<Button type="submit" variant="primary">Cargar transferencia</Button>
 		<Button href={inbox} variant="ghost">Cancelar</Button>

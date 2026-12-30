@@ -5,6 +5,7 @@ import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { requireUuid } from '$lib/server/portal/route';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
+import { listActiveCollectorOptions } from '$lib/server/repositories/parties';
 import {
 	createManualMovement,
 	manualMovementSchema,
@@ -35,7 +36,19 @@ export const load: PageServerLoad = async ({ locals, params, url, setHeaders }) 
 	setHeaders({ 'cache-control': 'no-store' });
 	// One key per page load: a double click sends the same key, so the database answers with the
 	// movement it already created (without an operation number nothing else would deduplicate).
-	return { campaign: campaign.data, today, requestKey: crypto.randomUUID() };
+	// SAN-254: the collectors to say who reported the transfer. Optional: without the list the field is left out.
+	const collectors = await listActiveCollectorOptions(locals.supabase);
+	if (collectors.error)
+		console.error('[movements] collector options failed', {
+			requestId: locals.requestId,
+			error: collectors.error
+		});
+	return {
+		campaign: campaign.data,
+		today,
+		requestKey: crypto.randomUUID(),
+		collectors: collectors.data ?? []
+	};
 };
 
 export const actions: Actions = {
@@ -45,9 +58,15 @@ export const actions: Actions = {
 		const campaignId = requireUuid(params.id, 'Campaña no encontrada.');
 		const form = await request.formData();
 		const values = Object.fromEntries(
-			['amount', 'paidDate', 'paidTime', 'operationNumber', 'receivingAccount', 'concept'].map(
-				(name) => [name, String(form.get(name) ?? '')]
-			)
+			[
+				'amount',
+				'paidDate',
+				'paidTime',
+				'operationNumber',
+				'receivingAccount',
+				'concept',
+				'reportedCollectorId'
+			].map((name) => [name, String(form.get(name) ?? '')])
 		);
 		const parsed = manualMovementSchema.safeParse(values);
 		if (!parsed.success)

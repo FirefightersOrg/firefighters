@@ -24,15 +24,18 @@ let admin: BrowserContext;
 let campaignId: string;
 let base: number;
 let operation: string;
+let collectorName: string;
+let run: string;
 
 test.describe.serial('received movements: inbox, identify and confirm', () => {
 	test.beforeAll(async ({ browser }) => {
 		test.setTimeout(120_000);
-		const run = runId();
+		run = runId();
 		base = 100 + (Number(run) % 4800);
 		operation = `E2E${run}`;
 		campaignId = await apiActiveCampaign(`E2E movimientos ${run}`);
-		const collectorId = await apiCollector(`Cobrador ${run}`);
+		collectorName = `Cobrador ${run}`;
+		const collectorId = await apiCollector(collectorName);
 		const bondId = await apiBond(campaignId, base);
 		await apiDeliverAndSell(campaignId, collectorId, bondId);
 		admin = await browser.newContext({ baseURL, locale: 'es-AR' });
@@ -73,6 +76,34 @@ test.describe.serial('received movements: inbox, identify and confirm', () => {
 
 		await open(page, `/campaigns/${campaignId}/movimientos`);
 		await expect(page.getByText(`operación ${operation}`)).toHaveCount(0);
+		await page.close();
+	});
+
+	test('SAN-254: a transfer a collector reported is found by that collector and by its operation number', async () => {
+		const page = await admin.newPage();
+		const reported = `E2EAV${run}`;
+		await open(page, `/campaigns/${campaignId}/movimientos/nuevo`);
+		await page.getByLabel('Importe').fill('777');
+		await page.getByLabel('Número de operación').fill(reported);
+		await page.getByLabel('Cobrador que avisó').selectOption({ label: collectorName });
+		await page.getByRole('button', { name: 'Cargar transferencia' }).click();
+		await expect(page.getByText('Transferencia cargada.')).toBeVisible();
+		await expect(page.getByText(collectorName).first()).toBeVisible();
+
+		await open(page, `/campaigns/${campaignId}/movimientos`);
+		await page.getByText('Filtrar').click();
+		await page.getByLabel('Cobrador', { exact: true }).selectOption({ label: collectorName });
+		await page.locator('#contenido').getByRole('button', { name: 'Buscar' }).click();
+		await expect(page.getByText(`Cobrador: ${collectorName}`)).toBeVisible();
+		await expect(page.getByText(`operación ${reported}, avisó ${collectorName}`)).toBeVisible();
+
+		await open(page, `/campaigns/${campaignId}/movimientos`);
+		await page.getByLabel('Operación, importe o concepto').fill(reported.toLowerCase());
+		await page.locator('#contenido').getByRole('button', { name: 'Buscar' }).click();
+		await expect(page.getByText(`operación ${reported}`)).toBeVisible();
+		await expect(
+			page.getByRole('list', { name: 'Movimientos pendientes' }).getByRole('listitem')
+		).toHaveCount(1);
 		await page.close();
 	});
 

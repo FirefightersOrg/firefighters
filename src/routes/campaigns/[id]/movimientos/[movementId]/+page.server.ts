@@ -4,8 +4,10 @@ import { requireCampaignViewer } from '$lib/server/campaigns/route-helpers';
 import { requirePermissionIn } from '$lib/server/auth/permissions';
 import { requireUuid } from '$lib/server/portal/route';
 import { getCampaignById } from '$lib/server/repositories/campaigns';
+import { listActiveCollectorOptions } from '$lib/server/repositories/parties';
 import {
 	allocateMovement,
+	canSetReportedCollector,
 	clearCampaign,
 	clearReview,
 	confirmMovement,
@@ -15,6 +17,7 @@ import {
 	readMovement,
 	releaseAllocation,
 	resolveClaims,
+	setReportedCollector,
 	type MovementRequestContext
 } from '$lib/server/services/movements';
 import { GENERIC_ERROR_MESSAGE } from '$lib/copy';
@@ -93,12 +96,27 @@ export const load: PageServerLoad = async (event) => {
 				registeredDay: buenosAiresDateTimeLocal(detail.movement.registered_at).slice(0, 10)
 			};
 	}
+	// SAN-254: who enters or identifies movements can record the collector who reported this one.
+	const reportCollector =
+		canSetReportedCollector(locals.permissions) && detail.movement.reversed_at === null;
+	let collectors: { id: string; displayName: string }[] = [];
+	if (reportCollector) {
+		const read = await listActiveCollectorOptions(locals.supabase);
+		if (read.error)
+			console.error('[movements] collector options failed', {
+				requestId: locals.requestId,
+				error: read.error
+			});
+		collectors = read.data ?? [];
+	}
 	return {
 		campaign: campaign.data,
 		detail,
 		lookup,
 		eligibility,
+		collectors,
 		can: {
+			reportCollector,
 			identify: can('movement.identify'),
 			confirm: can('movement.confirm'),
 			reject: can('movement.reject'),
@@ -130,6 +148,17 @@ async function act(
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
 
 export const actions: Actions = {
+	reported: (event) =>
+		act(event, async (form, { movementId }) => {
+			const collectorId = text(form, 'collectorId') || null;
+			const changed = await setReportedCollector(
+				event.locals.supabase,
+				{ movementId, collectorId },
+				ctx(event.locals)
+			);
+			if (!changed) return 'No hubo cambios.';
+			return collectorId ? 'Se guardó el cobrador que avisó.' : 'Se quitó el cobrador que avisó.';
+		}),
 	allocate: (event) =>
 		act(event, async (form, { movementId, campaignId }) => {
 			const saleId = text(form, 'saleId');

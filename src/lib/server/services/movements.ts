@@ -10,6 +10,7 @@ import type {
 	InboxCounts,
 	InboxFilter,
 	InboxRow,
+	InboxSearch,
 	MovementDetail,
 	SaleLookup
 } from '$lib/domain/movements';
@@ -41,6 +42,8 @@ const MESSAGES: [RegExp, string][] = [
 		'El importe supera lo que queda por pagar de la cuota.'
 	],
 	[/movement cannot be allocated/, 'El movimiento ya no admite asignaciones.'],
+	// SAN-254
+	[/movement cannot be changed/, 'El movimiento ya no admite cambios.'],
 	[/allocation exceeds movement/, 'Las asignaciones superan el importe del movimiento.'],
 	[/allocation cannot be released/, 'Esa asignación ya no se puede liberar.'],
 	[/movement cannot be disposed/, 'El movimiento ya no admite una devolución ni «no corresponde».'],
@@ -96,7 +99,8 @@ const NOT_FOUND: [RegExp, string][] = [
 	[/claim not found/, 'No se encontró el aviso del cobrador.'],
 	[/payment not found/, 'No se encontró el pago.'],
 	[/campaign not found/, 'No se encontró la campaña.'],
-	[/ingestion event not found/, 'No se encontró el ingreso.']
+	[/ingestion event not found/, 'No se encontró el ingreso.'],
+	[/collector not found/, 'Ese cobrador no existe.']
 ];
 
 export function mapMovementError(error: { code?: string; message?: string }) {
@@ -189,25 +193,49 @@ const money = z
 
 // --- Readers -------------------------------------------------------------------------------
 
+/** SAN-254: the inbox filters as the RPCs take them. A search that reads as an amount also matches that amount. */
+const inboxSearchSchema = z.object({
+	collectorId: uuid.nullable().default(null),
+	bondNumber: z.number().int().min(0).max(999_999_999).nullable().default(null),
+	q: z
+		.string()
+		.trim()
+		.refine((value) => [...value].length <= 200, 'La búsqueda admite hasta 200 caracteres.')
+		.default('')
+});
+function inboxSearchArgs(search: InboxSearch) {
+	const value = parse(inboxSearchSchema, search, 'Revisar los filtros de la bandeja.');
+	const cents = value.q ? parseMoneyInput(value.q) : null;
+	return {
+		p_collector_id: value.collectorId,
+		p_bond_number: value.bondNumber,
+		p_search: value.q || null,
+		p_search_amount: cents !== null && cents > 0 && cents <= MAX_CENTS ? cents / 100 : null
+	};
+}
+
 export async function readInbox(
 	client: SupabaseClient,
 	campaignId: string,
 	filter: InboxFilter,
 	page: number,
-	ctx: MovementRequestContext
+	ctx: MovementRequestContext,
+	search: InboxSearch = {}
 ): Promise<{ items: InboxRow[]; total: number; counts: InboxCounts }> {
 	authorize(ctx, 'movement.view');
 	parse(uuid, campaignId, 'Campaña inválida.');
 	if (!Number.isSafeInteger(page) || page < 1)
 		throw new SettlementServiceError('validation', 'Página inválida.');
+	const filters = inboxSearchArgs(search);
 	const [rows, counts] = await Promise.all([
 		call<(InboxRow & { total_count: number })[]>(client, 'movement_inbox', {
 			p_campaign_id: campaignId,
 			p_filter: filter,
 			p_limit: INBOX_PAGE_SIZE,
-			p_offset: (page - 1) * INBOX_PAGE_SIZE
+			p_offset: (page - 1) * INBOX_PAGE_SIZE,
+			...filters
 		}),
-		call<InboxCounts>(client, 'movement_inbox_counts', { p_campaign_id: campaignId })
+		call<InboxCounts>(client, 'movement_inbox_counts', { p_campaign_id: campaignId, ...filters })
 	]);
 	const canViewPayer = hasPermissionIn(ctx.permissions, 'payer.view');
 	const items = (rows ?? []).map((row) => ({
@@ -410,7 +438,9 @@ export const manualMovementSchema = z.object({
 		.string()
 		.trim()
 		.refine((value) => [...value].length <= 200, 'El concepto admite hasta 200 caracteres.')
-		.optional()
+		.optional(),
+	// SAN-254: the collector who reported the transfer, when one did.
+	reportedCollectorId: uuid.optional().or(z.literal('').transform(() => undefined))
 });
 
 /** Buenos Aires wall time to an ISO instant (Argentina has no daylight saving: UTC-3). */
@@ -442,8 +472,44 @@ export async function createManualMovement(
 		}
 	);
 	if (!result.movement_id) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
+	// A retry with the same key gets the same movement back, so a failure here is fixed by sending again.
+	if (value.reportedCollectorId)
+		await call<boolean>(client, 'movement_set_reported_collector', {
+			p_movement_id: result.movement_id,
+			p_collector_id: value.reportedCollectorId,
+			p_request_id: ctx.requestId
+		});
 	// Not created and not a replay of this same request: a movement with that operation number already existed.
 	return { movementId: result.movement_id, created: result.created || result.replay };
+}
+
+/** SAN-254: who enters or identifies movements records which collector reported one (null clears it). */
+export function canSetReportedCollector(permissions: readonly string[] | null | undefined) {
+	return (
+		hasPermissionIn(permissions, 'movement.create') ||
+		hasPermissionIn(permissions, 'movement.identify')
+	);
+}
+export const reportedCollectorSchema = z.object({
+	movementId: uuid,
+	collectorId: uuid.nullable()
+});
+export async function setReportedCollector(
+	client: SupabaseClient,
+	input: z.input<typeof reportedCollectorSchema>,
+	ctx: MovementRequestContext
+): Promise<boolean> {
+	if (ctx.permissions == null) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
+	if (!canSetReportedCollector(ctx.permissions))
+		throw new SettlementServiceError('permission', 'No hay permiso para esta acción.');
+	if (!ctx.requestId?.trim())
+		throw new SettlementServiceError('validation', 'Falta identificar la solicitud.');
+	const value = parse(reportedCollectorSchema, input, 'Elegir un cobrador de la lista.');
+	return call<boolean>(client, 'movement_set_reported_collector', {
+		p_movement_id: value.movementId,
+		p_collector_id: value.collectorId,
+		p_request_id: ctx.requestId
+	});
 }
 
 export const allocateSchema = z.object({

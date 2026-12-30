@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() }));
+vi.mock('$lib/server/repositories/parties', () => ({
+	listActiveCollectorOptions: vi.fn(async () => ({
+		data: [{ id: 'a0000000-0000-4000-8000-000000000009', displayName: 'Pedro' }],
+		error: null
+	}))
+}));
 vi.mock('$lib/server/repositories/cash-movements', () => ({ getCashEligibility: vi.fn() }));
 vi.mock('$lib/server/services/cash-movements', () => ({
 	overridePaymentEligibilityDate: vi.fn()
@@ -16,7 +22,8 @@ vi.mock('$lib/server/services/movements', async (original) => {
 		disposeMovement: vi.fn(),
 		clearReview: vi.fn(),
 		clearCampaign: vi.fn(),
-		resolveClaims: vi.fn()
+		resolveClaims: vi.fn(),
+		setReportedCollector: vi.fn()
 	};
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
@@ -28,7 +35,8 @@ import {
 	disposeMovement,
 	lookupSale,
 	MovementServiceError,
-	readMovement
+	readMovement,
+	setReportedCollector
 } from '$lib/server/services/movements';
 import { actions, load } from './+page.server';
 import { getCashEligibility } from '$lib/server/repositories/cash-movements';
@@ -308,5 +316,47 @@ describe('movement detail route', () => {
 			expect.anything()
 		);
 		expect(done).toMatchObject({ success: true, message: expect.stringContaining('sin campaña') });
+	});
+});
+
+describe('SAN-254: the collector who reported the movement', () => {
+	const pedro = 'a0000000-0000-4000-8000-000000000009';
+	const live = () => ({
+		...detail(),
+		movement: { ...detail().movement, reversed_at: null }
+	});
+
+	it('offers the collectors to who identifies or enters movements', async () => {
+		vi.mocked(readMovement).mockResolvedValue(live() as never);
+		expect(await load(event())).toMatchObject({
+			collectors: [{ id: pedro, displayName: 'Pedro' }],
+			can: { reportCollector: true }
+		});
+		expect(await load(event(['campaign.view', 'movement.view', 'movement.confirm']))).toMatchObject(
+			{ collectors: [], can: { reportCollector: false } }
+		);
+	});
+
+	it('saves it, clears it, and says when nothing changed', async () => {
+		vi.mocked(readMovement).mockResolvedValue(live() as never);
+		vi.mocked(setReportedCollector).mockResolvedValue(true);
+		expect(await actions.reported(event(undefined, '', { collectorId: pedro }))).toEqual({
+			success: true,
+			message: 'Se guardó el cobrador que avisó.'
+		});
+		expect(setReportedCollector).toHaveBeenLastCalledWith(
+			expect.anything(),
+			{ movementId: movement, collectorId: pedro },
+			expect.anything()
+		);
+		expect(await actions.reported(event(undefined, '', { collectorId: '' }))).toEqual({
+			success: true,
+			message: 'Se quitó el cobrador que avisó.'
+		});
+		vi.mocked(setReportedCollector).mockResolvedValue(false);
+		expect(await actions.reported(event(undefined, '', { collectorId: pedro }))).toEqual({
+			success: true,
+			message: 'No hubo cambios.'
+		});
 	});
 });
