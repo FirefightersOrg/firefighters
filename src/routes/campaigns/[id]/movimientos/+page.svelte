@@ -7,14 +7,19 @@
 		EmptyState,
 		Disclosure,
 		Field,
+		FilterBar,
 		Money,
 		PageHeader,
 		Pagination,
 		Row,
 		RowList,
+		Select,
 		StatusBadge,
-		Textarea
+		TextInput,
+		Textarea,
+		type AppliedFilter
 	} from '$lib/components/ui';
+	import { listUrl } from '$lib/list-query';
 	import { formatDate, formatDateTime } from '$lib/format';
 	import {
 		INBOX_FILTERS,
@@ -33,10 +38,41 @@
 	let { data, form }: PageProps = $props();
 
 	const base = $derived(resolve('/campaigns/[id]/movimientos', { id: data.campaign.id }));
+	/** SAN-254: the tab and the filters live in the query string; every link the inbox draws keeps them. */
+	const values = $derived(data.filters);
+	const filtered = $derived(Object.values(values).some(Boolean));
+	const tabValue = (filter: InboxFilter) => (filter === 'pending' ? '' : filter);
 	const filterHref = (filter: InboxFilter) =>
-		filter === 'pending' ? base : `${base}?estado=${filter}`;
+		listUrl(base, { estado: tabValue(filter), ...values });
 	const pageHref = (page: number) =>
-		`${base}?${new URLSearchParams({ ...(data.filter === 'pending' ? {} : { estado: data.filter }), page: String(page) })}`;
+		listUrl(base, { estado: tabValue(data.filter), ...values }, { page });
+	const clearHref = $derived(listUrl(base, { estado: tabValue(data.filter) }));
+	const collectorOptions = $derived([
+		{ value: '', label: 'Todos' },
+		...data.collectors.map((collector) => ({ value: collector.id, label: collector.displayName }))
+	]);
+	const collectorName = $derived(
+		data.collectors.find((collector) => collector.id === values.cobrador)?.displayName ?? null
+	);
+	/** The folded filters that are applied, as chips; each links to the inbox without it. */
+	const applied = $derived<AppliedFilter[]>(
+		[
+			values.cobrador && {
+				key: 'cobrador',
+				label: collectorName ? `Cobrador: ${collectorName}` : 'Cobrador'
+			},
+			values.bono && { key: 'bono', label: `Bono ${values.bono}` }
+		]
+			.filter((chip) => !!chip)
+			.map((chip) => ({
+				label: chip.label,
+				removeHref: listUrl(
+					base,
+					{ estado: tabValue(data.filter), ...values },
+					{ without: chip.key }
+				)
+			}))
+	);
 	const detailHref = (row: InboxRow) =>
 		resolve('/campaigns/[id]/movimientos/[movementId]', {
 			id: data.campaign.id,
@@ -54,6 +90,7 @@
 				? `Efectivo de ${row.collector_name}`
 				: `${MOVEMENT_METHOD_LABELS[row.method]}, ${MOVEMENT_SOURCE_LABELS[row.source].toLowerCase()}`,
 			row.operation_number ? `operación ${row.operation_number}` : null,
+			row.reported_collector_name ? `avisó ${row.reported_collector_name}` : null,
 			row.bond_numbers.length
 				? `${row.bond_numbers.length === 1 ? 'bono' : 'bonos'} ${row.bond_numbers.join(', ')}`
 				: null
@@ -193,6 +230,34 @@
 	</section>
 {/if}
 
+<div class="mb-5">
+	<FilterBar
+		action={base}
+		searchName="q"
+		searchLabel="Operación, importe o concepto"
+		searchValue={values.q}
+		{applied}
+		clearHref={filtered ? clearHref : undefined}
+		open={!!(values.cobrador || values.bono)}
+	>
+		{#snippet filters()}
+			{#if data.filter !== 'pending'}<input type="hidden" name="estado" value={data.filter} />{/if}
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<Field
+					label="Cobrador"
+					id="filter-collector"
+					hint="El que avisó, el del bono asignado o el que mandó el aviso desde su celular."
+				>
+					<Select name="cobrador" value={values.cobrador} options={collectorOptions} />
+				</Field>
+				<Field label="Número de bono" id="filter-bond">
+					<TextInput name="bono" inputmode="numeric" value={values.bono} autocomplete="off" />
+				</Field>
+			</div>
+		{/snippet}
+	</FilterBar>
+</div>
+
 <nav aria-label="Filtrar movimientos" class="mb-5 flex flex-wrap gap-2">
 	{#each INBOX_FILTERS as filter (filter)}
 		<!-- The base path is resolved; only the filter goes in the query string. -->
@@ -216,12 +281,17 @@
 
 {#snippet emptyInbox()}
 	<EmptyState
-		title={data.filter === 'pending'
-			? 'No hay movimientos pendientes'
-			: `No hay movimientos en «${INBOX_FILTER_LABELS[data.filter]}»`}
+		title={filtered
+			? 'Ningún movimiento coincide con la búsqueda'
+			: data.filter === 'pending'
+				? 'No hay movimientos pendientes'
+				: `No hay movimientos en «${INBOX_FILTER_LABELS[data.filter]}»`}
 		icon="inbox"
 	>
-		{#if data.filter === 'pending'}
+		{#if filtered}
+			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- base is resolved -->
+			<a class="underline" href={clearHref}>Quitar los filtros</a>
+		{:else if data.filter === 'pending'}
 			Cuando entre una transferencia o un cobrador registre efectivo, aparece acá.
 		{:else}
 			<a class="underline" href={base}>Ver todos los pendientes</a>

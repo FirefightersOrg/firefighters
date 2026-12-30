@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() }));
+vi.mock('$lib/server/repositories/parties', () => ({ listActiveCollectorOptions: vi.fn() }));
 vi.mock('$lib/server/services/movements', async (original) => {
 	const real = await original<typeof import('$lib/server/services/movements')>();
 	return {
@@ -11,6 +12,7 @@ vi.mock('$lib/server/services/movements', async (original) => {
 	};
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
+import { listActiveCollectorOptions } from '$lib/server/repositories/parties';
 import {
 	dismissFailedIngestionEvent,
 	readDrawAlerts,
@@ -21,6 +23,7 @@ import { NO_DRAW_ALERTS } from '$lib/domain/movements';
 import { actions, load } from './+page.server';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
+const collector = 'c0000000-0000-4000-8000-000000000002';
 const counts = { pending: 30, unidentified: 30, identified: 0, partially_applied: 0, review: 0 };
 const event = (query: string, permissions = ['campaign.view', 'movement.view']) =>
 	({
@@ -42,6 +45,10 @@ beforeEach(() => {
 		error: null
 	} as never);
 	vi.mocked(readDrawAlerts).mockResolvedValue(NO_DRAW_ALERTS);
+	vi.mocked(listActiveCollectorOptions).mockResolvedValue({
+		data: [{ id: collector, displayName: 'Pedro' }],
+		error: null
+	});
 });
 
 describe('inbox page load', () => {
@@ -160,6 +167,47 @@ describe('SAN-229: dismissing a failed event', () => {
 		expect(await run(post({ eventId: 'e1', reason: '', requestId: 'r1' }))).toMatchObject({
 			status: 400,
 			data: { success: false, eventId: 'e1', message: 'Escribir el motivo.' }
+		});
+	});
+});
+
+describe('SAN-254: inbox filters', () => {
+	it('reads the collector, bond and search from the query string and offers the collectors', async () => {
+		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
+		const data = await load(event(`?estado=identified&cobrador=${collector}&bono=12&q=+884120+`));
+		expect(readInbox).toHaveBeenCalledWith(
+			expect.anything(),
+			campaign,
+			'identified',
+			1,
+			expect.anything(),
+			{ collectorId: collector, bondNumber: 12, q: '884120' }
+		);
+		expect(data).toMatchObject({
+			filters: { cobrador: collector, bono: '12', q: '884120' },
+			collectors: [{ id: collector, displayName: 'Pedro' }]
+		});
+	});
+
+	it('leaves out a malformed collector or bond instead of failing', async () => {
+		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
+		const data = await load(event('?cobrador=nope&bono=12a'));
+		expect(readInbox).toHaveBeenCalledWith(
+			expect.anything(),
+			campaign,
+			'pending',
+			1,
+			expect.anything(),
+			{ collectorId: null, bondNumber: null, q: '' }
+		);
+		expect(data).toMatchObject({ filters: { cobrador: '', bono: '', q: '' } });
+	});
+
+	it('keeps the filters when it sends a page past the last one to the last page', async () => {
+		vi.mocked(readInbox).mockResolvedValue({ items: [], total: 0, counts });
+		await expect(load(event('?bono=12&page=9'))).rejects.toMatchObject({
+			status: 303,
+			location: `/campaigns/${campaign}/movimientos?bono=12&page=2`
 		});
 	});
 });

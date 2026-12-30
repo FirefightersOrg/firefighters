@@ -13,6 +13,7 @@
 		RadioGroup,
 		Row,
 		RowList,
+		Select,
 		StatusBadge,
 		Textarea,
 		TextInput
@@ -229,6 +230,12 @@
 						<dd>{m.collector_name}</dd>
 					</div>
 				{/if}
+				{#if m.reported_collector_name}
+					<div data-reported-collector>
+						<dt class="text-body-sm text-muted">Cobrador que avisó</dt>
+						<dd>{m.reported_collector_name}</dd>
+					</div>
+				{/if}
 				{#if m.collector_note}
 					<div class="sm:col-span-2">
 						<dt class="text-body-sm text-muted">Nota del cobrador</dt>
@@ -236,6 +243,35 @@
 					</div>
 				{/if}
 			</dl>
+			{#if data.can.reportCollector && data.collectors.length}
+				<Disclosure
+					summary={m.reported_collector_name
+						? 'Cambiar el cobrador que avisó'
+						: 'Anotar qué cobrador avisó'}
+					defaultOpen={form?.action === 'reported' && !form?.success}
+				>
+					<form method="POST" action="?/reported" class="flex flex-col gap-3 pt-2">
+						<input type="hidden" name="_action" value="reported" />
+						<Field
+							label="Cobrador que avisó"
+							hint="Sirve para buscarlo en la bandeja por ese cobrador. No asigna la plata a ningún bono."
+						>
+							<Select
+								name="collectorId"
+								value={m.reported_collector_id ?? ''}
+								options={[
+									{ value: '', label: 'Ninguno' },
+									...data.collectors.map((collector) => ({
+										value: collector.id,
+										label: collector.displayName
+									}))
+								]}
+							/>
+						</Field>
+						<div><Button type="submit">Guardar</Button></div>
+					</form>
+				</Disclosure>
+			{/if}
 		</section>
 
 		{#if data.eligibility}

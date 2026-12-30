@@ -22,6 +22,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 	bond_numbers: [],
 	weak_match: false,
 	has_suggestion: false,
+	reported_collector_name: null,
 	...over
 });
 const counts = { pending: 2, unidentified: 1, identified: 1, partially_applied: 0, review: 1 };
@@ -39,6 +40,8 @@ const props = (
 		canConfirmSales: true,
 		campaign: { id: 'a0000000-0000-4000-8000-000000000001', name: 'Campaña' },
 		filter,
+		filters: { cobrador: '', bono: '', q: '' },
+		collectors: [],
 		page: 1,
 		items,
 		total: items.length,
@@ -200,5 +203,53 @@ describe('movements inbox rendering', () => {
 			q.data.failedEvents = [failed()];
 			expect(render(Page, { props: q }).body).not.toContain('/nuevo"');
 		});
+	});
+});
+
+describe('SAN-254: search and filters', () => {
+	const collector = 'c0000000-0000-4000-8000-000000000002';
+	const withFilters = (
+		filters: Record<string, string>,
+		items: unknown[] = [row()],
+		filter = 'pending'
+	) => {
+		const p = props(items, filter);
+		p.data.filters = { cobrador: '', bono: '', q: '', ...filters };
+		p.data.collectors = [{ id: collector, displayName: 'Pedro' }];
+		return p;
+	};
+
+	it('offers the search, the collector and the bond, and keeps the tab in the form', () => {
+		const html = render(Page, { props: withFilters({}, [row()], 'identified') }).body;
+		expect(html).toContain('Operación, importe o concepto');
+		expect(html).toContain('name="cobrador"');
+		expect(html).toContain('name="bono"');
+		expect(html).toContain('Pedro');
+		expect(html).toMatch(
+			/name="estado"[^>]*value="identified"|value="identified"[^>]*name="estado"/
+		);
+	});
+
+	it('shows the applied filters as chips and keeps them in the tab links', () => {
+		const html = render(Page, {
+			props: withFilters({ cobrador: collector, bono: '12', q: 'op' })
+		}).body;
+		expect(html).toContain('Cobrador: Pedro');
+		expect(html).toContain('Bono 12');
+		expect(html).toContain(`estado=unidentified&amp;cobrador=${collector}&amp;bono=12&amp;q=op`);
+	});
+
+	it('names the collector who reported a movement', () => {
+		const html = render(Page, {
+			props: withFilters({}, [row({ reported_collector_name: 'Pedro' })])
+		}).body;
+		expect(html).toContain('avisó Pedro');
+	});
+
+	it('says nothing matched and offers to clear the filters', () => {
+		const html = render(Page, { props: withFilters({ bono: '99' }, []) }).body;
+		expect(html).toContain('Ningún movimiento coincide con la búsqueda');
+		expect(html).toContain('Quitar los filtros');
+		expect(html).not.toContain('No hay movimientos pendientes');
 	});
 });

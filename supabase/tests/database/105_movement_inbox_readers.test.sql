@@ -80,6 +80,6 @@ select is(public.movement_detail(pg_temp.id('m-old'))->'payer'->>'holder_name','
 select is(public.movement_detail(pg_temp.id('m-new'))->'allocations'->0->>'buyer_name','Rosa Paz','buyer name with buyer.view');
 reset role;
 select ok(has_function_privilege('authenticated',f,'EXECUTE') and not has_function_privilege('anon',f,'EXECUTE') and not has_function_privilege('service_role',f,'EXECUTE'),'RPC grant: '||f)
-from unnest(array['public.movement_inbox(uuid,text,integer,integer)','public.movement_inbox_counts(uuid)','public.movement_detail(uuid)','public.movement_sale_lookup(uuid,integer)']) f;
+from unnest(array['public.movement_inbox(uuid,text,integer,integer,uuid,integer,text,numeric)','public.movement_inbox_counts(uuid,uuid,integer,text,numeric)','public.movement_detail(uuid)','public.movement_sale_lookup(uuid,integer)']) f;
 select * from finish();
 rollback;

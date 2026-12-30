@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/server/repositories/campaigns', () => ({ getCampaignById: vi.fn() }));
+vi.mock('$lib/server/repositories/parties', () => ({ listActiveCollectorOptions: vi.fn() }));
 vi.mock('$lib/server/services/movements', async (original) => {
 	const real = await original<typeof import('$lib/server/services/movements')>();
 	return { ...real, createManualMovement: vi.fn() };
 });
 import { getCampaignById } from '$lib/server/repositories/campaigns';
+import { listActiveCollectorOptions } from '$lib/server/repositories/parties';
 import { createManualMovement, MovementServiceError } from '$lib/server/services/movements';
 import { actions, load } from './+page.server';
 
 const campaign = 'a0000000-0000-4000-8000-000000000001';
 const movement = 'a0000000-0000-4000-8000-000000000002';
+const collector = 'a0000000-0000-4000-8000-000000000003';
 const setHeaders = vi.fn();
 function event(
 	permissions: readonly string[] | null = ['campaign.view', 'movement.create'],
@@ -37,6 +40,10 @@ beforeEach(() => {
 		data: { id: campaign, name: 'C' },
 		error: null
 	} as never);
+	vi.mocked(listActiveCollectorOptions).mockResolvedValue({
+		data: [{ id: collector, displayName: 'Pedro' }],
+		error: null
+	});
 });
 
 describe('manual movement entry route', () => {
@@ -124,5 +131,37 @@ describe('manual movement entry route', () => {
 			status: 400,
 			data: { message: 'La fecha del pago no puede ser futura.' }
 		});
+	});
+});
+
+describe('SAN-254: the collector who reported the transfer', () => {
+	it('offers the active collectors', async () => {
+		expect(await load(event())).toMatchObject({
+			collectors: [{ id: collector, displayName: 'Pedro' }]
+		});
+	});
+
+	it('passes the chosen collector to the service', async () => {
+		vi.mocked(createManualMovement).mockResolvedValue({ movementId: movement, created: true });
+		await expect(
+			actions.default(
+				event(undefined, { amount: '1500', paidDate: '2026-12-01', reportedCollectorId: collector })
+			)
+		).rejects.toMatchObject({ status: 303 });
+		expect(createManualMovement).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ reportedCollectorId: collector }),
+			expect.anything()
+		);
+	});
+
+	it('still loads without the list when it cannot be read', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.mocked(listActiveCollectorOptions).mockResolvedValue({
+			data: null,
+			error: new Error('x')
+		} as never);
+		expect(await load(event())).toMatchObject({ collectors: [] });
+		spy.mockRestore();
 	});
 });

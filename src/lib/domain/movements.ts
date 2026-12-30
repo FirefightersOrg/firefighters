@@ -106,6 +106,14 @@ export interface InboxRow {
 	bond_numbers: number[];
 	weak_match: boolean;
 	has_suggestion: boolean;
+	/** SAN-254: the collector who told administración about it, when someone recorded one. */
+	reported_collector_name: string | null;
+}
+/** SAN-254: the inbox filters beside the status tab. Missing means no filter. */
+export interface InboxSearch {
+	collectorId?: string | null;
+	bondNumber?: number | null;
+	q?: string;
 }
 export type InboxCounts = Record<InboxFilter, number>;
 
@@ -165,6 +173,8 @@ export interface MovementDetail {
 		custody: string | null;
 		collector_note: string | null;
 		collector_name: string | null;
+		reported_collector_id: string | null;
+		reported_collector_name: string | null;
 		reversed_at: string | null;
 		reversal_reason: string | null;
 	};

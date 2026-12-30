@@ -14,7 +14,8 @@ import {
 	readInbox,
 	readMovement,
 	releaseAllocation,
-	resolveClaims
+	resolveClaims,
+	setReportedCollector
 } from './movements';
 
 const id = '00000000-0000-4000-8000-000000000001';
@@ -93,7 +94,11 @@ describe('movement readers', () => {
 			p_campaign_id: id,
 			p_filter: 'unidentified',
 			p_limit: 25,
-			p_offset: 25
+			p_offset: 25,
+			p_collector_id: null,
+			p_bond_number: null,
+			p_search: null,
+			p_search_amount: null
 		});
 		expect(result.total).toBe(26);
 		expect(result.items[0]).toMatchObject({ gross_amount: 1500.5, remainder: 0 });
@@ -473,6 +478,109 @@ describe('SAN-229: failed ingestion events', () => {
 		).toMatch(/ya no figura como fallido/);
 		expect(mapMovementError({ code: 'P0002', message: 'ingestion event not found' }).message).toBe(
 			'No se encontró el ingreso.'
+		);
+	});
+});
+
+describe('SAN-254: inbox filters and the collector who reported a movement', () => {
+	const inboxClient = () =>
+		vi
+			.fn()
+			.mockResolvedValueOnce({ data: [], error: null })
+			.mockResolvedValueOnce({ data: { pending: 0 }, error: null });
+
+	it('hands the filters to the list and to its counts; a search that reads as an amount also matches it', async () => {
+		const rpc = inboxClient();
+		await readInbox({ rpc } as never, id, 'pending', 1, ctx(), {
+			collectorId: other,
+			bondNumber: 12,
+			q: ' 1.234,50 '
+		});
+		const filters = {
+			p_collector_id: other,
+			p_bond_number: 12,
+			p_search: '1.234,50',
+			p_search_amount: 1234.5
+		};
+		expect(rpc).toHaveBeenNthCalledWith(1, 'movement_inbox', expect.objectContaining(filters));
+		expect(rpc).toHaveBeenNthCalledWith(2, 'movement_inbox_counts', {
+			p_campaign_id: id,
+			...filters
+		});
+	});
+
+	it('searches text that is not an amount only as text', async () => {
+		const rpc = inboxClient();
+		await readInbox({ rpc } as never, id, 'pending', 1, ctx(), { q: 'OP-884' });
+		expect(rpc).toHaveBeenNthCalledWith(
+			1,
+			'movement_inbox',
+			expect.objectContaining({ p_search: 'OP-884', p_search_amount: null })
+		);
+	});
+
+	it('refuses malformed filters before any RPC', async () => {
+		for (const search of [{ collectorId: 'x' }, { bondNumber: -1 }, { q: 'x'.repeat(201) }]) {
+			const rpc = vi.fn();
+			await expect(
+				readInbox({ rpc } as never, id, 'pending', 1, ctx(), search)
+			).rejects.toMatchObject({
+				kind: 'validation'
+			});
+			expect(rpc).not.toHaveBeenCalled();
+		}
+	});
+
+	it('records the collector who reported a manual transfer after creating it', async () => {
+		const c = client({ movement_id: id, created: true, replay: false });
+		await createManualMovement(
+			c as never,
+			{ amount: '10', paidDate: '2026-12-01', reportedCollectorId: other },
+			ctx()
+		);
+		expect(c.rpc).toHaveBeenLastCalledWith('movement_set_reported_collector', {
+			p_movement_id: id,
+			p_collector_id: other,
+			p_request_id: 'req-213'
+		});
+		const plain = client({ movement_id: id, created: true, replay: false });
+		await createManualMovement(
+			plain as never,
+			{ amount: '10', paidDate: '2026-12-01', reportedCollectorId: '' },
+			ctx()
+		);
+		expect(plain.rpc).toHaveBeenCalledTimes(1);
+	});
+
+	it('sets or clears it with movement.create or movement.identify, never with movement.view only', async () => {
+		for (const permissions of [['movement.create'], ['movement.identify']]) {
+			const c = client(true);
+			await expect(
+				setReportedCollector(c as never, { movementId: id, collectorId: null }, ctx(permissions))
+			).resolves.toBe(true);
+			expect(c.rpc).toHaveBeenCalledWith('movement_set_reported_collector', {
+				p_movement_id: id,
+				p_collector_id: null,
+				p_request_id: 'req-213'
+			});
+		}
+		const c = client(true);
+		await expect(
+			setReportedCollector(
+				c as never,
+				{ movementId: id, collectorId: other },
+				ctx(['movement.view'])
+			)
+		).rejects.toMatchObject({ kind: 'permission' });
+		await expect(
+			setReportedCollector(c as never, { movementId: id, collectorId: 'x' }, ctx())
+		).rejects.toMatchObject({ kind: 'validation' });
+		expect(c.rpc).not.toHaveBeenCalled();
+	});
+
+	it('says in Spanish when the collector does not exist', () => {
+		expect(mapMovementError({ code: 'P0002', message: 'collector not found' }).message).toBe(
+			'Ese cobrador no existe.'
 		);
 	});
 });

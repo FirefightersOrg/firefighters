@@ -46,6 +46,8 @@ const movement = (over: Record<string, unknown> = {}) => ({
 	custody: null,
 	collector_note: null,
 	collector_name: null,
+	reported_collector_id: null,
+	reported_collector_name: null,
 	reversed_at: null,
 	reversal_reason: null,
 	...over
@@ -242,5 +244,36 @@ describe('movement detail rendering', () => {
 			})
 		}).body;
 		expect(busy).not.toContain('data-campaign-clear');
+	});
+});
+
+describe('SAN-254: the collector who reported the movement', () => {
+	const pedro = 'a0000000-0000-4000-8000-000000000009';
+	const collectors = [{ id: pedro, displayName: 'Pedro' }];
+
+	it('shows who reported it and offers to change it', () => {
+		const html = render(Page, {
+			props: props(
+				{ movement: movement({ reported_collector_id: pedro, reported_collector_name: 'Pedro' }) },
+				{ collectors, can: { ...can, reportCollector: true } }
+			)
+		}).body;
+		expect(html).toContain('Cobrador que avisó');
+		expect(html).toContain('Cambiar el cobrador que avisó');
+		expect(html).toContain('action="?/reported"');
+	});
+
+	it('offers to record it when nobody did, and hides the form without permission', () => {
+		const html = render(Page, {
+			props: props({ movement: movement() }, { collectors, can: { ...can, reportCollector: true } })
+		}).body;
+		expect(html).toContain('Anotar qué cobrador avisó');
+		const hidden = render(Page, {
+			props: props(
+				{ movement: movement() },
+				{ collectors, can: { ...can, reportCollector: false } }
+			)
+		}).body;
+		expect(hidden).not.toContain('action="?/reported"');
 	});
 });
