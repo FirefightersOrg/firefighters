@@ -5,7 +5,9 @@ import {
 	submitPortalSale,
 	reviewPortalSale,
 	duplicateBuyerWarning,
-	portalSaleError
+	portalSaleError,
+	expireOverduePortalSales,
+	updatePendingSaleExpiry
 } from './portal-sales';
 const uuid = 'a0000000-0000-0000-0000-000000000001';
 const input = {
@@ -152,5 +154,64 @@ describe('portal sales service', () => {
 		await expect(
 			submitPortalSale(client, input, { permissions: ['sale.create_own'], requestId: 'x' })
 		).rejects.toMatchObject({ status: 500 });
+	});
+});
+
+describe('SAN-179: pending sale expiry', () => {
+	const campaignId = 'a0000000-0000-0000-0000-000000000009';
+	it('expiring needs sale.create and calls sale_expire_overdue with the request', async () => {
+		const rpc = vi.fn().mockResolvedValue({ data: 3, error: null });
+		const client = { rpc } as unknown as SupabaseClient;
+		await expect(
+			expireOverduePortalSales(
+				client,
+				{ campaignId },
+				{ permissions: ['sale.create_own'], requestId: 'x' }
+			)
+		).rejects.toMatchObject({ status: 403 });
+		expect(rpc).not.toHaveBeenCalled();
+		await expect(
+			expireOverduePortalSales(
+				client,
+				{ campaignId },
+				{ permissions: ['sale.create'], requestId: 'x' }
+			)
+		).resolves.toBe(3);
+		expect(rpc).toHaveBeenCalledWith('sale_expire_overdue', {
+			p_campaign_id: campaignId,
+			p_request_id: 'x'
+		});
+	});
+	it('settings need campaign.update, validate the days and call the RPC', async () => {
+		const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+		const client = { rpc } as unknown as SupabaseClient;
+		const ctx = { permissions: ['campaign.update'], requestId: 'y' };
+		await expect(
+			updatePendingSaleExpiry(
+				client,
+				{ campaignId, expiryDays: 10, warningDays: 2 },
+				{ ...ctx, permissions: ['sale.create'] }
+			)
+		).rejects.toMatchObject({ status: 403 });
+		for (const [expiryDays, warningDays] of [
+			[0, 0],
+			[10, 10],
+			[366, 3],
+			[10, -1],
+			[1.5, 0]
+		])
+			await expect(
+				updatePendingSaleExpiry(client, { campaignId, expiryDays, warningDays }, ctx)
+			).rejects.toMatchObject({ status: 400 });
+		expect(rpc).not.toHaveBeenCalled();
+		await expect(
+			updatePendingSaleExpiry(client, { campaignId, expiryDays: 10, warningDays: 2 }, ctx)
+		).resolves.toBe(true);
+		expect(rpc).toHaveBeenCalledWith('campaign_update_pending_sale_expiry', {
+			p_id: campaignId,
+			p_expiry_days: 10,
+			p_warning_days: 2,
+			p_request_id: 'y'
+		});
 	});
 });

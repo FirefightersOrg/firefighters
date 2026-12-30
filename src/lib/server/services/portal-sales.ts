@@ -31,7 +31,10 @@ export interface SaleRequestContext {
 	permissions: readonly string[] | null | undefined;
 }
 
-function authorize(ctx: SaleRequestContext, permission: 'sale.create' | 'sale.create_own') {
+function authorize(
+	ctx: SaleRequestContext,
+	permission: 'sale.create' | 'sale.create_own' | 'campaign.update'
+) {
 	if (ctx.permissions == null) throw new SaleServiceError('internal', GENERIC_ERROR_MESSAGE);
 	if (!hasPermissionIn(ctx.permissions, permission))
 		throw new SaleServiceError('permission', 'No hay permiso para esta acción.');
@@ -137,5 +140,49 @@ export async function reviewPortalSale(
 			p_request_id: ctx.requestId,
 			...(input.reject ? { p_reason: input.reason.trim() } : {})
 		}
+	);
+}
+
+/** SAN-179: expires the campaign's pending sales past their deadline. Returns how many expired. */
+export async function expireOverduePortalSales(
+	client: SupabaseClient,
+	input: { campaignId: string },
+	ctx: SaleRequestContext
+): Promise<number> {
+	authorize(ctx, 'sale.create');
+	if (!z.guid().safeParse(input.campaignId).success)
+		throw new SaleServiceError('not_found', 'Campaña no encontrada.');
+	const count = await rpc(client, 'sale_expire_overdue', {
+		p_campaign_id: input.campaignId,
+		p_request_id: ctx.requestId
+	});
+	return Number(count ?? 0);
+}
+export const pendingSaleExpirySchema = z
+	.object({
+		expiryDays: z.coerce.number().int().min(1).max(365),
+		warningDays: z.coerce.number().int().min(0).max(364)
+	})
+	.refine((v) => v.warningDays < v.expiryDays, { path: ['warningDays'] });
+/** SAN-179: how many days a pending sale lasts and how many days before the office is warned. */
+export async function updatePendingSaleExpiry(
+	client: SupabaseClient,
+	input: { campaignId: string; expiryDays: number; warningDays: number },
+	ctx: SaleRequestContext
+): Promise<boolean> {
+	authorize(ctx, 'campaign.update');
+	const parsed = pendingSaleExpirySchema.safeParse(input);
+	if (!z.guid().safeParse(input.campaignId).success || !parsed.success)
+		throw new SaleServiceError(
+			'validation',
+			'Los días para vencer van de 1 a 365, y el aviso tiene que ser antes del vencimiento.'
+		);
+	return (
+		(await rpc(client, 'campaign_update_pending_sale_expiry', {
+			p_id: input.campaignId,
+			p_expiry_days: parsed.data.expiryDays,
+			p_warning_days: parsed.data.warningDays,
+			p_request_id: ctx.requestId
+		})) === true
 	);
 }

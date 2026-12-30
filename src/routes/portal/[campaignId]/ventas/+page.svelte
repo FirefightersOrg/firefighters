@@ -43,7 +43,7 @@
 					})}
 				/>
 			{:else if column.key === 'buyerName'}
-				{#if row.saleStatus === 'pending' || row.saleStatus === 'rejected'}{row.buyerName}{:else}
+				{#if row.saleStatus === 'pending' || row.saleStatus === 'rejected' || row.saleStatus === 'expired'}{row.buyerName}{:else}
 					<a
 						class="rounded-sm text-primary-text underline-offset-2 hover:underline"
 						href={resolve('/portal/[campaignId]/compradores/[buyerId]', {
