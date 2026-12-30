@@ -4,6 +4,7 @@ import { centsToDecimalString, parseMoneyToCents, toDecimalString } from '$lib/d
 import { NO_ACCESS_BUYER, NO_ACCESS_COLLECTOR } from '$lib/domain/parties';
 import type { RepositoryResult } from './campaigns';
 import type { FinancialStatus } from '$lib/domain/financial-status';
+import { wordFilters } from './parties';
 
 interface SaleRow {
 	id: string;
@@ -315,13 +316,13 @@ export async function listSales(
 	if (options.paymentMode) query = query.eq('payment_mode', options.paymentMode);
 	if (options.financialStatus)
 		query = query.eq('bonds.financial_status_snapshot', options.financialStatus);
-	if (options.buyerSearch) {
-		const escaped = options.buyerSearch.replace(/[%_,()]/g, '\\$&');
-		query = query.or(
-			`first_name.ilike.%${escaped}%,last_name.ilike.%${escaped}%,business_name.ilike.%${escaped}%`,
-			{ referencedTable: 'buyers' }
-		);
-	}
+	// SAN-237: word by word, like the buyer list: «Ana Pérez» finds first name Ana and last name Pérez.
+	for (const filter of wordFilters(options.buyerSearch, [
+		'first_name',
+		'last_name',
+		'business_name'
+	]))
+		query = query.or(filter, { referencedTable: 'buyers' });
 	const { data, error, count } = await query
 		.order('sold_at', { ascending: false })
 		.order('id', { ascending: false })

@@ -12,6 +12,7 @@ import { load as bondLoad } from '../../src/routes/campaigns/[id]/bonds/[bondId]
 import { load as buyerLoad } from '../../src/routes/campaigns/[id]/buyers/[buyerId]/+page.server';
 import { load as collectorLoad } from '../../src/routes/campaigns/[id]/collectors/[collectorId]/+page.server';
 import { createBuyer, createCollector } from '$lib/server/services/parties';
+import { listSales } from '$lib/server/repositories/sales';
 import { resolveSeedConfig } from '../../scripts/seed-admin';
 import { loadPermissions } from './permissions';
 import type { UserProfile } from '../../src/app';
@@ -295,6 +296,20 @@ describe('sale screens (local Supabase)', () => {
 		)) as { sale: { sale: { id: string } } | null; installments: unknown[] };
 		expect(bondRecord.sale?.sale.id).toBe(saleId);
 		expect(bondRecord.installments).toHaveLength(1);
+	});
+
+	it('SAN-237: the buyer filter matches word by word across first and last name', async () => {
+		// The previous test sold the cash bond to Eva Paz <run>.
+		const found = await listSales(admin.client, campaignId, { buyerSearch: `Eva Paz ${RUN_ID}` });
+		expect(found.error).toBeNull();
+		expect(found.data!.items.map((i) => i.sale.buyerId)).toContain(buyerId);
+		const reversed = await listSales(admin.client, campaignId, {
+			buyerSearch: `paz eva ${RUN_ID}`
+		});
+		expect(reversed.data!.items.map((i) => i.sale.buyerId)).toContain(buyerId);
+		const other = await listSales(admin.client, campaignId, { buyerSearch: `Eva Gómez ${RUN_ID}` });
+		expect(other.error).toBeNull();
+		expect(other.data!.items).toHaveLength(0);
 	});
 
 	it('creates a buyer inline, sells in installments, and the records and list show the debt', async () => {

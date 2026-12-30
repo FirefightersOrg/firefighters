@@ -134,8 +134,11 @@ export interface PartyPage<T> {
 	pageSize: number;
 }
 
-/** Each word of the search must match one of the columns (case and accent sensitive ILIKE). */
-function wordFilters(
+/**
+ * Each word of the search must match one of the columns (case and accent sensitive ILIKE). One
+ * PostgREST `or` filter per word: applied one after the other, they combine with AND.
+ */
+export function wordFilters(
 	search: string | null | undefined,
 	columns: readonly string[],
 	identificationColumns: readonly string[] = []
