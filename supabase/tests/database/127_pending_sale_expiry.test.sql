@@ -3,7 +3,7 @@
 -- collector's cash disposed, like a rejection. Fixture from 116.
 begin;
 set local timezone = 'America/Argentina/Buenos_Aires';
-select plan(29);
+select plan(30);
 
 insert into auth.users(id, email)
 select ('a1790000-0000-0000-0000-00000000000' || n)::uuid, 'san179-' || n || '@example.com' from generate_series(1, 2) n;
@@ -57,6 +57,9 @@ select is((select count(*)::int from pg_proc p where p.oid in ('public.sale_expi
 select is((select count(*)::int from pg_proc p where p.oid in ('public.sale_expire_internal(uuid,text)'::regprocedure,
   'public.sale_expire_overdue(uuid,text)'::regprocedure, 'public.campaign_update_pending_sale_expiry(uuid,integer,integer,text)'::regprocedure)
   and p.prosecdef and p.proconfig @> array['search_path=""']), 3, 'the new functions are SECURITY DEFINER with an empty search_path');
+-- Review of #287: the sale is locked only inside sale_review_internal (campaign -> bond -> sale), as confirming does.
+select ok((select position('from public.sales where id = p_sale_id for update' in p.prosrc) = 0 from pg_proc p
+  where p.oid = 'public.sale_expire_internal(uuid,text)'::regprocedure), 'expiring does not lock the sale before its bond');
 
 -- Settings: 14 and 3 by default, editable by staff with campaign.update while the campaign is active.
 select is((select array[pending_sale_expiry_days, pending_sale_warning_days] from public.campaigns where id = pg_temp.id('camp')),
