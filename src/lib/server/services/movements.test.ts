@@ -552,6 +552,33 @@ describe('SAN-254: inbox filters and the collector who reported a movement', () 
 		expect(plain.rpc).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not overwrite the report of a movement whose operation number already existed', async () => {
+		const c = client({ movement_id: id, created: false, replay: false });
+		await expect(
+			createManualMovement(
+				c as never,
+				{
+					amount: '10',
+					paidDate: '2026-12-01',
+					operationNumber: 'OP1',
+					reportedCollectorId: other
+				},
+				ctx()
+			)
+		).resolves.toEqual({ movementId: id, created: false });
+		expect(c.rpc).toHaveBeenCalledTimes(1);
+		const replay = client({ movement_id: id, created: false, replay: true });
+		await createManualMovement(
+			replay as never,
+			{ amount: '10', paidDate: '2026-12-01', reportedCollectorId: other },
+			ctx()
+		);
+		expect(replay.rpc).toHaveBeenLastCalledWith(
+			'movement_set_reported_collector',
+			expect.anything()
+		);
+	});
+
 	it('sets or clears it with movement.create or movement.identify, never with movement.view only', async () => {
 		for (const permissions of [['movement.create'], ['movement.identify']]) {
 			const c = client(true);

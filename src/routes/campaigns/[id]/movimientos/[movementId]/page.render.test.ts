@@ -276,4 +276,21 @@ describe('SAN-254: the collector who reported the movement', () => {
 		}).body;
 		expect(hidden).not.toContain('action="?/reported"');
 	});
+
+	it('keeps a deactivated collector among the options, so saving does not clear it', () => {
+		const html = render(Page, {
+			props: props(
+				{
+					movement: movement({
+						reported_collector_id: 'a0000000-0000-4000-8000-000000000008',
+						reported_collector_name: 'Juan de baja'
+					})
+				},
+				{ collectors, can: { ...can, reportCollector: true } }
+			)
+		}).body;
+		expect(html).toMatch(
+			/<option[^>]*value="a0000000-0000-4000-8000-000000000008"[^>]*>Juan de baja/
+		);
+	});
 });

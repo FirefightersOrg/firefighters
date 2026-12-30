@@ -473,7 +473,8 @@ export async function createManualMovement(
 	);
 	if (!result.movement_id) throw new SettlementServiceError('internal', GENERIC_ERROR_MESSAGE);
 	// A retry with the same key gets the same movement back, so a failure here is fixed by sending again.
-	if (value.reportedCollectorId)
+	// An operation number that already existed is another person's movement: its report is not overwritten.
+	if (value.reportedCollectorId && (result.created || result.replay))
 		await call<boolean>(client, 'movement_set_reported_collector', {
 			p_movement_id: result.movement_id,
 			p_collector_id: value.reportedCollectorId,
