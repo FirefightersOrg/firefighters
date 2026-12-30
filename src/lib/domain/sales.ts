@@ -19,20 +19,22 @@ export const PAYMENT_MODE_LABELS: Record<PaymentMode, string> = {
  * At most one active sale per bond. A correction edits the sale in place and leaves it `active`.
  * `annulled` is reserved for a future audited annulment: no flow writes it yet.
  */
-export const SALE_STATUSES = ['active', 'annulled', 'pending', 'rejected'] as const;
+export const SALE_STATUSES = ['active', 'annulled', 'pending', 'rejected', 'expired'] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
 	active: 'Activa',
 	annulled: 'Anulada',
 	pending: 'Pendiente de confirmación',
-	rejected: 'Rechazada'
+	rejected: 'Rechazada',
+	expired: 'Vencida'
 };
 
 /** What is said of a sale that is not active: it is not collected, and why depends on its status. */
 export function inactiveSaleSentence(status: SaleStatus): string {
 	if (status === 'pending') return 'La venta está pendiente de confirmación: todavía no se cobra.';
 	if (status === 'rejected') return 'La venta fue rechazada: no se cobra.';
+	if (status === 'expired') return 'La venta venció sin confirmarse: no se cobra.';
 	return 'La venta fue anulada: no se cobra.';
 }
 
@@ -146,4 +148,33 @@ export function buildInstallmentSchedule(input: {
 		dueDate: addMonthsClamped(input.firstDueDate, index),
 		amount: centsToDecimalString(amount)
 	}));
+}
+
+/** SAN-179: a portal sale left pending expires; the office is warned some days before. */
+export interface PendingSaleExpiry {
+	expiryDays: number;
+	warningDays: number;
+}
+export type PendingSaleDeadline = {
+	/** When it expires: the moment it was sent plus `expiryDays`. */
+	expiresAt: string;
+	/** `overdue`: past the deadline, the office can expire it. `soon`: inside the warning days. */
+	state: 'ok' | 'soon' | 'overdue';
+	/** Whole days left, rounded up (0 when overdue). */
+	daysLeft: number;
+};
+const DAY_MS = 86_400_000;
+export function pendingSaleDeadline(
+	sentAt: string,
+	{ expiryDays, warningDays }: PendingSaleExpiry,
+	now: Date = new Date()
+): PendingSaleDeadline {
+	const expires = Date.parse(sentAt) + expiryDays * DAY_MS;
+	const left = expires - now.getTime();
+	const daysLeft = left <= 0 ? 0 : Math.ceil(left / DAY_MS);
+	return {
+		expiresAt: new Date(expires).toISOString(),
+		state: left <= 0 ? 'overdue' : daysLeft <= warningDays ? 'soon' : 'ok',
+		daysLeft
+	};
 }

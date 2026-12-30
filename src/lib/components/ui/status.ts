@@ -79,6 +79,7 @@ export const STATUS_MAP = {
 	sale: {
 		pending: s('warning', 'Pendiente de confirmación'),
 		rejected: s('danger', 'Rechazada'),
+		expired: s('danger', 'Vencida'),
 		active: s('success', 'Activa'),
 		annulled: s('danger', 'Anulada')
 	} satisfies Record<SaleStatus, StatusMeta>,

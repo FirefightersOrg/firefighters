@@ -442,11 +442,25 @@ confirmed `payment_installments`. The legacy values `overdue` and `paid_advance`
 Rules (SAN-58, `20261205000000_sales.sql`):
 
 - A bond has at most one `active` or `pending` sale (`sales.status`: `active`, `annulled`,
-  `pending`, `rejected`; SAN-177, SAN-195). Pending reserves custody while the bond stays delivered; a
+  `pending`, `rejected`, `expired`; SAN-177, SAN-195, SAN-179). Pending reserves custody while the bond stays delivered; a
   sale's bond belongs to the sale's campaign. `payment_mode` is `full_payment` (a one-installment
   plan) or `installments`. A sale has at most one `active` payment plan (1 to 120 installments).
 - Staff sales start `active`; collector submissions start `pending` and may become `active` or
-  `rejected` through an audited staff review. Plans start `active`, installments `pending`.
+  `rejected` through an audited staff review, or `expired` (SAN-179).
+- **Pending sale expiry (SAN-179, `20270181000000`).** Each campaign has `pending_sale_expiry_days`
+  (default 14) and `pending_sale_warning_days` (default 3, shorter than the expiry), changed with
+  `campaign_update_pending_sale_expiry` (`campaign.update`, draft or active, audited
+  `campaign.update_pending_sale_expiry`); activation does not freeze them. A pending sale is overdue once
+  `created_at` (when the collector sent it) plus the expiry days has passed. `sale_expire_overdue(campaign)`
+  (`sale.create`, like rejecting) expires every overdue pending sale of the campaign through
+  `sale_expire_internal`: the same locks and effects as `sale_reject_collector_submission` (bond freed,
+  plan annulled, cash disposed, claims closed), but the sale ends `expired` with the system reason «Venció
+  sin confirmar: pasaron N días desde que se envió.», `reviewed_by` set to who ran it, and the audit
+  `sale.collector_expire`. `sale_review_internal` keeps its signature: the transaction-local flag
+  `app.sale_expire` (the sale id) turns its rejection into an expiry. There is no scheduler until SAN-199:
+  the office runs it from «Ventas por confirmar», which shows each sale's deadline and warns inside the
+  warning days; a future job calls the same function. The collector keeps the buyer of an expired sale, as
+  of a rejected one, and reads the expiry and its reason in the portal. Plans start `active`, installments `pending`.
   After confirmation only the existing audited correction/status paths apply: sale
   `active -> annulled` (reserved: no flow annuls a sale yet), plan `active -> annulled`, installments as in
   `docs/state-machines.md` "Installment". Amounts, dates and parties never change.

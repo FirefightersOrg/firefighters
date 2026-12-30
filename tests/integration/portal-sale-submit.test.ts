@@ -8,8 +8,11 @@ import { createCollector } from '$lib/server/services/parties';
 import {
 	submitPortalSale,
 	reviewPortalSale,
-	duplicateBuyerWarning
+	duplicateBuyerWarning,
+	expireOverduePortalSales,
+	updatePendingSaleExpiry
 } from '$lib/server/services/portal-sales';
+import { overduePendingSaleCount, pendingSaleExpiry } from '$lib/server/repositories/portal-sales';
 import { buenosAiresToday } from '$lib/portal/labels';
 vi.mock('$env/dynamic/private', async () => {
 	const { inject } = await import('vitest');
@@ -333,5 +336,41 @@ describe('SAN-177 real RPC flows', () => {
 			.eq('request_id', rid)
 			.eq('action', 'buyer.collector_create');
 		expect(audit.data).toHaveLength(1);
+	});
+	it('SAN-179: staff reads and changes the deadline; nothing expires before it, and a collector cannot expire', async () => {
+		const f = await fixture();
+		const sale = await submit(f);
+		expect((await pendingSaleExpiry(admin, f.campaign)).data).toEqual({
+			expiryDays: 14,
+			warningDays: 3
+		});
+		expect(
+			await updatePendingSaleExpiry(
+				admin,
+				{ campaignId: f.campaign, expiryDays: 7, warningDays: 2 },
+				{ permissions, requestId: req('expiry') }
+			)
+		).toBe(true);
+		expect((await pendingSaleExpiry(admin, f.campaign)).data).toEqual({
+			expiryDays: 7,
+			warningDays: 2
+		});
+		// Sent a moment ago: not overdue, so the office has nothing to expire.
+		const sentBefore = new Date(Date.now() - 7 * 86_400_000).toISOString();
+		expect((await overduePendingSaleCount(admin, f.campaign, sentBefore)).data).toBe(0);
+		expect(
+			await expireOverduePortalSales(
+				admin,
+				{ campaignId: f.campaign },
+				{ permissions, requestId: req('expire') }
+			)
+		).toBe(0);
+		expect((await row(admin, 'sales', sale)).status).toBe('pending');
+		// The collector's own client is refused by the database, even with forged app permissions.
+		const denied = await a.rpc('sale_expire_overdue', {
+			p_campaign_id: f.campaign,
+			p_request_id: req('deny')
+		});
+		expect(denied.error?.code).toBe('42501');
 	});
 });

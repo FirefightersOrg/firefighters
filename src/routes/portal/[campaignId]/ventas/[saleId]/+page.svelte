@@ -81,7 +81,7 @@
 <svelte:head><title>Venta {bond} - {institutionName()}</title></svelte:head>
 
 {#if data.rejectionReason}<p role="status" class="break-words text-danger-text">
-		Rechazada: {data.rejectionReason}
+		{sale.saleStatus === 'expired' ? 'Vencida' : 'Rechazada'}: {data.rejectionReason}
 	</p>{/if}
 
 <PageHeader
@@ -131,6 +131,11 @@
 	{:else if sale.saleStatus === 'rejected'}
 		<p class="m-0 text-body">
 			Venta rechazada por {money(sale.totalAmount)}. El bono vuelve a estar disponible.
+		</p>
+	{:else if sale.saleStatus === 'expired'}
+		<p class="m-0 text-body">
+			Venta vencida por {money(sale.totalAmount)}: la oficina no la confirmó a tiempo. El bono
+			vuelve a estar disponible.
 		</p>
 	{:else}
 		<p class="m-0 text-[18px] leading-7 text-text" data-sale-totals>

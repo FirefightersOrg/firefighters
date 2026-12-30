@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	pendingSaleDeadline,
 	INSTALLMENT_STATUSES,
 	INSTALLMENT_STATUS_LABELS,
 	INSTALLMENT_TRANSITIONS,
@@ -14,7 +15,7 @@ import {
 describe('sales domain', () => {
 	it('mirrors the database CHECK values and labels every one', () => {
 		expect(PAYMENT_MODES).toEqual(['full_payment', 'installments']);
-		expect(SALE_STATUSES).toEqual(['active', 'annulled', 'pending', 'rejected']);
+		expect(SALE_STATUSES).toEqual(['active', 'annulled', 'pending', 'rejected', 'expired']);
 		// SAN-194: only facts are stored; «vencida» and «adelantada» are computed (installment-state.ts).
 		expect(INSTALLMENT_STATUSES).toEqual(['pending', 'paid', 'annulled']);
 		expect(Object.keys(PAYMENT_MODE_LABELS)).toEqual([...PAYMENT_MODES]);
@@ -62,5 +63,40 @@ describe('sales domain', () => {
 		);
 		expect(allowed.sort()).toEqual(['pending->paid', 'paid->annulled'].sort());
 		expect(INSTALLMENT_TRANSITIONS.annulled).toEqual([]);
+	});
+});
+
+describe('pending sale deadline (SAN-179)', () => {
+	const rule = { expiryDays: 14, warningDays: 3 };
+	const sent = '2026-12-01T12:00:00Z';
+	const at = (iso: string) => new Date(iso);
+	it('expires the expiry days after it was sent', () => {
+		expect(pendingSaleDeadline(sent, rule, at('2026-12-02T12:00:00Z'))).toEqual({
+			expiresAt: '2026-12-15T12:00:00.000Z',
+			state: 'ok',
+			daysLeft: 13
+		});
+	});
+	it('warns inside the warning days, rounding the days left up', () => {
+		expect(pendingSaleDeadline(sent, rule, at('2026-12-12T13:00:00Z'))).toMatchObject({
+			state: 'soon',
+			daysLeft: 3
+		});
+		expect(pendingSaleDeadline(sent, rule, at('2026-12-15T11:00:00Z'))).toMatchObject({
+			state: 'soon',
+			daysLeft: 1
+		});
+	});
+	it('is overdue from the deadline on', () => {
+		expect(pendingSaleDeadline(sent, rule, at('2026-12-15T12:00:00Z'))).toMatchObject({
+			state: 'overdue',
+			daysLeft: 0
+		});
+	});
+	it('with no warning days it is never «soon»', () => {
+		expect(
+			pendingSaleDeadline(sent, { expiryDays: 14, warningDays: 0 }, at('2026-12-15T11:00:00Z'))
+				.state
+		).toBe('ok');
 	});
 });
