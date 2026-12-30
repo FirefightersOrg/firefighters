@@ -264,7 +264,17 @@
 									...data.collectors.map((collector) => ({
 										value: collector.id,
 										label: collector.displayName
-									}))
+									})),
+									// A collector deactivated since keeps showing, so saving does not clear it.
+									...(m.reported_collector_id &&
+									!data.collectors.some((collector) => collector.id === m.reported_collector_id)
+										? [
+												{
+													value: m.reported_collector_id,
+													label: m.reported_collector_name ?? 'Cobrador dado de baja'
+												}
+											]
+										: [])
 								]}
 							/>
 						</Field>
